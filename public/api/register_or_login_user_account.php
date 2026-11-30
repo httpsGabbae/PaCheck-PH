@@ -1,0 +1,131 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_user.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    send_json_response(['error' => 'Use POST for authentication requests.'], 405);
+}
+
+$request_data = read_json_request_body();
+$auth_action = trim((string)($request_data['action'] ?? 'login'));
+
+if ($auth_action === 'logout') {
+    $_SESSION = [];
+    session_destroy();
+    send_json_response(['status' => 'signed_out']);
+}
+
+$raw_login_identifier = trim((string)($request_data['mobile_number'] ?? ''));
+$is_fixed_admin_login = ($auth_action === 'login' && strtolower($raw_login_identifier) === 'admin');
+$mobile_number = $is_fixed_admin_login
+    ? 'admin'
+    : preg_replace('/\D+/', '', $raw_login_identifier);
+$raw_password = (string)($request_data['password'] ?? '');
+$device_fingerprint = substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($request_data['device_fingerprint'] ?? '')), 0, 64);
+
+if (!$is_fixed_admin_login && !preg_match('/^09\d{9}$/', $mobile_number)) {
+    send_json_response(['error' => 'Enter a valid 11-digit Philippine mobile number starting with 09.'], 422);
+}
+
+if (strlen($raw_password) < 6) {
+    send_json_response(['error' => 'Password must be at least 6 characters long.'], 422);
+}
+
+$current_manila_time = date('Y-m-d H:i:s');
+$client_ip_address = get_client_ip_address();
+
+if ($auth_action === 'register') {
+    $display_name = trim((string)($request_data['display_name'] ?? ''));
+    if (strlen($display_name) < 2 || strlen($display_name) > 60) {
+        send_json_response(['error' => 'Display name must be between 2 and 60 characters.'], 422);
+    }
+
+    $existing_user_query = $database_connection->prepare('SELECT user_id FROM user_accounts WHERE mobile_number = :mobile_number');
+    $existing_user_query->execute([':mobile_number' => $mobile_number]);
+    if ($existing_user_query->fetch()) {
+        send_json_response(['error' => 'That mobile number is already registered. Sign in instead.'], 409);
+    }
+
+    // Phase-1 Zero-Money Beta grants 3 free non-withdrawable Check Passes on signup.
+    $starting_beta_passes = 3;
+    $database_connection->beginTransaction();
+    $insert_user_query = $database_connection->prepare("
+        INSERT INTO user_accounts
+            (mobile_number, password_hash, display_name, check_pass_balance, earned_reward_points, last_ip_address, device_fingerprint_hash, created_at)
+        VALUES
+            (:mobile_number, :password_hash, :display_name, :starting_passes, 0, :ip_address, :device_hash, :created_at)
+    ");
+    $insert_user_query->execute([
+        ':mobile_number' => $mobile_number,
+        ':password_hash' => password_hash($raw_password, PASSWORD_DEFAULT),
+        ':display_name' => $display_name,
+        ':starting_passes' => $starting_beta_passes,
+        ':ip_address' => $client_ip_address,
+        ':device_hash' => $device_fingerprint !== '' ? hash('sha256', $device_fingerprint) : null,
+        ':created_at' => $current_manila_time,
+    ]);
+
+    $new_user_id = (int)$database_connection->lastInsertId();
+    $insert_beta_ledger = $database_connection->prepare("
+        INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, created_at)
+        VALUES (:user_id, 'check_pass', 'beta_grant', :amount_delta, :created_at)
+    ");
+    $insert_beta_ledger->execute([
+        ':user_id' => $new_user_id,
+        ':amount_delta' => $starting_beta_passes,
+        ':created_at' => $current_manila_time,
+    ]);
+    $database_connection->commit();
+
+    session_regenerate_id(true);
+    $_SESSION['authenticated_user_id'] = $new_user_id;
+
+    send_json_response([
+        'status' => 'registered',
+        'user_id' => $new_user_id,
+        'display_name' => $display_name,
+        'check_pass_balance' => $starting_beta_passes,
+        'earned_reward_points' => 0,
+    ], 201);
+}
+
+$lookup_user_query = $database_connection->prepare("
+    SELECT user_id, mobile_number, password_hash, display_name, check_pass_balance,
+           earned_reward_points, is_account_suspended, is_admin
+    FROM user_accounts
+    WHERE mobile_number = :mobile_number
+");
+$lookup_user_query->execute([':mobile_number' => $mobile_number]);
+$matched_user = $lookup_user_query->fetch();
+
+if (!$matched_user || !password_verify($raw_password, (string)$matched_user['password_hash'])) {
+    send_json_response(['error' => 'Incorrect mobile number or password.'], 401);
+}
+if ((int)$matched_user['is_account_suspended'] === 1) {
+    send_json_response(['error' => 'This account is suspended pending a safety review.'], 403);
+}
+
+$update_login_metadata = $database_connection->prepare("
+    UPDATE user_accounts
+    SET last_ip_address = :ip_address,
+        device_fingerprint_hash = COALESCE(:device_hash, device_fingerprint_hash)
+    WHERE user_id = :user_id
+");
+$update_login_metadata->execute([
+    ':ip_address' => $client_ip_address,
+    ':device_hash' => $device_fingerprint !== '' ? hash('sha256', $device_fingerprint) : null,
+    ':user_id' => (int)$matched_user['user_id'],
+]);
+
+session_regenerate_id(true);
+$_SESSION['authenticated_user_id'] = (int)$matched_user['user_id'];
+
+send_json_response([
+    'status' => 'signed_in',
+    'user_id' => (int)$matched_user['user_id'],
+    'display_name' => $matched_user['display_name'],
+    'check_pass_balance' => (int)$matched_user['check_pass_balance'],
+    'earned_reward_points' => (int)$matched_user['earned_reward_points'],
+    'is_admin' => (int)$matched_user['is_admin'] === 1,
+]);

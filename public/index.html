@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="referrer" content="origin">
+  <meta name="theme-color" content="#FFFFFF" id="meta_theme_color">
+  <title>PaCheck PH</title>
+  <link rel="icon" type="image/png" href="/web_assets/pacheck_ph_favicon_icon.png">
+  <link rel="apple-touch-icon" href="/web_assets/pacheck_ph_favicon_icon.png">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="/web_assets/micro_recon_full_page_styles.css">
+</head>
+
+<body class="view_mode_landing">
+  <!-- =======================================================================
+       1. LANDING PAGE (Full-bleed moving Philippines wireframe map + blur feather)
+       ======================================================================= -->
+  <div id="landing_page_shell" class="landing_page_shell">
+    <header class="landing_top_header">
+      <div class="landing_header_inner">
+        <!-- Login / Create account anchored strictly in the top-left -->
+        <div class="landing_top_left_auth">
+          <button type="button" class="primary_accent_button compact_pill_button" id="landing_open_login_button">
+            Sign in
+          </button>
+          <button type="button" class="secondary_glass_button compact_pill_button" id="landing_open_register_button">
+            Create account
+          </button>
+        </div>
+
+        <nav class="landing_anchor_nav" aria-label="Landing page sections">
+          <a href="#landing_how_it_works">How it works</a>
+          <a href="#landing_use_cases">Who uses it</a>
+          <a href="#landing_privacy_safety">Privacy &amp; safety</a>
+        </nav>
+
+        <div class="landing_top_right_brand">
+          <a href="#landing_hero_section" class="brand_logo_link" aria-label="PaCheck PH Home">
+            <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
+              class="brand_logo_img brand_logo_full_light" width="107" height="34">
+            <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH"
+              class="brand_logo_img brand_logo_full_dark" width="107" height="34">
+            <img src="/web_assets/pacheck_ph_pin_mark.png" alt="PaCheck PH"
+              class="brand_logo_img brand_logo_pin_compact" width="28" height="34">
+          </a>
+          <button type="button" class="icon_glass_button" id="landing_theme_toggle_button"
+            title="Switch Light / Dark theme" aria-label="Switch Light or Dark theme">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              aria-hidden="true">
+              <circle cx="12" cy="12" r="4"></circle>
+              <path
+                d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41">
+              </path>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="landing_main_content">
+      <!-- IMMERSIVE FULL-VIEWPORT FLAT REAL PHILIPPINES MAP HERO -->
+      <section id="landing_hero_section" class="landing_hero_section">
+        <!-- Real flat interactive Leaflet + Mapbox Philippines map -->
+        <div id="landing_ph_real_map" class="landing_ph_real_map" aria-label="Interactive real map of the Philippines">
+        </div>
+
+        <!-- Soft readability radial veil behind centered headline (no harsh box) -->
+        <div class="landing_hero_text_aura" aria-hidden="true"></div>
+
+        <!-- Centered bold editorial headline floating over the real Philippines map -->
+        <div class="landing_hero_center_stage">
+          <h1 class="landing_hero_headline">
+            Real eyes on every<br>Philippine street.
+          </h1>
+          <p class="landing_hero_lead">
+            Check live street floods, commuter queues, and traffic in fresh 3-second silent clips from verified nearby
+            Scouts, powered by PaCheck PH.
+          </p>
+        </div>
+
+        <!-- Multi-layer progressive blur & feather transition dissolving below the map -->
+        <div class="landing_hero_feather_blur" aria-hidden="true">
+          <div class="feather_blur_band band_whisper"></div>
+          <div class="feather_blur_band band_soft"></div>
+          <div class="feather_blur_band band_medium"></div>
+          <div class="feather_blur_band band_deep"></div>
+          <div class="feather_gradient_melt"></div>
+        </div>
+
+        <!-- Quiet bottom scroll cue sitting cleanly inside the feathered edge -->
+        <a href="#landing_how_it_works" class="landing_explore_cue" aria-label="Scroll down to explore PaCheck PH">
+          <span>EXPLORE</span>
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"></path>
+          </svg>
+        </a>
+      </section>
+
+      <!-- SCROLL SECTION 1: HOW IT WORKS -->
+      <section id="landing_how_it_works" class="landing_info_section">
+        <div class="landing_container">
+          <div class="landing_section_header">
+            <h2 class="landing_section_title">How PaCheck PH works</h2>
+            <p class="landing_section_subtitle">
+              Real-time local visibility across the Philippines without guessing from hour-old posts or unverified
+              screenshots.
+            </p>
+          </div>
+
+          <ol class="landing_steps_grid">
+            <li class="landing_step_card">
+              <span class="landing_step_number">01</span>
+              <h3 class="landing_card_heading">Pin a public Philippine spot</h3>
+              <p class="landing_card_body">
+                Tap any approved transit hub, bridge, or public street on the live map. Choose what you need
+                checked—queue length, flood depth, road traffic, or weather—and spend 1 Check Pass.
+              </p>
+            </li>
+            <li class="landing_step_card">
+              <span class="landing_step_number">02</span>
+              <h3 class="landing_card_heading">A nearby Scout captures 3 seconds live</h3>
+              <p class="landing_card_body">
+                Verified Scouts within the street geofence claim the check, follow walking directions, and film a fresh
+                3-second silent clip directly from their rear camera. Gallery uploads are blocked.
+              </p>
+            </li>
+            <li class="landing_step_card">
+              <span class="landing_step_number">03</span>
+              <h3 class="landing_card_heading">Watch blurred, AI-checked footage</h3>
+              <p class="landing_card_body">
+                Before reaching your screen, our server removes audio, blurs every bystander face, and verifies the
+                outdoor scene. If no Scout claims within 15 minutes, your Check Pass returns automatically.
+              </p>
+            </li>
+          </ol>
+        </div>
+      </section>
+
+      <!-- SCROLL SECTION 2: TWO WAYS TO USE PACHECK PH -->
+      <section id="landing_use_cases" class="landing_info_section landing_tinted_band">
+        <div class="landing_container">
+          <div class="landing_section_header">
+            <h2 class="landing_section_title">Two ways to use PaCheck PH</h2>
+            <p class="landing_section_subtitle">
+              One PCPH account lets you request live street checks when commuting and earn rewards whenever you are
+              already near a busy spot.
+            </p>
+          </div>
+
+          <div class="landing_roles_grid">
+            <article class="landing_role_card">
+              <h3 class="landing_role_heading">For Commuters and Travelers</h3>
+              <p class="landing_card_body">
+                Stop commuting blind during monsoon rains, payday rushes, or terminal bottlenecks.
+              </p>
+              <ul class="landing_role_list">
+                <li>Check knee-deep flood streets before driving or booking a ride.</li>
+                <li>Inspect LRT, MRT, and bus carousel lines before leaving home.</li>
+                <li>Verify whether a provincial terminal, port, or public market is open and moving.</li>
+                <li>Star frequent commute stops and top up closed-loop Check Passes anytime via GCash QR.</li>
+              </ul>
+            </article>
+
+            <article class="landing_role_card is_featured_role">
+              <h3 class="landing_role_heading">For Nearby Scouts</h3>
+              <p class="landing_card_body">
+                Turn everyday walks past stations, corners, and highways into quick rewards—no fixed shifts or quotas.
+              </p>
+              <ul class="landing_role_list">
+                <li>Toggle On Duty to spot open street requests within walking distance.</li>
+                <li>Earn Scout Points per approved 3-second clip plus a +5 point bonus every 3rd clip streak.</li>
+                <li>Redeem points directly for Globe, Smart, TNT, or DITO prepaid load and merchant eGCs.</li>
+                <li>One-tap guard safety abort cancels any claim with zero penalty.</li>
+              </ul>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- SCROLL SECTION 3: PRIVACY & COMPLIANCE -->
+      <section id="landing_privacy_safety" class="landing_info_section">
+        <div class="landing_container">
+          <div class="landing_section_header">
+            <h2 class="landing_section_title">Built for Philippine privacy and safety</h2>
+            <p class="landing_section_subtitle">
+              Every technical guard is enforced on the server so public checks stay respectful, legal, and ephemeral.
+            </p>
+          </div>
+
+          <div class="landing_trust_grid">
+            <div class="landing_trust_item">
+              <h3 class="landing_trust_title">Zero audio recording (RA 4200)</h3>
+              <p class="landing_card_body">
+                Microphone permissions are never requested and server-side processing strips every audio track before
+                saving.
+              </p>
+            </div>
+            <div class="landing_trust_item">
+              <h3 class="landing_trust_title">Automatic face blurring (RA 10173)</h3>
+              <p class="landing_card_body">
+                Computer vision blurs bystander faces across every frame, blocks close-up portraits, and hard-deletes
+                clips after 24 hours.
+              </p>
+            </div>
+            <div class="landing_trust_item">
+              <h3 class="landing_trust_title">AI restricted-area protection</h3>
+              <p class="landing_card_body">
+                Gemini and Mapbox automatically detect and shade private subdivisions, hospitals, schools, and military
+                zones across the Philippines.
+              </p>
+            </div>
+            <div class="landing_trust_item">
+              <h3 class="landing_trust_title">Curfew and typhoon protection</h3>
+              <p class="landing_card_body">
+                Requests automatically pause during late-night safety hours (22:00–05:00 PHT) and severe weather alerts.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="landing_footer">
+      <div class="landing_container landing_footer_grid">
+        <div class="landing_footer_brand">
+          <div class="landing_brand_mark">
+            <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH" class="footer_brand_logo_img"
+              width="126" height="40">
+          </div>
+          <p class="landing_footer_copy">
+            Hyper-local, muted 3-second public street visibility built for Philippine commuters and neighborhood Scouts.
+          </p>
+        </div>
+
+        <div class="landing_footer_col">
+          <h3 class="landing_footer_heading">Explore</h3>
+          <a href="#landing_hero_section">Philippines map</a>
+          <a href="#landing_how_it_works">How it works</a>
+          <a href="#landing_use_cases">Commuters &amp; Scouts</a>
+          <a href="#landing_privacy_safety">Privacy &amp; safety</a>
+        </div>
+
+        <div class="landing_footer_col">
+          <h3 class="landing_footer_heading">Account</h3>
+          <button type="button" class="footer_action_link" id="footer_open_login_button">Sign in</button>
+          <button type="button" class="footer_action_link" id="footer_open_register_button">Create account</button>
+        </div>
+
+        <div class="landing_footer_col">
+          <h3 class="landing_footer_heading">Legal &amp; Compliance</h3>
+          <button type="button" class="footer_action_link" data-legal-doc="how_it_works">Safety guide</button>
+          <button type="button" class="footer_action_link" data-legal-doc="privacy">Privacy (RA 10173 / 4200)</button>
+          <button type="button" class="footer_action_link" data-legal-doc="terms">Terms &amp; Two-Bucket rules</button>
+        </div>
+      </div>
+
+      <div class="landing_container landing_footer_bottom">
+        <span>PaCheck PH (PCPH) — Live Philippine Street Checks</span>
+        <span>Muted clips, blurred faces, 24-hour auto-delete</span>
+      </div>
+    </footer>
+  </div>
+
+  <!-- =======================================================================
+       2. AFTER-LOGIN MAIN APPLICATION (Full-bleed map + Floating Glass UI)
+       ======================================================================= -->
+  <div id="main_app_workspace" class="main_app_workspace" hidden>
+    <!-- Full-bleed interactive Street / Satellite map -->
+    <div id="metro_manila_leaflet_map" class="full_bleed_map is_street_layer"
+      aria-label="Philippines live public spots map"></div>
+
+    <!-- Unified Floating Glass Nav Bar (Top on Desktop, Bottom Dock on Mobile) -->
+    <header id="floating_glass_nav_bar" class="floating_glass_nav_bar" aria-label="Primary navigation">
+      <button type="button" class="glass_icon_button hamburger_trigger_button" id="open_settings_drawer_button"
+        aria-label="Open settings menu" aria-controls="settings_glass_drawer" aria-expanded="false">
+        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+          stroke-linecap="round" aria-hidden="true">
+          <line x1="4" y1="7" x2="20" y2="7"></line>
+          <line x1="4" y1="12" x2="20" y2="12"></line>
+          <line x1="4" y1="17" x2="20" y2="17"></line>
+        </svg>
+      </button>
+
+      <div class="nav_brand_lockup">
+        <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
+          class="nav_brand_logo_img brand_logo_full_light" width="94" height="30">
+        <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH"
+          class="nav_brand_logo_img brand_logo_full_dark" width="94" height="30">
+        <img src="/web_assets/pacheck_ph_pin_mark.png" alt="PaCheck PH"
+          class="nav_brand_logo_img brand_logo_pin_compact" width="24" height="30">
+      </div>
+
+      <!-- Mobile Search Icon Toggle -->
+      <button type="button" class="glass_icon_button mobile_search_toggle_button" id="mobile_search_toggle_button"
+        aria-label="Search Philippine places" aria-expanded="false">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+          aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
+      </button>
+
+      <!-- Nationwide PH Search Bar -->
+      <div class="floating_search_shell" id="floating_search_shell">
+        <svg class="search_icon_svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          stroke-width="2" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <path d="m20 20-3.5-3.5"></path>
+        </svg>
+        <input type="search" id="spot_search_input" class="floating_search_input"
+          placeholder="Search any PH town, barangay, street, or bridge..."
+          aria-label="Search anywhere in the Philippines">
+        <div class="search_results_dropdown" id="search_results_dropdown" hidden></div>
+      </div>
+
+      <div class="nav_right_cluster">
+        <div class="account_pill_group" id="account_status_cluster">
+          <span class="balance_metric" title="Requester Check Passes (closed-loop, non-withdrawable)">
+            <strong id="header_pass_balance">0</strong> <span class="metric_unit">passes</span>
+          </span>
+          <span class="metric_divider" aria-hidden="true"></span>
+          <span class="balance_metric is_points" title="Scout Reward Points (redeem for load or eGCs)">
+            <strong id="header_points_balance">0</strong> <span class="metric_unit">pts</span>
+          </span>
+        </div>
+
+        <button type="button" class="glass_pill_toggle_button" id="toggle_workspace_panel_button"
+          aria-label="Toggle workspace panel" aria-expanded="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            aria-hidden="true">
+            <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+            <line x1="15" y1="4" x2="15" y2="20"></line>
+          </svg>
+          <span id="toggle_workspace_panel_label">Hide</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Quiet Safety Banner (shown only during curfew or typhoon pause) -->
+    <div class="floating_safety_pill" id="safety_alert_ribbon" hidden role="status"></div>
+
+    <!-- Floating Scout Route Navigation Card -->
+    <div class="floating_route_card" id="scout_route_card" hidden role="region" aria-label="Directions to spot">
+      <div class="row_between">
+        <strong class="row_title" id="scout_route_title">Route to spot</strong>
+        <button type="button" class="quiet_text_button" id="clear_scout_route_button">Clear</button>
+      </div>
+      <p class="secondary_text" id="scout_route_summary">Calculating route...</p>
+      <p class="whisper_note" id="scout_route_next_step"></p>
+      <div class="inline_group wrap_group">
+        <a id="scout_route_google_maps_link" class="primary_accent_button compact_pill_button route_link_button"
+          href="#" target="_blank" rel="noopener noreferrer">
+          Open in Google Maps
+        </a>
+      </div>
+    </div>
+
+    <!-- Floating Map Controls (Bottom-left on Desktop, Top-floating on Mobile) -->
+    <div class="floating_map_tools">
+      <div class="inline_group wrap_group">
+        <button type="button" class="locate_me_button" id="locate_me_button" title="Show where I am on the map"
+          aria-label="Show where I am">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+            <circle cx="12" cy="12" r="8"></circle>
+          </svg>
+          <span id="locate_me_label">Where am I</span>
+        </button>
+
+        <div class="map_style_switcher" id="map_style_switcher" role="group" aria-label="Map layer">
+          <button type="button" class="map_style_btn is_active" data-map-layer="street">Street</button>
+          <button type="button" class="map_style_btn" data-map-layer="satellite">Satellite</button>
+        </div>
+
+        <div class="restricted_legend_pill"
+          title="Shaded emerald zones indicate Gemini + Mapbox restricted or private areas">
+          <span class="restricted_legend_swatch" aria-hidden="true"></span>
+          <span>Restricted</span>
+          <span class="metric_divider" aria-hidden="true"></span>
+          <span class="private_legend_swatch" aria-hidden="true"></span>
+          <span>Private</span>
+        </div>
+      </div>
+      <div class="floating_district_bar" id="district_chip_strip" role="group" aria-label="Filter spots by district">
+      </div>
+    </div>
+
+    <!-- Main Collapsible Glass Control Sheet -->
+    <aside class="floating_sheet_panel" id="right_side_panel" aria-label="PaCheck PH workspace">
+      <div class="sheet_grab_handle" aria-hidden="true"></div>
+
+      <div class="sheet_top_controls">
+        <div class="segmented_control_track" id="primary_mode_tabs" role="tablist" aria-label="Workspace mode">
+          <div class="segmented_active_thumb" id="segmented_active_thumb" aria-hidden="true"></div>
+          <button type="button" class="segmented_tab_button is_active" role="tab" aria-selected="true"
+            data-tab="requester" id="tab_label_check">Check</button>
+          <button type="button" class="segmented_tab_button" role="tab" aria-selected="false" data-tab="scout"
+            id="tab_label_earn">Earn</button>
+          <button type="button" class="segmented_tab_button" role="tab" aria-selected="false" data-tab="rewards"
+            id="tab_label_rewards">Rewards</button>
+          <button type="button" class="segmented_tab_button" role="tab" aria-selected="false" data-tab="admin"
+            id="admin_mode_tab_button" hidden>Admin</button>
+        </div>
+
+        <button type="button" class="panel_hide_button" id="hide_right_panel_button" title="Collapse workspace panel"
+          aria-label="Collapse workspace panel">
+          Close
+        </button>
+      </div>
+
+      <div class="sheet_scroll_body">
+        <!-- PANEL 1: CHECK A SPOT (REQUESTER) -->
+        <section class="sheet_view_section" id="drawer_panel_requester">
+          <div class="starred_spots_row" id="starred_spots_strip" hidden></div>
+
+          <div class="step_block">
+            <label class="quiet_label" for="spot_dropdown_select" id="label_step_pick_spot">1. Tap anywhere on the map
+              or pick a spot</label>
+            <select id="spot_dropdown_select" class="clean_select_input"></select>
+            <div class="selected_spot_details" id="selected_spot_card">
+              <p class="secondary_text">Tap any public road, bridge, or landmark on the map—or switch to Satellite to
+                pinpoint an exact corner.</p>
+            </div>
+          </div>
+
+          <div class="step_block">
+            <span class="quiet_label" id="label_step_what_to_see">2. What do you want to see?</span>
+            <div class="pill_choice_grid three_col_grid" role="group" aria-label="Structured check tag">
+              <button type="button" class="choice_pill is_selected" data-tag="queue_length">Queue</button>
+              <button type="button" class="choice_pill" data-tag="street_flood_level">Flood</button>
+              <button type="button" class="choice_pill" data-tag="store_open_status">Open?</button>
+              <button type="button" class="choice_pill" data-tag="crowd_density">Crowd</button>
+              <button type="button" class="choice_pill" data-tag="road_traffic">Traffic</button>
+              <button type="button" class="choice_pill" data-tag="weather_power">Weather</button>
+            </div>
+          </div>
+
+          <div class="step_block">
+            <label class="quiet_label" for="requester_note_input" id="label_step_note">3. Specific part to film
+              (optional, max 120 chars)</label>
+            <input type="text" id="requester_note_input" class="clean_text_input" maxlength="120"
+              placeholder="e.g. Show the bridge gutter water level or entrance line">
+          </div>
+
+          <button type="button" class="primary_accent_button full_button" id="create_recon_request_button" disabled>
+            Request 3s clip · 1 pass
+          </button>
+
+          <div class="row_between">
+            <p class="whisper_note">Muted, faces blurred, auto-deletes in 24h</p>
+            <button type="button" class="quiet_text_button" id="quick_buy_passes_link">Buy passes</button>
+          </div>
+
+          <div class="hairline_section">
+            <div class="row_between">
+              <h2 class="section_heading">Your clips</h2>
+              <button type="button" class="quiet_text_button" id="refresh_all_button">Refresh</button>
+            </div>
+            <div id="requester_checks_list" class="clean_list_stack"></div>
+          </div>
+        </section>
+
+        <!-- PANEL 2: EARN POINTS (SCOUT) -->
+        <section class="sheet_view_section" id="drawer_panel_scout" hidden>
+          <div class="duty_status_surface">
+            <div class="duty_copy_block">
+              <h2 class="section_heading" id="scout_radar_heading">Scout radar</h2>
+              <p class="secondary_text" id="scout_status_caption">Go on duty near a spot to earn 15 pts per 3s clip.</p>
+            </div>
+            <button type="button" class="duty_pill_toggle" id="toggle_scout_duty_button" aria-pressed="false">
+              <span class="duty_toggle_dot" aria-hidden="true"></span>
+              <span id="toggle_scout_duty_label">Off duty</span>
+            </button>
+          </div>
+
+          <div class="streak_banner_card" id="scout_streak_banner" hidden>
+            <div>
+              <strong class="row_title" id="scout_streak_title">3-Clip Streak Bonus</strong>
+              <p class="whisper_note" id="scout_streak_subtitle">Every 3rd approved clip earns +5 bonus points
+                automatically.</p>
+            </div>
+            <span class="status_badge is_accent" id="scout_streak_pill">0 / 3</span>
+          </div>
+
+          <details class="quiet_disclosure" id="localhost_gps_simulator_card" hidden>
+            <summary class="disclosure_summary">Simulate GPS on localhost</summary>
+            <div class="disclosure_body">
+              <select id="localhost_gps_spot_select" class="clean_select_input"></select>
+              <p class="whisper_note">Places you 15m from that spot for local laptop testing.</p>
+            </div>
+          </details>
+
+          <div class="hairline_section" id="scout_claimed_wrapper">
+            <h2 class="section_heading">Claimed by you</h2>
+            <div id="scout_claimed_checks_list" class="clean_list_stack"></div>
+          </div>
+
+          <div class="hairline_section">
+            <h2 class="section_heading">Open nearby</h2>
+            <div id="scout_nearby_open_checks_list" class="clean_list_stack"></div>
+          </div>
+
+          <details class="quiet_disclosure">
+            <summary class="disclosure_summary">Completed clips</summary>
+            <div id="scout_completed_history_list" class="clean_list_stack disclosure_body"></div>
+          </details>
+        </section>
+
+        <!-- PANEL 3: REWARDS, TOP-UP & LEDGER -->
+        <section class="sheet_view_section" id="drawer_panel_rewards" hidden>
+          <div class="two_balance_cards">
+            <div class="mini_stat_card">
+              <span class="quiet_label">Check passes</span>
+              <strong class="big_stat_number" id="rewards_pass_stat">0</strong>
+              <span class="whisper_note">In-app only, non-withdrawable</span>
+            </div>
+            <div class="mini_stat_card is_highlight">
+              <span class="quiet_label">Scout points</span>
+              <strong class="big_stat_number" id="rewards_points_stat">0</strong>
+              <span class="whisper_note">Redeem for load or eGCs</span>
+            </div>
+          </div>
+
+          <div class="sub_tab_strip" role="tablist" aria-label="Rewards and passes">
+            <button type="button" class="sub_tab_pill is_active" data-reward-subtab="load">Load</button>
+            <button type="button" class="sub_tab_pill" data-reward-subtab="egc">eGCs</button>
+            <button type="button" class="sub_tab_pill" data-reward-subtab="topup">Buy passes</button>
+            <button type="button" class="sub_tab_pill" data-reward-subtab="history">History</button>
+          </div>
+
+          <div id="reward_mobile_wrapper" class="step_block">
+            <label class="quiet_label" for="reward_mobile_number_input">Recipient mobile (09XXXXXXXXX)</label>
+            <input type="tel" id="reward_mobile_number_input" class="clean_text_input" placeholder="09172220002"
+              maxlength="11">
+          </div>
+
+          <div id="reward_subpanel_load" class="clean_list_stack"></div>
+          <div id="reward_subpanel_egc" class="clean_list_stack" hidden></div>
+
+          <div id="reward_subpanel_topup" class="vertical_stack" hidden>
+            <div class="topup_qr_card">
+              <svg class="beta_qr_svg" width="84" height="84" viewBox="0 0 84 84" aria-label="GCash QR placeholder">
+                <rect width="84" height="84" rx="10" fill="#FFFFFF" stroke="#111513" stroke-opacity="0.14"></rect>
+                <rect x="10" y="10" width="22" height="22" rx="3" fill="#111513"></rect>
+                <rect x="14" y="14" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
+                <rect x="18" y="18" width="6" height="6" fill="#111513"></rect>
+                <rect x="52" y="10" width="22" height="22" rx="3" fill="#111513"></rect>
+                <rect x="56" y="14" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
+                <rect x="60" y="18" width="6" height="6" fill="#111513"></rect>
+                <rect x="10" y="52" width="22" height="22" rx="3" fill="#111513"></rect>
+                <rect x="14" y="56" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
+                <rect x="18" y="60" width="6" height="6" fill="#111513"></rect>
+                <rect x="38" y="38" width="8" height="8" fill="#068457"></rect>
+                <rect x="52" y="52" width="8" height="8" fill="#111513"></rect>
+                <rect x="64" y="52" width="10" height="10" fill="#111513"></rect>
+                <rect x="52" y="64" width="10" height="10" fill="#111513"></rect>
+              </svg>
+              <div>
+                <strong class="row_title">Closed-Loop Check Pass Top-Up</strong>
+                <p class="whisper_note">Send via GCash QR, then enter your unique Reference # below. Passes are
+                  non-refundable and cannot cash out.</p>
+              </div>
+            </div>
+
+            <form id="gcash_topup_form" class="vertical_stack">
+              <div class="step_block">
+                <label class="quiet_label" for="topup_bundle_select">Bundle</label>
+                <select id="topup_bundle_select" class="clean_select_input">
+                  <option value="starter_4">4 Check Passes — ₱100</option>
+                  <option value="commuter_10">10 Check Passes — ₱250</option>
+                </select>
+              </div>
+              <div class="step_block">
+                <label class="quiet_label" for="topup_gcash_ref_input">GCash reference number</label>
+                <input type="text" id="topup_gcash_ref_input" class="clean_text_input"
+                  placeholder="e.g. GCASH-9018273645" maxlength="32" required>
+              </div>
+              <button type="submit" class="primary_accent_button full_button">Submit top-up for verification</button>
+            </form>
+
+            <div class="hairline_section">
+              <h3 class="section_heading">Your top-up requests</h3>
+              <div id="user_topup_history_list" class="clean_list_stack"></div>
+            </div>
+          </div>
+
+          <div id="reward_subpanel_history" class="clean_list_stack" hidden>
+            <div id="reward_redemptions_list" class="clean_list_stack"></div>
+            <div class="hairline_section">
+              <h3 class="section_heading">Account ledger</h3>
+              <div id="account_ledger_list" class="clean_list_stack"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PANEL 4: ADMIN (Admin accounts only) -->
+        <section class="sheet_view_section" id="drawer_panel_admin" hidden>
+          <div class="admin_row_card">
+            <div>
+              <strong class="row_title">Weather pause</strong>
+              <p class="whisper_note">Pause all requests during typhoons</p>
+            </div>
+            <button type="button" class="secondary_outline_button" id="admin_toggle_typhoon_button">Pause</button>
+          </div>
+
+          <div class="admin_row_card">
+            <div>
+              <strong class="row_title">Curfew (PHT)</strong>
+              <p class="whisper_note">Default 22–5. Set 0–0 for late test</p>
+            </div>
+            <div class="inline_group">
+              <input type="number" id="admin_curfew_start_input" class="mini_input" min="0" max="23" value="22"
+                aria-label="Curfew start">
+              <span class="whisper_note">–</span>
+              <input type="number" id="admin_curfew_end_input" class="mini_input" min="0" max="23" value="5"
+                aria-label="Curfew end">
+              <button type="button" class="secondary_outline_button" id="admin_save_curfew_button">Save</button>
+            </div>
+          </div>
+
+          <div class="hairline_section">
+            <h2 class="section_heading">Pending GCash pass top-ups</h2>
+            <div id="admin_pending_topups_list" class="clean_list_stack"></div>
+          </div>
+
+          <div class="hairline_section">
+            <h2 class="section_heading">Pending spot suggestions</h2>
+            <div id="admin_pending_suggestions_list" class="clean_list_stack"></div>
+          </div>
+
+          <div class="hairline_section">
+            <h2 class="section_heading">Disputes &amp; prepaid load queue</h2>
+            <div id="admin_disputed_clips_list" class="clean_list_stack"></div>
+            <div id="admin_pending_load_list" class="clean_list_stack"></div>
+          </div>
+
+          <details class="quiet_disclosure">
+            <summary class="disclosure_summary">Grant beta Check Passes</summary>
+            <div class="inline_group disclosure_body">
+              <input type="tel" id="admin_grant_mobile_input" class="clean_text_input" placeholder="09171110001"
+                maxlength="11">
+              <input type="number" id="admin_grant_pass_count_input" class="mini_input" min="1" max="20" value="3">
+              <button type="button" class="primary_accent_button compact_pill_button"
+                id="admin_grant_passes_button">Grant</button>
+            </div>
+          </details>
+
+          <details class="quiet_disclosure">
+            <summary class="disclosure_summary">Add approved outdoor spot</summary>
+            <form id="admin_add_poi_form" class="vertical_stack disclosure_body">
+              <input type="text" id="admin_poi_name_input" class="clean_text_input"
+                placeholder="Spot name (e.g. MRT Cubao Entry)" required>
+              <input type="text" id="admin_poi_district_input" class="clean_text_input"
+                placeholder="District / Province" required>
+              <input type="text" id="admin_poi_vantage_input" class="clean_text_input"
+                placeholder="Public sidewalk vantage instruction" required>
+              <div class="inline_group">
+                <input type="number" step="0.000001" id="admin_poi_lat_input" class="clean_text_input"
+                  placeholder="Latitude" required>
+                <input type="number" step="0.000001" id="admin_poi_lng_input" class="clean_text_input"
+                  placeholder="Longitude" required>
+              </div>
+              <button type="submit" class="secondary_outline_button">Add spot</button>
+            </form>
+          </details>
+
+          <details class="quiet_disclosure">
+            <summary class="disclosure_summary">Restock eGC voucher codes</summary>
+            <form id="admin_add_vouchers_form" class="vertical_stack disclosure_body">
+              <input type="text" id="admin_voucher_label_input" class="clean_text_input"
+                placeholder="Reward label (e.g. Jollibee 50 PHP eGC)" required>
+              <input type="number" id="admin_voucher_cost_input" class="clean_text_input"
+                placeholder="Point cost (e.g. 50)" min="15" max="1000" required>
+              <textarea id="admin_voucher_codes_textarea" class="clean_text_input" rows="3"
+                placeholder="One voucher code per line" required></textarea>
+              <button type="submit" class="secondary_outline_button">Upload codes</button>
+            </form>
+          </details>
+        </section>
+      </div>
+    </aside>
+
+    <!-- =====================================================================
+         HAMBURGER SLIDE-OVER GLASS SETTINGS DRAWER
+         ===================================================================== -->
+    <div class="settings_drawer_backdrop" id="settings_drawer_backdrop" hidden>
+      <aside id="settings_glass_drawer" class="settings_glass_drawer" role="dialog" aria-modal="true"
+        aria-labelledby="settings_drawer_heading">
+        <div class="settings_drawer_header">
+          <h2 class="dialog_title" id="settings_drawer_heading">Settings</h2>
+          <button type="button" class="quiet_text_button" id="close_settings_drawer_button" aria-label="Close settings">
+            Done
+          </button>
+        </div>
+
+        <div class="settings_drawer_scroll">
+          <div class="settings_profile_card">
+            <div class="row_between">
+              <div>
+                <strong class="row_title" id="profile_display_name_heading">Member</strong>
+                <p class="whisper_note" id="profile_mobile_subtitle"></p>
+              </div>
+              <span class="status_badge is_accent" id="profile_approved_clips_badge">0 clips</span>
+            </div>
+          </div>
+
+          <div class="settings_group">
+            <h3 class="settings_group_title">Preferences</h3>
+
+            <div class="settings_row_card">
+              <div>
+                <strong class="row_title">Appearance</strong>
+                <p class="whisper_note">Crisp daylight or obsidian dark</p>
+              </div>
+              <div class="mini_segmented_switch" role="group" aria-label="Theme preference">
+                <button type="button" class="mini_seg_btn is_active" id="settings_theme_light_btn"
+                  data-theme-choice="light">Light</button>
+                <button type="button" class="mini_seg_btn" id="settings_theme_dark_btn"
+                  data-theme-choice="dark">Dark</button>
+              </div>
+            </div>
+
+            <div class="settings_row_card">
+              <div>
+                <strong class="row_title">Language</strong>
+                <p class="whisper_note">English or Taglish labels</p>
+              </div>
+              <button type="button" class="secondary_outline_button"
+                id="settings_toggle_language_button">English</button>
+            </div>
+
+            <div class="settings_row_card">
+              <div>
+                <strong class="row_title">Sound &amp; vibrate pings</strong>
+                <p class="whisper_note">Alert on nearby tasks or clips</p>
+              </div>
+              <button type="button" class="secondary_outline_button" id="settings_toggle_sound_button">On</button>
+            </div>
+
+            <div class="settings_row_card">
+              <div>
+                <strong class="row_title">Default map view</strong>
+                <p class="whisper_note">Street roads or satellite view</p>
+              </div>
+              <div class="mini_segmented_switch" role="group" aria-label="Default map layer">
+                <button type="button" class="mini_seg_btn is_active" data-settings-map-layer="street">Street</button>
+                <button type="button" class="mini_seg_btn" data-settings-map-layer="satellite">Satellite</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="settings_group">
+            <h3 class="settings_group_title">Account &amp; Community</h3>
+
+            <details class="quiet_disclosure">
+              <summary class="disclosure_summary">Edit display name</summary>
+              <form id="profile_update_name_form" class="vertical_stack disclosure_body">
+                <input type="text" id="profile_new_name_input" class="clean_text_input" maxlength="60" required>
+                <button type="submit" class="secondary_outline_button">Save name</button>
+              </form>
+            </details>
+
+            <details class="quiet_disclosure">
+              <summary class="disclosure_summary">Change password</summary>
+              <form id="profile_change_password_form" class="vertical_stack disclosure_body">
+                <input type="password" id="profile_current_password_input" class="clean_text_input"
+                  placeholder="Current password" required>
+                <input type="password" id="profile_new_password_input" class="clean_text_input"
+                  placeholder="New password (min 6 chars)" minlength="6" required>
+                <button type="submit" class="secondary_outline_button">Update password</button>
+              </form>
+            </details>
+
+            <details class="quiet_disclosure">
+              <summary class="disclosure_summary">Suggest a permanent outdoor spot</summary>
+              <form id="community_suggest_spot_form" class="vertical_stack disclosure_body">
+                <p class="whisper_note">Tap a public road on the map first to auto-fill coordinates, or enter them
+                  below.</p>
+                <input type="text" id="suggest_spot_name_input" class="clean_text_input"
+                  placeholder="Spot name (e.g. Calamba Crossing)" required>
+                <input type="text" id="suggest_spot_district_input" class="clean_text_input"
+                  placeholder="Town / Province" required>
+                <input type="text" id="suggest_spot_vantage_input" class="clean_text_input"
+                  placeholder="Public sidewalk vantage rule" required>
+                <div class="inline_group">
+                  <input type="number" step="0.000001" id="suggest_spot_lat_input" class="clean_text_input"
+                    placeholder="Latitude" required>
+                  <input type="number" step="0.000001" id="suggest_spot_lng_input" class="clean_text_input"
+                    placeholder="Longitude" required>
+                </div>
+                <button type="submit" class="secondary_outline_button">Submit spot suggestion</button>
+              </form>
+            </details>
+          </div>
+
+          <div class="settings_group">
+            <h3 class="settings_group_title">Safety &amp; Legal</h3>
+            <div class="settings_links_row">
+              <button type="button" class="footer_link_button" data-legal-doc="how_it_works">How it works</button>
+              <button type="button" class="footer_link_button" data-legal-doc="privacy">Privacy (RA 10173 /
+                4200)</button>
+              <button type="button" class="footer_link_button" data-legal-doc="terms">Terms</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings_drawer_footer">
+          <button type="button" class="accent_outline_button full_button" id="settings_sign_out_button">
+            Sign out
+          </button>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       3. POP-UP AUTH MODAL (Morphing Labels + Create Account Switch)
+       ======================================================================= -->
+  <div class="dialog_backdrop auth_dialog_backdrop" id="auth_modal_overlay" hidden>
+    <div class="auth_modal_card" role="dialog" aria-modal="true" aria-labelledby="auth_modal_heading">
+      <div class="row_between">
+        <div class="landing_brand_mark">
+          <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
+            class="modal_brand_logo_img brand_logo_full_light" width="100" height="32">
+          <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH"
+            class="modal_brand_logo_img brand_logo_full_dark" width="100" height="32">
+        </div>
+        <button type="button" class="quiet_text_button" id="close_auth_modal_button" aria-label="Close sign in dialog">
+          Close
+        </button>
+      </div>
+
+      <div class="auth_modal_header_copy">
+        <h2 class="auth_modal_title" id="auth_modal_heading">Sign in to PaCheck PH</h2>
+        <p class="secondary_text" id="auth_modal_subheading">
+          Enter your Philippine mobile number to access the live street map.
+        </p>
+      </div>
+
+      <form id="authentication_form" class="vertical_stack auth_modal_form">
+        <div class="morph_field_group" id="register_name_group" hidden>
+          <input type="text" id="auth_display_name_input" class="morph_field_input" placeholder=" " maxlength="60"
+            autocomplete="name">
+          <label class="morph_field_label" for="auth_display_name_input">Display name</label>
+        </div>
+
+        <div class="morph_field_group">
+          <input type="text" id="auth_mobile_input" class="morph_field_input" placeholder=" " maxlength="11"
+            inputmode="text" autocomplete="username" required>
+          <label class="morph_field_label" for="auth_mobile_input">PH mobile number (09XXXXXXXXX)</label>
+        </div>
+
+        <div class="morph_field_group has_trailing_action">
+          <input type="password" id="auth_password_input" class="morph_field_input" placeholder=" "
+            autocomplete="current-password" required>
+          <label class="morph_field_label" for="auth_password_input">Password</label>
+          <button type="button" class="morph_trailing_button" id="toggle_password_visibility_button">Show</button>
+        </div>
+
+        <div class="morph_field_group" id="register_confirm_password_group" hidden>
+          <input type="password" id="auth_confirm_password_input" class="morph_field_input" placeholder=" "
+            autocomplete="new-password">
+          <label class="morph_field_label" for="auth_confirm_password_input">Confirm password</label>
+        </div>
+
+        <label class="consent_line" id="register_terms_consent_row" hidden>
+          <input type="checkbox" id="register_terms_checkbox">
+          <span>I agree to outdoor-only filming, muted clips (RA 4200), automatic face blurring (RA 10173), and
+            non-refundable Check Passes.</span>
+        </label>
+
+        <button type="submit" class="primary_accent_button full_button auth_submit_btn_lg" id="auth_submit_button">
+          Sign in
+        </button>
+      </form>
+
+      <div class="auth_modal_divider" aria-hidden="true"><span>or</span></div>
+
+      <button type="button" class="secondary_outline_button full_button auth_switch_mode_btn"
+        id="auth_toggle_mode_button">
+        Create account
+      </button>
+
+      <details class="quiet_disclosure" id="auth_forgot_password_help">
+        <summary class="disclosure_summary">Need password help?</summary>
+        <p class="whisper_note disclosure_body">
+          Contact your PaCheck PH (PCPH) Ops Admin for beta account recovery, or update your password anytime inside the
+          Settings menu after signing in.
+        </p>
+      </details>
+    </div>
+  </div>
+
+  <!-- LIVE CAMERA MODAL -->
+  <div class="dialog_backdrop" id="camera_studio_overlay" hidden>
+    <div class="dialog_card" role="dialog" aria-modal="true" aria-labelledby="camera_studio_heading">
+      <div class="row_between">
+        <h2 class="dialog_title" id="camera_studio_heading">Live 3-second clip</h2>
+        <button type="button" class="quiet_text_button" id="close_camera_studio_button">Close</button>
+      </div>
+      <div class="requester_note_callout" id="camera_requester_note_box" hidden></div>
+      <p class="secondary_text" id="camera_vantage_note_text"></p>
+
+      <div class="video_stage">
+        <video id="live_camera_video_preview" autoplay playsinline muted></video>
+        <div class="camera_hud_pill" id="camera_lighting_pill">Checking light...</div>
+      </div>
+
+      <div class="step_block">
+        <span class="quiet_label">Quick status (optional 1-tap verdict for requester)</span>
+        <div class="inline_group wrap_group" id="camera_quick_verdict_strip"></div>
+      </div>
+
+      <div class="progress_shell" id="camera_progress_container" hidden>
+        <div class="progress_track">
+          <div class="progress_bar" id="camera_progress_fill"></div>
+        </div>
+        <p class="whisper_note" id="camera_progress_label"></p>
+      </div>
+
+      <div class="vertical_stack">
+        <button type="button" class="primary_accent_button full_button" id="record_live_clip_button">Record 3-second
+          clip</button>
+        <button type="button" class="accent_outline_button full_button" id="camera_guard_cancel_button">Guard asked me
+          to stop (zero penalty)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLIP REVIEW MODAL -->
+  <div class="dialog_backdrop" id="video_review_overlay" hidden>
+    <div class="dialog_card" role="dialog" aria-modal="true" aria-labelledby="video_review_heading">
+      <div class="row_between">
+        <h2 class="dialog_title" id="video_review_heading">Live clip</h2>
+        <button type="button" class="quiet_text_button" id="close_video_review_button">Close</button>
+      </div>
+
+      <p class="whisper_note" id="video_review_ai_summary">Audio removed, faces blurred, auto-deletes in 24h</p>
+
+      <div class="video_stage">
+        <video id="blurred_review_video_player" controls playsinline muted loop></video>
+      </div>
+
+      <div id="video_review_controls_block" class="vertical_stack">
+        <button type="button" class="primary_accent_button full_button" id="approve_reviewed_clip_button">Approve clip
+          (+15 pts to scout)</button>
+        <div class="inline_group">
+          <select id="dispute_reason_select" class="clean_select_input" aria-label="Report reason">
+            <option value="wrong_location">Wrong location</option>
+            <option value="unusable_or_fake">Unusable or fake</option>
+            <option value="inappropriate_or_privacy">Privacy or unsafe content</option>
+          </select>
+          <button type="button" class="accent_outline_button" id="submit_clip_dispute_button">Report</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEGAL INFO MODAL -->
+  <div class="dialog_backdrop" id="legal_doc_overlay" hidden>
+    <div class="dialog_card" role="dialog" aria-modal="true" aria-labelledby="legal_doc_heading">
+      <div class="row_between">
+        <h2 class="dialog_title" id="legal_doc_heading"></h2>
+        <button type="button" class="quiet_text_button" id="close_legal_doc_button">Close</button>
+      </div>
+      <p class="secondary_text" id="legal_doc_summary"></p>
+      <ul class="clean_bullet_list" id="legal_doc_bullets"></ul>
+    </div>
+  </div>
+
+  <!-- Sonner-Style Floating Toast Stack -->
+  <div class="sonner_toast_stack" id="sonner_toast_stack" aria-live="polite"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script src="https://unpkg.com/leaflet.vectorgrid@1.3.0/dist/Leaflet.VectorGrid.bundled.js" crossorigin=""></script>
+  <script type="module" src="/web_assets/micro_recon_web_application.js"></script>
+</body>
+
+</html>

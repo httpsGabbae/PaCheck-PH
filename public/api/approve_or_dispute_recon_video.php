@@ -1,0 +1,109 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_user.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    send_json_response(['error' => 'Use POST to approve or report a clip.'], 405);
+}
+
+$current_user = require_authenticated_user($database_connection);
+$request_data = read_json_request_body();
+$recon_request_id = (int)($request_data['recon_request_id'] ?? 0);
+$decision = trim((string)($request_data['decision'] ?? ''));
+$dispute_reason = trim((string)($request_data['dispute_reason'] ?? ''));
+$requester_user_id = (int)$current_user['user_id'];
+$current_manila_time = date('Y-m-d H:i:s');
+
+if ($recon_request_id <= 0 || !in_array($decision, ['approve', 'dispute'], true)) {
+    send_json_response(['error' => 'Specify a valid check ID and decision (approve or dispute).'], 422);
+}
+
+$database_connection->beginTransaction();
+try {
+    $lookup_query = $database_connection->prepare("
+        SELECT recon_request_id, claimed_by_scout_id, scout_reward_points, request_status
+        FROM recon_requests
+        WHERE recon_request_id = :recon_request_id
+          AND requester_user_id = :requester_user_id
+          AND request_status = 'submitted'
+    ");
+    $lookup_query->execute([
+        ':recon_request_id' => $recon_request_id,
+        ':requester_user_id' => $requester_user_id,
+    ]);
+    $submitted_request = $lookup_query->fetch();
+
+    if (!$submitted_request) {
+        $database_connection->rollBack();
+        send_json_response(['error' => 'Submitted clip not found or already resolved.'], 409);
+    }
+
+    if ($decision === 'approve') {
+        $approve_query = $database_connection->prepare("
+            UPDATE recon_requests
+            SET request_status = 'approved', resolved_at = :resolved_at
+            WHERE recon_request_id = :recon_request_id AND request_status = 'submitted'
+        ");
+        $approve_query->execute([
+            ':resolved_at' => $current_manila_time,
+            ':recon_request_id' => $recon_request_id,
+        ]);
+
+        $award_summary = award_scout_clip_points_and_streak_bonus(
+            $database_connection,
+            (int)$submitted_request['claimed_by_scout_id'],
+            $recon_request_id,
+            (int)$submitted_request['scout_reward_points'],
+            $current_manila_time
+        );
+
+        $database_connection->commit();
+        $bonus_note = $award_summary['streak_bonus_points'] > 0
+            ? " (+{$award_summary['streak_bonus_points']} streak bonus!)"
+            : '';
+        send_json_response([
+            'status' => 'approved',
+            'streak_bonus_points' => $award_summary['streak_bonus_points'],
+            'message' => "Clip approved. Scout earned {$award_summary['base_points']} reward points{$bonus_note}.",
+        ]);
+    }
+
+    if ((int)$current_user['dispute_count_last_30_days'] >= 3) {
+        $database_connection->rollBack();
+        send_json_response(['error' => 'Monthly dispute limit (3) reached. Contact support for manual help.'], 429);
+    }
+
+    $allowed_reasons = ['wrong_location', 'unusable_or_fake', 'inappropriate_or_privacy'];
+    if (!in_array($dispute_reason, $allowed_reasons, true)) {
+        $dispute_reason = 'unusable_or_fake';
+    }
+
+    $mark_disputed_query = $database_connection->prepare("
+        UPDATE recon_requests
+        SET request_status = 'disputed', dispute_reason = :dispute_reason
+        WHERE recon_request_id = :recon_request_id AND request_status = 'submitted'
+    ");
+    $mark_disputed_query->execute([
+        ':dispute_reason' => $dispute_reason,
+        ':recon_request_id' => $recon_request_id,
+    ]);
+
+    $increment_disputes = $database_connection->prepare("
+        UPDATE user_accounts
+        SET dispute_count_last_30_days = dispute_count_last_30_days + 1
+        WHERE user_id = :requester_user_id
+    ");
+    $increment_disputes->execute([':requester_user_id' => $requester_user_id]);
+
+    $database_connection->commit();
+    send_json_response([
+        'status' => 'disputed',
+        'message' => 'Flagged for admin review. Scout points are held until verification finishes.',
+    ]);
+} catch (Throwable $database_error) {
+    if ($database_connection->inTransaction()) {
+        $database_connection->rollBack();
+    }
+    send_json_response(['error' => 'Could not save your clip decision.'], 500);
+}

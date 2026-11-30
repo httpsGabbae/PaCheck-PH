@@ -1,0 +1,39 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_user.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    send_json_response(['error' => 'Use POST to verify a custom map pin.'], 405);
+}
+
+$request_data = read_json_request_body();
+$latitude = isset($request_data['latitude']) ? (float)$request_data['latitude'] : null;
+$longitude = isset($request_data['longitude']) ? (float)$request_data['longitude'] : null;
+
+if ($latitude === null || $longitude === null) {
+    send_json_response(['error' => 'Provide latitude and longitude coordinates.'], 422);
+}
+
+$validation = reverse_geocode_and_validate_philippines_pin($latitude, $longitude, $database_connection);
+if (empty($validation['allowed'])) {
+    send_json_response([
+        'allowed' => false,
+        'error' => (string)($validation['error'] ?? 'Location is not allowed.'),
+        'restricted_zone_kind' => $validation['restricted_zone_kind'] ?? 'restricted',
+        'restricted_zone_label' => $validation['restricted_zone_label'] ?? null,
+        'restricted_zone_bounds' => $validation['restricted_zone_bounds'] ?? null,
+        'verified_by' => $validation['verified_by'] ?? 'restricted_guard',
+    ], 403);
+}
+
+send_json_response([
+    'allowed' => true,
+    'latitude' => round($latitude, 6),
+    'longitude' => round($longitude, 6),
+    'location_name' => $validation['location_name'],
+    'district_label' => $validation['district_label'],
+    'exterior_vantage_note' => $validation['exterior_vantage_note'],
+    'verified_by' => $validation['verified_by'] ?? 'verified',
+    'ai_reason' => $validation['ai_reason'] ?? '',
+]);

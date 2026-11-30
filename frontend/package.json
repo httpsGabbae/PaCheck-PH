@@ -1,0 +1,14 @@
+{
+  "name": "pacheck-ph-web",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "node node_modules/typescript/bin/tsc --noEmit",
+    "build": "node build_frontend_typescript.mjs"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.14",
+    "typescript": "^5.7.3"
+  }
+}

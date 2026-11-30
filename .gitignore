@@ -1,0 +1,10 @@
+private_storage/external_api_keys_config.php
+private_storage/*.sqlite
+private_storage/*.sqlite-*
+private_storage/blurred_recon_videos/*
+!private_storage/blurred_recon_videos/.gitkeep
+private_storage/raw_uploads_temp/*
+!private_storage/raw_uploads_temp/.gitkeep
+frontend/node_modules/
+scripts/__pycache__/
+tests/__pycache__/

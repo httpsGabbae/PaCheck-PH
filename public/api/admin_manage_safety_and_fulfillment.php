@@ -1,0 +1,342 @@
+<?php
+declare(strict_types=1);
+
+require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_user.php';
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    send_json_response(['error' => 'Use POST for admin actions.'], 405);
+}
+
+$current_user = require_authenticated_user($database_connection);
+if ((int)$current_user['is_admin'] !== 1) {
+    send_json_response(['error' => 'Admin access required.'], 403);
+}
+
+$request_data = read_json_request_body();
+$admin_action = trim((string)($request_data['action'] ?? ''));
+$current_manila_time = date('Y-m-d H:i:s');
+
+if ($admin_action === 'set_typhoon_pause') {
+    $is_paused = !empty($request_data['is_typhoon_pause_enabled']) ? '1' : '0';
+    $update_setting = $database_connection->prepare("
+        INSERT INTO system_safety_settings (setting_key, setting_value, updated_at)
+        VALUES ('is_typhoon_pause_enabled', :setting_value, :updated_at)
+        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
+    ");
+    $update_setting->execute([':setting_value' => $is_paused, ':updated_at' => $current_manila_time]);
+    send_json_response(['status' => 'updated', 'is_typhoon_pause_enabled' => $is_paused === '1']);
+}
+
+if ($admin_action === 'set_curfew_hours') {
+    $start_hour = max(0, min(23, (int)($request_data['curfew_start_hour'] ?? 22)));
+    $end_hour = max(0, min(23, (int)($request_data['curfew_end_hour'] ?? 5)));
+    $update_setting = $database_connection->prepare("
+        INSERT INTO system_safety_settings (setting_key, setting_value, updated_at)
+        VALUES (:setting_key, :setting_value, :updated_at)
+        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
+    ");
+    $update_setting->execute([':setting_key' => 'curfew_start_hour', ':setting_value' => (string)$start_hour, ':updated_at' => $current_manila_time]);
+    $update_setting->execute([':setting_key' => 'curfew_end_hour', ':setting_value' => (string)$end_hour, ':updated_at' => $current_manila_time]);
+    send_json_response(['status' => 'updated', 'curfew_start_hour' => $start_hour, 'curfew_end_hour' => $end_hour]);
+}
+
+if ($admin_action === 'grant_beta_passes') {
+    $target_mobile = preg_replace('/\D+/', '', (string)($request_data['mobile_number'] ?? ''));
+    $pass_count = (int)($request_data['pass_count'] ?? 0);
+    if (!preg_match('/^09\d{9}$/', $target_mobile) || $pass_count < 1 || $pass_count > 20) {
+        send_json_response(['error' => 'Provide a valid 09XXXXXXXXX mobile number and 1 to 20 passes.'], 422);
+    }
+
+    $max_passes_allowed = (int)get_safety_setting_value($database_connection, 'max_passes_per_account', '20');
+    $database_connection->beginTransaction();
+    $user_lookup = $database_connection->prepare('SELECT user_id, check_pass_balance FROM user_accounts WHERE mobile_number = :mobile_number');
+    $user_lookup->execute([':mobile_number' => $target_mobile]);
+    $target_user = $user_lookup->fetch();
+    if (!$target_user) {
+        $database_connection->rollBack();
+        send_json_response(['error' => 'User account not found.'], 404);
+    }
+    if ((int)$target_user['check_pass_balance'] + $pass_count > $max_passes_allowed) {
+        $database_connection->rollBack();
+        send_json_response(['error' => "Account pass cap is {$max_passes_allowed} passes."], 422);
+    }
+
+    $update_balance = $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :pass_count WHERE user_id = :user_id');
+    $update_balance->execute([':pass_count' => $pass_count, ':user_id' => (int)$target_user['user_id']]);
+
+    $insert_ledger = $database_connection->prepare("
+        INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, created_at)
+        VALUES (:user_id, 'check_pass', 'beta_grant', :amount_delta, :created_at)
+    ");
+    $insert_ledger->execute([
+        ':user_id' => (int)$target_user['user_id'],
+        ':amount_delta' => $pass_count,
+        ':created_at' => $current_manila_time,
+    ]);
+    $database_connection->commit();
+    send_json_response(['status' => 'granted', 'mobile_number' => $target_mobile, 'added_passes' => $pass_count]);
+}
+
+if ($admin_action === 'resolve_dispute') {
+    $recon_request_id = (int)($request_data['recon_request_id'] ?? 0);
+    $resolution = trim((string)($request_data['resolution'] ?? ''));
+    if ($recon_request_id <= 0 || !in_array($resolution, ['uphold_scout', 'refund_requester'], true)) {
+        send_json_response(['error' => 'Provide check ID and resolution (uphold_scout or refund_requester).'], 422);
+    }
+
+    $database_connection->beginTransaction();
+    $lookup_dispute = $database_connection->prepare("
+        SELECT recon_request_id, requester_user_id, claimed_by_scout_id, pass_cost_count, scout_reward_points
+        FROM recon_requests
+        WHERE recon_request_id = :recon_request_id AND request_status = 'disputed'
+    ");
+    $lookup_dispute->execute([':recon_request_id' => $recon_request_id]);
+    $disputed_row = $lookup_dispute->fetch();
+    if (!$disputed_row) {
+        $database_connection->rollBack();
+        send_json_response(['error' => 'Disputed check not found.'], 404);
+    }
+
+    if ($resolution === 'uphold_scout') {
+        $database_connection->prepare("UPDATE recon_requests SET request_status = 'approved', resolved_at = :resolved_at WHERE recon_request_id = :id")
+            ->execute([':resolved_at' => $current_manila_time, ':id' => $recon_request_id]);
+        award_scout_clip_points_and_streak_bonus(
+            $database_connection,
+            (int)$disputed_row['claimed_by_scout_id'],
+            $recon_request_id,
+            (int)$disputed_row['scout_reward_points'],
+            $current_manila_time
+        );
+    } else {
+        $database_connection->prepare("UPDATE recon_requests SET request_status = 'expired', resolved_at = :resolved_at WHERE recon_request_id = :id")
+            ->execute([':resolved_at' => $current_manila_time, ':id' => $recon_request_id]);
+        $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
+            ->execute([':passes' => (int)$disputed_row['pass_cost_count'], ':uid' => (int)$disputed_row['requester_user_id']]);
+        $database_connection->prepare("
+            INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, created_at)
+            VALUES (:uid, 'check_pass', 'request_refund', :passes, :id, :created_at)
+        ")->execute([
+            ':uid' => (int)$disputed_row['requester_user_id'],
+            ':passes' => (int)$disputed_row['pass_cost_count'],
+            ':id' => $recon_request_id,
+            ':created_at' => $current_manila_time,
+        ]);
+    }
+    $database_connection->commit();
+    send_json_response(['status' => 'resolved', 'resolution' => $resolution]);
+}
+
+if ($admin_action === 'fulfill_load_redemption') {
+    $redemption_id = (int)($request_data['redemption_id'] ?? 0);
+    $reference_number = trim((string)($request_data['external_fulfillment_reference'] ?? ''));
+    if ($redemption_id <= 0 || $reference_number === '') {
+        send_json_response(['error' => 'Provide redemption ID and telco load reference number.'], 422);
+    }
+
+    $fulfill_query = $database_connection->prepare("
+        UPDATE reward_redemption_requests
+        SET fulfillment_status = 'fulfilled',
+            external_fulfillment_reference = :reference_number,
+            fulfilled_at = :fulfilled_at
+        WHERE redemption_id = :redemption_id AND fulfillment_status = 'pending'
+    ");
+    $fulfill_query->execute([
+        ':reference_number' => substr($reference_number, 0, 80),
+        ':fulfilled_at' => $current_manila_time,
+        ':redemption_id' => $redemption_id,
+    ]);
+    if ($fulfill_query->rowCount() !== 1) {
+        send_json_response(['error' => 'Pending load redemption not found.'], 404);
+    }
+    send_json_response(['status' => 'fulfilled', 'redemption_id' => $redemption_id]);
+}
+
+if ($admin_action === 'add_voucher_codes') {
+    $reward_label = trim((string)($request_data['reward_label'] ?? ''));
+    $point_cost = (int)($request_data['point_cost'] ?? 0);
+    $raw_codes_text = trim((string)($request_data['voucher_codes_text'] ?? ''));
+
+    if (strlen($reward_label) < 3 || $point_cost < 15 || $point_cost > 1000 || $raw_codes_text === '') {
+        send_json_response(['error' => 'Provide reward label, valid point cost (15-1000), and at least one voucher code.'], 422);
+    }
+
+    $code_lines = array_values(array_filter(array_map('trim', preg_split('/\r?\n/', $raw_codes_text) ?: [])));
+    $inserted_count = 0;
+    $insert_voucher = $database_connection->prepare("
+        INSERT OR IGNORE INTO reward_voucher_inventory (reward_label, point_cost, voucher_code)
+        VALUES (:reward_label, :point_cost, :voucher_code)
+    ");
+
+    foreach ($code_lines as $single_code) {
+        if ($single_code === '') {
+            continue;
+        }
+        $insert_voucher->execute([
+            ':reward_label' => substr($reward_label, 0, 80),
+            ':point_cost' => $point_cost,
+            ':voucher_code' => substr($single_code, 0, 120),
+        ]);
+        if ($insert_voucher->rowCount() === 1) {
+            $inserted_count++;
+        }
+    }
+
+    send_json_response(['status' => 'added', 'inserted_code_count' => $inserted_count], 201);
+}
+
+if ($admin_action === 'add_point_of_interest') {
+    $location_name = trim((string)($request_data['location_name'] ?? ''));
+    $district_label = trim((string)($request_data['district_label'] ?? ''));
+    $exterior_vantage_note = trim((string)($request_data['exterior_vantage_note'] ?? ''));
+    $latitude = (float)($request_data['latitude'] ?? 0);
+    $longitude = (float)($request_data['longitude'] ?? 0);
+    $allowed_radius = max(50, min(300, (int)($request_data['allowed_radius_meters'] ?? 200)));
+
+    if (strlen($location_name) < 4 || strlen($district_label) < 2 || strlen($exterior_vantage_note) < 10) {
+        send_json_response(['error' => 'Provide location name, district, and clear outdoor sidewalk vantage note.'], 422);
+    }
+    if ($latitude < 4.0 || $latitude > 22.0 || $longitude < 116.0 || $longitude > 127.0) {
+        send_json_response(['error' => 'Coordinates must be inside the Philippines.'], 422);
+    }
+
+    $insert_poi = $database_connection->prepare("
+        INSERT INTO approved_points_of_interest
+            (location_name, district_label, exterior_vantage_note, latitude, longitude, allowed_radius_meters, is_active)
+        VALUES
+            (:location_name, :district_label, :exterior_vantage_note, :latitude, :longitude, :allowed_radius_meters, 1)
+    ");
+    try {
+        $insert_poi->execute([
+            ':location_name' => substr($location_name, 0, 120),
+            ':district_label' => substr($district_label, 0, 60),
+            ':exterior_vantage_note' => substr($exterior_vantage_note, 0, 200),
+            ':latitude' => $latitude,
+            ':longitude' => $longitude,
+            ':allowed_radius_meters' => $allowed_radius,
+        ]);
+    } catch (Throwable $duplicate_error) {
+        send_json_response(['error' => 'A spot with that name already exists.'], 409);
+    }
+
+    send_json_response(['status' => 'created', 'point_of_interest_id' => (int)$database_connection->lastInsertId()], 201);
+}
+
+if ($admin_action === 'review_pass_topup') {
+    $topup_id = (int)($request_data['topup_id'] ?? 0);
+    $decision = trim((string)($request_data['decision'] ?? ''));
+    if ($topup_id <= 0 || !in_array($decision, ['approve', 'reject'], true)) {
+        send_json_response(['error' => 'Provide top-up ID and decision (approve or reject).'], 422);
+    }
+
+    $admin_user_id = (int)$current_user['user_id'];
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $lookup = $database_connection->prepare("
+            SELECT topup_id, user_id, pass_count, gcash_reference_number
+            FROM manual_pass_bundle_topups
+            WHERE topup_id = :topup_id AND topup_status = 'pending'
+        ");
+        $lookup->execute([':topup_id' => $topup_id]);
+        $topup_row = $lookup->fetch();
+        if (!$topup_row) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Pending pass top-up not found.'], 404);
+        }
+
+        if ($decision === 'approve') {
+            $database_connection->prepare("
+                UPDATE manual_pass_bundle_topups
+                SET topup_status = 'approved', reviewed_by_admin_id = :admin_id, reviewed_at = :reviewed_at
+                WHERE topup_id = :topup_id
+            ")->execute([
+                ':admin_id' => $admin_user_id,
+                ':reviewed_at' => $current_manila_time,
+                ':topup_id' => $topup_id,
+            ]);
+
+            $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :user_id')
+                ->execute([
+                    ':passes' => (int)$topup_row['pass_count'],
+                    ':user_id' => (int)$topup_row['user_id'],
+                ]);
+
+            $database_connection->prepare("
+                INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, external_payment_reference, created_at)
+                VALUES (:user_id, 'check_pass', 'pass_purchase', :passes, :gcash_ref, :created_at)
+            ")->execute([
+                ':user_id' => (int)$topup_row['user_id'],
+                ':passes' => (int)$topup_row['pass_count'],
+                ':gcash_ref' => (string)$topup_row['gcash_reference_number'],
+                ':created_at' => $current_manila_time,
+            ]);
+        } else {
+            $database_connection->prepare("
+                UPDATE manual_pass_bundle_topups
+                SET topup_status = 'rejected', reviewed_by_admin_id = :admin_id, reviewed_at = :reviewed_at
+                WHERE topup_id = :topup_id
+            ")->execute([
+                ':admin_id' => $admin_user_id,
+                ':reviewed_at' => $current_manila_time,
+                ':topup_id' => $topup_id,
+            ]);
+        }
+        $database_connection->exec('COMMIT');
+        send_json_response(['status' => $decision === 'approve' ? 'approved' : 'rejected', 'topup_id' => $topup_id]);
+    } catch (Throwable $error) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response(['error' => 'Could not review pass top-up.'], 500);
+    }
+}
+
+if ($admin_action === 'review_spot_suggestion') {
+    $suggestion_id = (int)($request_data['suggestion_id'] ?? 0);
+    $decision = trim((string)($request_data['decision'] ?? ''));
+    if ($suggestion_id <= 0 || !in_array($decision, ['approve', 'reject'], true)) {
+        send_json_response(['error' => 'Provide suggestion ID and decision (approve or reject).'], 422);
+    }
+
+    $admin_user_id = (int)$current_user['user_id'];
+    $database_connection->beginTransaction();
+    $lookup = $database_connection->prepare("
+        SELECT suggestion_id, location_name, district_label, exterior_vantage_note, latitude, longitude
+        FROM community_spot_suggestions
+        WHERE suggestion_id = :suggestion_id AND suggestion_status = 'pending'
+    ");
+    $lookup->execute([':suggestion_id' => $suggestion_id]);
+    $suggestion = $lookup->fetch();
+    if (!$suggestion) {
+        $database_connection->rollBack();
+        send_json_response(['error' => 'Pending spot suggestion not found.'], 404);
+    }
+
+    if ($decision === 'approve') {
+        $insert_poi = $database_connection->prepare("
+            INSERT OR IGNORE INTO approved_points_of_interest
+                (location_name, district_label, exterior_vantage_note, latitude, longitude, allowed_radius_meters, is_active)
+            VALUES
+                (:location_name, :district_label, :exterior_vantage_note, :latitude, :longitude, 250, 1)
+        ");
+        $insert_poi->execute([
+            ':location_name' => $suggestion['location_name'],
+            ':district_label' => $suggestion['district_label'],
+            ':exterior_vantage_note' => $suggestion['exterior_vantage_note'],
+            ':latitude' => $suggestion['latitude'],
+            ':longitude' => $suggestion['longitude'],
+        ]);
+    }
+
+    $database_connection->prepare("
+        UPDATE community_spot_suggestions
+        SET suggestion_status = :status, reviewed_by_admin_id = :admin_id, reviewed_at = :reviewed_at
+        WHERE suggestion_id = :suggestion_id
+    ")->execute([
+        ':status' => $decision === 'approve' ? 'approved' : 'rejected',
+        ':admin_id' => $admin_user_id,
+        ':reviewed_at' => $current_manila_time,
+        ':suggestion_id' => $suggestion_id,
+    ]);
+    $database_connection->commit();
+    send_json_response(['status' => $decision === 'approve' ? 'approved' : 'rejected', 'suggestion_id' => $suggestion_id]);
+}
+
+send_json_response(['error' => 'Unknown admin action.'], 422);

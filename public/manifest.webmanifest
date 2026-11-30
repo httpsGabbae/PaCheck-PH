@@ -1,0 +1,17 @@
+{
+  "name": "PaCheck PH (PCPH) — Live 3-Second Public Street Checks",
+  "short_name": "PCPH",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#068457",
+  "description": "Live muted 3-second visual checks of public Philippine streets, terminals, and bridges.",
+  "icons": [
+    {
+      "src": "/web_assets/pacheck_ph_favicon_icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
