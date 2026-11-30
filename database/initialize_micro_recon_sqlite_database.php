@@ -184,6 +184,20 @@ CREATE TABLE IF NOT EXISTS ai_restricted_area_cache (
     verified_by TEXT NOT NULL,
     cached_at TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS system_error_and_event_logs (
+    log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    severity TEXT NOT NULL CHECK (severity IN ('error', 'warning', 'info')),
+    source_component TEXT NOT NULL,
+    event_summary TEXT NOT NULL,
+    detail_context TEXT NULL,
+    actor_user_id INTEGER NULL,
+    client_ip_address TEXT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS index_system_logs_created ON system_error_and_event_logs (created_at DESC);
+CREATE INDEX IF NOT EXISTS index_system_logs_severity ON system_error_and_event_logs (severity, created_at DESC);
 ");
 
 // Safe v1 -> v2 column upgrades when re-running against an existing SQLite file.
@@ -310,6 +324,15 @@ foreach ($starter_beta_vouchers as $voucher_row) {
         ':point_cost' => $voucher_row[1],
         ':voucher_code' => $voucher_row[2],
     ]);
+}
+
+$existing_log_count = (int)$database_connection->query('SELECT COUNT(*) FROM system_error_and_event_logs')->fetchColumn();
+if ($existing_log_count === 0) {
+    $seed_boot_log = $database_connection->prepare("
+        INSERT INTO system_error_and_event_logs (severity, source_component, event_summary, detail_context, created_at)
+        VALUES ('info', 'database_init', 'PaCheck PH SQLite database and admin console initialized', 'All tables, safety defaults, and seeded accounts verified.', :created_at)
+    ");
+    $seed_boot_log->execute([':created_at' => $current_manila_time]);
 }
 
 if (PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === __FILE__) {

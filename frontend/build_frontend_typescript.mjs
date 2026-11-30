@@ -32,7 +32,6 @@ const static_brand_asset_filenames = [
   'pacheck_ph_pin_mark.png',
   'pacheck_ph_logo_light_surface.png',
   'pacheck_ph_logo_dark_surface.png',
-  'philippines_interactive_landing_map.jpg',
 ];
 
 for (const asset_filename of static_brand_asset_filenames) {

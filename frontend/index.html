@@ -324,6 +324,18 @@
       </div>
 
       <div class="nav_right_cluster">
+        <button type="button" class="admin_dashboard_nav_pill" id="open_admin_dashboard_nav_button" hidden
+          aria-label="Open Admin Dashboard">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+          </svg>
+          <span class="admin_nav_pill_label">Dashboard</span>
+        </button>
+
         <div class="account_pill_group" id="account_status_cluster">
           <span class="balance_metric" title="Requester Check Passes (closed-loop, non-withdrawable)">
             <strong id="header_pass_balance">0</strong> <span class="metric_unit">passes</span>
@@ -607,6 +619,10 @@
 
         <!-- PANEL 4: ADMIN (Admin accounts only) -->
         <section class="sheet_view_section" id="drawer_panel_admin" hidden>
+          <button type="button" class="primary_accent_button full_button" id="open_admin_dashboard_panel_button">
+            Open full Admin Dashboard
+          </button>
+
           <div class="admin_row_card">
             <div>
               <strong class="row_title">Weather pause</strong>
@@ -693,135 +709,615 @@
     </aside>
 
     <!-- =====================================================================
-         HAMBURGER SLIDE-OVER GLASS SETTINGS DRAWER
+         MASTER-DETAIL GLASS SETTINGS MODAL (Linear / Notion / Apple inspired)
          ===================================================================== -->
     <div class="settings_drawer_backdrop" id="settings_drawer_backdrop" hidden>
       <aside id="settings_glass_drawer" class="settings_glass_drawer" role="dialog" aria-modal="true"
         aria-labelledby="settings_drawer_heading">
-        <div class="settings_drawer_header">
-          <h2 class="dialog_title" id="settings_drawer_heading">Settings</h2>
-          <button type="button" class="quiet_text_button" id="close_settings_drawer_button" aria-label="Close settings">
-            Done
-          </button>
+        <!-- Left Category Rail (Horizontal Pill Bar on Mobile) -->
+        <div class="settings_nav_rail">
+          <div class="settings_rail_identity">
+            <span class="settings_avatar_circle" id="profile_avatar_initial" aria-hidden="true">P</span>
+            <div class="settings_rail_user_meta">
+              <strong class="settings_rail_user_name" id="profile_display_name_heading">Member</strong>
+              <p class="settings_rail_user_sub" id="profile_mobile_subtitle"></p>
+            </div>
+          </div>
+
+          <nav class="settings_nav_list" aria-label="Settings categories">
+            <button type="button" class="settings_nav_item is_active" data-settings-nav="general" aria-current="page">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="4" y1="21" x2="4" y2="14"></line>
+                <line x1="4" y1="10" x2="4" y2="3"></line>
+                <line x1="12" y1="21" x2="12" y2="12"></line>
+                <line x1="12" y1="8" x2="12" y2="3"></line>
+                <line x1="20" y1="21" x2="20" y2="16"></line>
+                <line x1="20" y1="12" x2="20" y2="3"></line>
+                <line x1="1" y1="14" x2="7" y2="14"></line>
+                <line x1="9" y1="8" x2="15" y2="8"></line>
+                <line x1="17" y1="16" x2="23" y2="16"></line>
+              </svg>
+              <span>General</span>
+            </button>
+
+            <button type="button" class="settings_nav_item" data-settings-nav="account">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+              <span>Account</span>
+            </button>
+
+            <button type="button" class="settings_nav_item" data-settings-nav="community">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+              <span>Suggest a spot</span>
+            </button>
+
+            <button type="button" class="settings_nav_item" data-settings-nav="legal">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span>Safety &amp; legal</span>
+            </button>
+          </nav>
+
+          <div class="settings_rail_footer">
+            <button type="button" class="settings_signout_row" id="settings_sign_out_button">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+                <polyline points="16 17 21 12 16 7"></polyline>
+                <line x1="21" y1="12" x2="9" y2="12"></line>
+              </svg>
+              <span id="settings_sign_out_label">Sign out</span>
+            </button>
+          </div>
         </div>
 
-        <div class="settings_drawer_scroll">
-          <div class="settings_profile_card">
-            <div class="row_between">
-              <div>
-                <strong class="row_title" id="profile_display_name_heading">Member</strong>
-                <p class="whisper_note" id="profile_mobile_subtitle"></p>
-              </div>
-              <span class="status_badge is_accent" id="profile_approved_clips_badge">0 clips</span>
+        <!-- Right Content Viewport -->
+        <div class="settings_content_stage">
+          <div class="settings_stage_header">
+            <div>
+              <h2 class="settings_stage_title" id="settings_drawer_heading">General</h2>
+              <p class="settings_stage_subtitle" id="settings_pane_subtitle">Theme, language, alerts, and default map view.</p>
             </div>
+            <button type="button" class="settings_close_icon_btn" id="close_settings_drawer_button" aria-label="Close settings">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
           </div>
 
-          <div class="settings_group">
-            <h3 class="settings_group_title">Preferences</h3>
-
-            <div class="settings_row_card">
-              <div>
-                <strong class="row_title">Appearance</strong>
-                <p class="whisper_note">Crisp daylight or obsidian dark</p>
-              </div>
-              <div class="mini_segmented_switch" role="group" aria-label="Theme preference">
-                <button type="button" class="mini_seg_btn is_active" id="settings_theme_light_btn"
-                  data-theme-choice="light">Light</button>
-                <button type="button" class="mini_seg_btn" id="settings_theme_dark_btn"
-                  data-theme-choice="dark">Dark</button>
-              </div>
-            </div>
-
-            <div class="settings_row_card">
-              <div>
-                <strong class="row_title">Language</strong>
-                <p class="whisper_note">English or Taglish labels</p>
-              </div>
-              <button type="button" class="secondary_outline_button"
-                id="settings_toggle_language_button">English</button>
-            </div>
-
-            <div class="settings_row_card">
-              <div>
-                <strong class="row_title">Sound &amp; vibrate pings</strong>
-                <p class="whisper_note">Alert on nearby tasks or clips</p>
-              </div>
-              <button type="button" class="secondary_outline_button" id="settings_toggle_sound_button">On</button>
-            </div>
-
-            <div class="settings_row_card">
-              <div>
-                <strong class="row_title">Default map view</strong>
-                <p class="whisper_note">Street roads or satellite view</p>
-              </div>
-              <div class="mini_segmented_switch" role="group" aria-label="Default map layer">
-                <button type="button" class="mini_seg_btn is_active" data-settings-map-layer="street">Street</button>
-                <button type="button" class="mini_seg_btn" data-settings-map-layer="satellite">Satellite</button>
-              </div>
-            </div>
-          </div>
-
-          <div class="settings_group">
-            <h3 class="settings_group_title">Account &amp; Community</h3>
-
-            <details class="quiet_disclosure">
-              <summary class="disclosure_summary">Edit display name</summary>
-              <form id="profile_update_name_form" class="vertical_stack disclosure_body">
-                <input type="text" id="profile_new_name_input" class="clean_text_input" maxlength="60" required>
-                <button type="submit" class="secondary_outline_button">Save name</button>
-              </form>
-            </details>
-
-            <details class="quiet_disclosure">
-              <summary class="disclosure_summary">Change password</summary>
-              <form id="profile_change_password_form" class="vertical_stack disclosure_body">
-                <input type="password" id="profile_current_password_input" class="clean_text_input"
-                  placeholder="Current password" required>
-                <input type="password" id="profile_new_password_input" class="clean_text_input"
-                  placeholder="New password (min 6 chars)" minlength="6" required>
-                <button type="submit" class="secondary_outline_button">Update password</button>
-              </form>
-            </details>
-
-            <details class="quiet_disclosure">
-              <summary class="disclosure_summary">Suggest a permanent outdoor spot</summary>
-              <form id="community_suggest_spot_form" class="vertical_stack disclosure_body">
-                <p class="whisper_note">Tap a public road on the map first to auto-fill coordinates, or enter them
-                  below.</p>
-                <input type="text" id="suggest_spot_name_input" class="clean_text_input"
-                  placeholder="Spot name (e.g. Calamba Crossing)" required>
-                <input type="text" id="suggest_spot_district_input" class="clean_text_input"
-                  placeholder="Town / Province" required>
-                <input type="text" id="suggest_spot_vantage_input" class="clean_text_input"
-                  placeholder="Public sidewalk vantage rule" required>
-                <div class="inline_group">
-                  <input type="number" step="0.000001" id="suggest_spot_lat_input" class="clean_text_input"
-                    placeholder="Latitude" required>
-                  <input type="number" step="0.000001" id="suggest_spot_lng_input" class="clean_text_input"
-                    placeholder="Longitude" required>
+          <div class="settings_drawer_scroll">
+            <!-- PANE 1: GENERAL -->
+            <section class="settings_pane_section" data-settings-pane="general">
+              <div class="settings_block">
+                <div class="settings_block_heading">
+                  <strong class="settings_row_label">Appearance</strong>
+                  <p class="settings_row_hint">Choose how PaCheck PH looks across the map and panels.</p>
                 </div>
-                <button type="submit" class="secondary_outline_button">Submit spot suggestion</button>
+
+                <div class="theme_preview_grid" role="group" aria-label="Theme preference">
+                  <button type="button" class="theme_preview_card is_active" id="settings_theme_light_btn" data-theme-choice="light">
+                    <div class="theme_mini_canvas is_light_preview" aria-hidden="true">
+                      <div class="mini_top_pill">
+                        <span class="mini_dot is_brand"></span>
+                        <span class="mini_bar"></span>
+                      </div>
+                      <div class="mini_body_row">
+                        <div class="mini_map_area">
+                          <span class="mini_pin"></span>
+                        </div>
+                        <div class="mini_panel_area">
+                          <span class="mini_line is_wide"></span>
+                          <span class="mini_line"></span>
+                          <span class="mini_cta"></span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="theme_preview_meta">
+                      <span class="theme_preview_name">Light</span>
+                      <span class="theme_check_circle" aria-hidden="true"></span>
+                    </div>
+                  </button>
+
+                  <button type="button" class="theme_preview_card" id="settings_theme_dark_btn" data-theme-choice="dark">
+                    <div class="theme_mini_canvas is_dark_preview" aria-hidden="true">
+                      <div class="mini_top_pill">
+                        <span class="mini_dot is_brand"></span>
+                        <span class="mini_bar"></span>
+                      </div>
+                      <div class="mini_body_row">
+                        <div class="mini_map_area">
+                          <span class="mini_pin"></span>
+                        </div>
+                        <div class="mini_panel_area">
+                          <span class="mini_line is_wide"></span>
+                          <span class="mini_line"></span>
+                          <span class="mini_cta"></span>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="theme_preview_meta">
+                      <span class="theme_preview_name">Dark</span>
+                      <span class="theme_check_circle" aria-hidden="true"></span>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              <div class="settings_inset_list">
+                <div class="settings_list_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Language</strong>
+                    <p class="settings_row_hint">Switch interface copy between English and Taglish.</p>
+                  </div>
+                  <div class="mini_segmented_switch" role="group" aria-label="Interface language">
+                    <button type="button" class="mini_seg_btn is_active" data-language-choice="en">English</button>
+                    <button type="button" class="mini_seg_btn" data-language-choice="taglish">Taglish</button>
+                  </div>
+                </div>
+
+                <div class="settings_list_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Sound &amp; vibrate pings</strong>
+                    <p class="settings_row_hint">Play a subtle ping when nearby checks or clips arrive.</p>
+                  </div>
+                  <button type="button" role="switch" aria-checked="true" aria-label="Toggle sound and vibrate pings"
+                    class="tactile_toggle_switch is_on" id="settings_toggle_sound_button">
+                    <span class="tactile_toggle_thumb" aria-hidden="true"></span>
+                  </button>
+                </div>
+
+                <div class="settings_list_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Default map view</strong>
+                    <p class="settings_row_hint">Start each session on Street roads or Satellite imagery.</p>
+                  </div>
+                  <div class="mini_segmented_switch" role="group" aria-label="Default map layer">
+                    <button type="button" class="mini_seg_btn is_active" data-settings-map-layer="street">Street</button>
+                    <button type="button" class="mini_seg_btn" data-settings-map-layer="satellite">Satellite</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- PANE 2: ACCOUNT -->
+            <section class="settings_pane_section" data-settings-pane="account" hidden>
+              <div class="settings_account_summary">
+                <div class="settings_account_identity">
+                  <span class="settings_avatar_circle is_large" id="profile_account_avatar_large" aria-hidden="true">P</span>
+                  <div>
+                    <strong class="settings_account_name" id="profile_account_name_copy">Member</strong>
+                    <p class="settings_row_hint" id="profile_account_mobile_copy"></p>
+                  </div>
+                </div>
+                <div class="settings_account_badges">
+                  <span class="status_badge is_accent" id="profile_approved_clips_badge">0 clips</span>
+                  <span class="status_badge" id="profile_streak_badge">Streak 0/3</span>
+                </div>
+              </div>
+
+              <div class="settings_inset_list">
+                <form id="profile_update_name_form" class="settings_form_row">
+                  <div class="settings_row_copy">
+                    <label class="settings_row_label" for="profile_new_name_input">Display name</label>
+                    <p class="settings_row_hint">Shown on your account menu and approved community spots.</p>
+                  </div>
+                  <div class="settings_inline_form_controls">
+                    <input type="text" id="profile_new_name_input" class="clean_text_input" maxlength="60" required>
+                    <button type="submit" class="primary_accent_button compact_pill_button">Save name</button>
+                  </div>
+                </form>
+
+                <form id="profile_change_password_form" class="settings_form_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Password</strong>
+                    <p class="settings_row_hint">Use at least 6 characters to protect your passes and rewards.</p>
+                  </div>
+                  <div class="settings_password_grid">
+                    <input type="password" id="profile_current_password_input" class="clean_text_input"
+                      placeholder="Current password" autocomplete="current-password" required>
+                    <input type="password" id="profile_new_password_input" class="clean_text_input"
+                      placeholder="New password (min 6 chars)" autocomplete="new-password" minlength="6" required>
+                  </div>
+                  <div class="settings_form_actions">
+                    <button type="submit" class="secondary_outline_button">Update password</button>
+                  </div>
+                </form>
+              </div>
+            </section>
+
+            <!-- PANE 3: SUGGEST A SPOT -->
+            <section class="settings_pane_section" data-settings-pane="community" hidden>
+              <div class="settings_info_callout">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="16" x2="12" y2="12"></line>
+                  <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                </svg>
+                <span>Tap any public Philippine road on the map first to auto-fill coordinates, or enter them manually below.</span>
+              </div>
+
+              <form id="community_suggest_spot_form" class="settings_inset_list settings_padded_form">
+                <div class="settings_field_grid">
+                  <div class="step_block">
+                    <label class="quiet_label" for="suggest_spot_name_input">Spot name</label>
+                    <input type="text" id="suggest_spot_name_input" class="clean_text_input"
+                      placeholder="e.g. Calamba Crossing" required>
+                  </div>
+                  <div class="step_block">
+                    <label class="quiet_label" for="suggest_spot_district_input">Town or province</label>
+                    <input type="text" id="suggest_spot_district_input" class="clean_text_input"
+                      placeholder="e.g. Calamba, Laguna" required>
+                  </div>
+                </div>
+
+                <div class="step_block">
+                  <label class="quiet_label" for="suggest_spot_vantage_input">Public sidewalk vantage rule</label>
+                  <input type="text" id="suggest_spot_vantage_input" class="clean_text_input"
+                    placeholder="Where Scouts can safely film from a public sidewalk" required>
+                </div>
+
+                <div class="settings_field_grid">
+                  <div class="step_block">
+                    <label class="quiet_label" for="suggest_spot_lat_input">Latitude</label>
+                    <input type="number" step="0.000001" id="suggest_spot_lat_input" class="clean_text_input"
+                      placeholder="14.599500" required>
+                  </div>
+                  <div class="step_block">
+                    <label class="quiet_label" for="suggest_spot_lng_input">Longitude</label>
+                    <input type="number" step="0.000001" id="suggest_spot_lng_input" class="clean_text_input"
+                      placeholder="120.984200" required>
+                  </div>
+                </div>
+
+                <div class="settings_form_actions">
+                  <button type="submit" class="primary_accent_button compact_pill_button">Submit spot</button>
+                </div>
               </form>
-            </details>
-          </div>
+            </section>
 
-          <div class="settings_group">
-            <h3 class="settings_group_title">Safety &amp; Legal</h3>
-            <div class="settings_links_row">
-              <button type="button" class="footer_link_button" data-legal-doc="how_it_works">How it works</button>
-              <button type="button" class="footer_link_button" data-legal-doc="privacy">Privacy (RA 10173 /
-                4200)</button>
-              <button type="button" class="footer_link_button" data-legal-doc="terms">Terms</button>
-            </div>
-          </div>
-        </div>
+            <!-- PANE 4: SAFETY & LEGAL -->
+            <section class="settings_pane_section" data-settings-pane="legal" hidden>
+              <div class="settings_inset_list">
+                <button type="button" class="settings_chevron_row" data-legal-doc="how_it_works">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">How PaCheck PH works</strong>
+                    <p class="settings_row_hint">3-second public street clips, Scout streaks, and pass refunds.</p>
+                  </div>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </button>
 
-        <div class="settings_drawer_footer">
-          <button type="button" class="accent_outline_button full_button" id="settings_sign_out_button">
-            Sign out
-          </button>
+                <button type="button" class="settings_chevron_row" data-legal-doc="privacy">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Privacy &amp; anti-wiretapping (RA 10173 / RA 4200)</strong>
+                    <p class="settings_row_hint">Server-side face blurring, zero audio capture, 24-hour auto-delete.</p>
+                  </div>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </button>
+
+                <button type="button" class="settings_chevron_row" data-legal-doc="terms">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Terms &amp; Two-Bucket rules</strong>
+                    <p class="settings_row_hint">Closed-loop Check Passes, Scout reward points, and outdoor-only conduct.</p>
+                  </div>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polyline points="9 18 15 12 9 6"></polyline>
+                  </svg>
+                </button>
+              </div>
+
+              <div class="settings_compliance_strip">
+                <span>Muted clips only</span>
+                <span>Faces auto-blurred</span>
+                <span>24-hour hard delete</span>
+              </div>
+            </section>
+          </div>
         </div>
       </aside>
+    </div>
+
+    <!-- =====================================================================
+         ADMIN COMMAND CENTER DASHBOARD (Statistics, Reports, Error Logs, Users)
+         ===================================================================== -->
+    <div class="admin_dashboard_backdrop" id="admin_dashboard_backdrop" hidden>
+      <section class="admin_dashboard_shell" id="admin_dashboard_shell" role="dialog" aria-modal="true"
+        aria-labelledby="admin_dash_stage_title">
+        <!-- Left Navigation Rail -->
+        <aside class="admin_dash_rail">
+          <div class="admin_dash_brand_head">
+            <img src="/web_assets/pacheck_ph_pin_mark.png" alt="PaCheck PH" width="26" height="32"
+              class="admin_dash_brand_icon">
+            <div class="admin_dash_brand_copy">
+              <strong class="admin_dash_brand_title">PaCheck PH</strong>
+              <span class="admin_dash_brand_sub">Admin console</span>
+            </div>
+          </div>
+
+          <nav class="admin_dash_nav_list" aria-label="Admin dashboard sections">
+            <button type="button" class="admin_dash_nav_btn is_active" data-admin-dash-nav="overview" aria-current="page">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="9" rx="1.5"></rect>
+                <rect x="14" y="3" width="7" height="5" rx="1.5"></rect>
+                <rect x="14" y="12" width="7" height="9" rx="1.5"></rect>
+                <rect x="3" y="16" width="7" height="5" rx="1.5"></rect>
+              </svg>
+              <span>Overview</span>
+            </button>
+
+            <button type="button" class="admin_dash_nav_btn" data-admin-dash-nav="reports">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                <polyline points="14 2 14 8 20 8"></polyline>
+                <line x1="16" y1="13" x2="8" y2="13"></line>
+                <line x1="16" y1="17" x2="8" y2="17"></line>
+              </svg>
+              <span>Reports &amp; queue</span>
+              <span class="admin_nav_count_badge" id="admin_dash_reports_badge" hidden>0</span>
+            </button>
+
+            <button type="button" class="admin_dash_nav_btn" data-admin-dash-nav="logs">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="4 17 10 11 4 5"></polyline>
+                <line x1="12" y1="19" x2="20" y2="19"></line>
+              </svg>
+              <span>Error logs</span>
+              <span class="admin_nav_count_badge" id="admin_dash_logs_badge" hidden>0</span>
+            </button>
+
+            <button type="button" class="admin_dash_nav_btn" data-admin-dash-nav="users">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                <circle cx="9" cy="7" r="4"></circle>
+                <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+              </svg>
+              <span>Users &amp; data</span>
+            </button>
+          </nav>
+
+          <div class="admin_dash_rail_footer">
+            <span class="admin_dash_timestamp" id="admin_dash_updated_at">Loading telemetry...</span>
+            <div class="admin_dash_rail_actions">
+              <button type="button" class="secondary_outline_button admin_compact_btn" id="admin_dash_refresh_button">
+                Refresh
+              </button>
+              <button type="button" class="secondary_outline_button admin_compact_btn" id="admin_dash_back_to_map_button">
+                Back to map
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <!-- Main Analytics & Management Stage -->
+        <div class="admin_dash_stage">
+          <header class="admin_dash_stage_header">
+            <div>
+              <h2 class="settings_stage_title" id="admin_dash_stage_title">Overview</h2>
+              <p class="settings_stage_subtitle" id="admin_dash_stage_subtitle">
+                Live site statistics, 7-day request activity, system health, and safety switches.
+              </p>
+            </div>
+            <button type="button" class="settings_close_icon_btn" id="close_admin_dashboard_button"
+              aria-label="Close Admin Dashboard">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+                stroke-linecap="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18"></line>
+                <line x1="6" y1="6" x2="18" y2="18"></line>
+              </svg>
+            </button>
+          </header>
+
+          <div class="admin_dash_scroll_body">
+            <!-- PANE 1: OVERVIEW & STATISTICS -->
+            <div class="admin_dash_pane" data-admin-dash-pane="overview">
+              <div class="admin_kpi_grid" id="admin_dash_kpi_grid"></div>
+
+              <div class="admin_charts_grid">
+                <div class="admin_panel_box">
+                  <div class="row_between">
+                    <div>
+                      <strong class="settings_row_label">7-day check activity</strong>
+                      <p class="settings_row_hint">Total daily street checks (emerald fill shows approved share).</p>
+                    </div>
+                  </div>
+                  <div class="admin_bar_chart_stage" id="admin_dash_daily_chart"></div>
+                </div>
+
+                <div class="admin_panel_box">
+                  <div>
+                    <strong class="settings_row_label">Requests by category</strong>
+                    <p class="settings_row_hint">Most requested live street conditions across the Philippines.</p>
+                  </div>
+                  <div class="admin_tag_meters_stack" id="admin_dash_tag_breakdown"></div>
+                </div>
+              </div>
+
+              <div class="admin_panel_box">
+                <div class="row_between wrap_group">
+                  <div>
+                    <strong class="settings_row_label">Platform telemetry snapshot</strong>
+                    <p class="settings_row_hint">Live database counts across checks, spots, points, and AI guardrails.</p>
+                  </div>
+                </div>
+                <div class="admin_health_pills_grid" id="admin_dash_health_summary"></div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Safety controls</strong>
+                <div class="admin_safety_controls_grid">
+                  <div class="admin_safety_control_item">
+                    <div>
+                      <div class="inline_group">
+                        <strong class="row_title">Typhoon weather pause</strong>
+                        <span class="status_badge is_accent" id="admin_dash_typhoon_state_pill">Live</span>
+                      </div>
+                      <p class="whisper_note">Immediately halts all outdoor street check requests nationwide.</p>
+                    </div>
+                    <button type="button" class="secondary_outline_button" id="admin_dash_typhoon_toggle_btn">
+                      Pause for typhoon
+                    </button>
+                  </div>
+
+                  <div class="admin_safety_control_item">
+                    <div>
+                      <div class="inline_group">
+                        <strong class="row_title">Night curfew (PHT)</strong>
+                        <span class="status_badge" id="admin_dash_curfew_state_pill">Open hours</span>
+                      </div>
+                      <p class="whisper_note">Set 0 to 0 to disable curfew during local testing.</p>
+                    </div>
+                    <div class="inline_group">
+                      <input type="number" id="admin_dash_curfew_start" class="mini_input" min="0" max="23" value="22"
+                        aria-label="Dashboard curfew start hour">
+                      <span class="whisper_note">to</span>
+                      <input type="number" id="admin_dash_curfew_end" class="mini_input" min="0" max="23" value="5"
+                        aria-label="Dashboard curfew end hour">
+                      <button type="button" class="primary_accent_button compact_pill_button"
+                        id="admin_dash_save_curfew_btn">Save</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE 2: REPORTS & MODERATION QUEUES -->
+            <div class="admin_dash_pane" data-admin-dash-pane="reports" hidden>
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Disputed clip reports</strong>
+                <p class="settings_row_hint">Uphold the Scout payout or refund the Check Pass back to the requester.</p>
+                <div class="admin_rows_stack" id="admin_dash_disputes_list"></div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Pending GCash pass top-ups</strong>
+                <p class="settings_row_hint">Verify reference numbers before crediting closed-loop Check Passes.</p>
+                <div class="admin_rows_stack" id="admin_dash_topups_list"></div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Community spot suggestions</strong>
+                <p class="settings_row_hint">Approve safe public sidewalks to publish permanently on the live map.</p>
+                <div class="admin_rows_stack" id="admin_dash_suggestions_list"></div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Pending prepaid load payouts</strong>
+                <p class="settings_row_hint">Enter telco confirmation reference once prepaid load is sent.</p>
+                <div class="admin_rows_stack" id="admin_dash_loads_list"></div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Guard-blocked &amp; unsafe safety aborts</strong>
+                <p class="settings_row_hint">Locations where Scouts aborted a filming task for personal safety.</p>
+                <div class="admin_rows_stack" id="admin_dash_unsafe_list"></div>
+              </div>
+            </div>
+
+            <!-- PANE 3: ERROR & SYSTEM EVENT LOGS -->
+            <div class="admin_dash_pane" data-admin-dash-pane="logs" hidden>
+              <div class="admin_toolbar_bar">
+                <div class="mini_segmented_switch" role="group" aria-label="Filter logs by severity">
+                  <button type="button" class="mini_seg_btn is_active" data-dash-log-filter="all">All</button>
+                  <button type="button" class="mini_seg_btn" data-dash-log-filter="error">Errors</button>
+                  <button type="button" class="mini_seg_btn" data-dash-log-filter="warning">Warnings</button>
+                  <button type="button" class="mini_seg_btn" data-dash-log-filter="info">Info</button>
+                </div>
+
+                <input type="search" id="admin_dash_log_search_input" class="clean_text_input admin_toolbar_search"
+                  placeholder="Filter by endpoint, message, user, or IP...">
+
+                <div class="inline_group">
+                  <span class="whisper_note" id="admin_dash_logs_count_label">0 entries</span>
+                  <button type="button" class="secondary_outline_button admin_compact_btn"
+                    id="admin_dash_clear_logs_btn">Clear logs</button>
+                </div>
+              </div>
+
+              <div class="admin_logs_feed" id="admin_dash_logs_table_body"></div>
+            </div>
+
+            <!-- PANE 4: USERS, ACTIVE SPOTS & AI RESTRICTED ZONES -->
+            <div class="admin_dash_pane" data-admin-dash-pane="users" hidden>
+              <div class="admin_panel_box">
+                <div class="row_between wrap_group">
+                  <div>
+                    <strong class="settings_row_label">Registered accounts</strong>
+                    <p class="settings_row_hint">Review pass balances, Scout points, clips, disputes, and suspend abusive accounts.</p>
+                  </div>
+                  <input type="search" id="admin_dash_user_search_input" class="clean_text_input admin_toolbar_search"
+                    placeholder="Search name or mobile...">
+                </div>
+
+                <div class="admin_table_scroll">
+                  <table class="admin_data_table">
+                    <thead>
+                      <tr>
+                        <th>Account</th>
+                        <th>Status</th>
+                        <th class="admin_num_cell">Passes</th>
+                        <th class="admin_num_cell">Points</th>
+                        <th class="admin_num_cell">Clips / Disputes</th>
+                        <th class="admin_action_cell">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody id="admin_dash_users_tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Approved outdoor spots</strong>
+                <p class="settings_row_hint">Pause spots that accumulate repeated guard blocks or safety flags.</p>
+                <div class="admin_table_scroll">
+                  <table class="admin_data_table">
+                    <thead>
+                      <tr>
+                        <th>Spot &amp; district</th>
+                        <th class="admin_num_cell">Guard blocks</th>
+                        <th>State</th>
+                        <th class="admin_action_cell">Control</th>
+                      </tr>
+                    </thead>
+                    <tbody id="admin_dash_spots_tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Gemini + Mapbox AI zone verdicts</strong>
+                <p class="settings_row_hint">Cached classifications for Philippine private, restricted, and public locations.</p>
+                <div class="admin_table_scroll">
+                  <table class="admin_data_table">
+                    <thead>
+                      <tr>
+                        <th>Location</th>
+                        <th>Zone</th>
+                        <th>AI reason</th>
+                        <th>Cached at</th>
+                      </tr>
+                    </thead>
+                    <tbody id="admin_dash_ai_zones_tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
 
@@ -880,6 +1376,8 @@
           <span>I agree to outdoor-only filming, muted clips (RA 4200), automatic face blurring (RA 10173), and
             non-refundable Check Passes.</span>
         </label>
+
+        <p class="auth_inline_error_banner" id="auth_modal_error_banner" role="alert" hidden></p>
 
         <button type="submit" class="primary_accent_button full_button auth_submit_btn_lg" id="auth_submit_button">
           Sign in

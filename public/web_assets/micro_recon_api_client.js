@@ -92,6 +92,9 @@ export function redeem_scout_points_for_reward(payload) {
 export function run_admin_operation(payload) {
     return send_typed_json_request('/api/admin_manage_safety_and_fulfillment.php', 'POST', payload);
 }
+export function fetch_admin_dashboard_overview_and_logs() {
+    return send_typed_json_request('/api/get_admin_dashboard_overview_and_logs.php');
+}
 export function update_user_profile_or_password(payload) {
     return send_typed_json_request('/api/update_user_profile_and_password.php', 'POST', payload);
 }

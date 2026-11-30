@@ -1,5 +1,6 @@
 import type {
   AccountActivityResponse,
+  AdminDashboardResponse,
   ApprovedPointOfInterest,
   CustomPinValidationResult,
   DisputeReason,
@@ -198,6 +199,10 @@ export function run_admin_operation(
   payload: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   return send_typed_json_request('/api/admin_manage_safety_and_fulfillment.php', 'POST', payload);
+}
+
+export function fetch_admin_dashboard_overview_and_logs(): Promise<AdminDashboardResponse> {
+  return send_typed_json_request('/api/get_admin_dashboard_overview_and_logs.php');
 }
 
 export function update_user_profile_or_password(payload: {

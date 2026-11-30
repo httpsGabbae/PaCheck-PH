@@ -24,6 +24,12 @@ if ($admin_action === 'set_typhoon_pause') {
         ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
     ");
     $update_setting->execute([':setting_value' => $is_paused, ':updated_at' => $current_manila_time]);
+    record_system_error_or_event_log(
+        $database_connection,
+        $is_paused === '1' ? 'warning' : 'info',
+        'admin_console',
+        $is_paused === '1' ? 'Typhoon safety pause enabled' : 'Typhoon safety pause lifted'
+    );
     send_json_response(['status' => 'updated', 'is_typhoon_pause_enabled' => $is_paused === '1']);
 }
 
@@ -37,6 +43,12 @@ if ($admin_action === 'set_curfew_hours') {
     ");
     $update_setting->execute([':setting_key' => 'curfew_start_hour', ':setting_value' => (string)$start_hour, ':updated_at' => $current_manila_time]);
     $update_setting->execute([':setting_key' => 'curfew_end_hour', ':setting_value' => (string)$end_hour, ':updated_at' => $current_manila_time]);
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Curfew hours updated to {$start_hour}:00 - {$end_hour}:00 PHT"
+    );
     send_json_response(['status' => 'updated', 'curfew_start_hour' => $start_hour, 'curfew_end_hour' => $end_hour]);
 }
 
@@ -336,7 +348,79 @@ if ($admin_action === 'review_spot_suggestion') {
         ':suggestion_id' => $suggestion_id,
     ]);
     $database_connection->commit();
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Spot suggestion #{$suggestion_id} {$decision}d",
+        (string)$suggestion['location_name']
+    );
     send_json_response(['status' => $decision === 'approve' ? 'approved' : 'rejected', 'suggestion_id' => $suggestion_id]);
+}
+
+if ($admin_action === 'toggle_user_suspension') {
+    $target_user_id = (int)($request_data['target_user_id'] ?? 0);
+    $should_suspend = !empty($request_data['is_suspended']) ? 1 : 0;
+    if ($target_user_id <= 0) {
+        send_json_response(['error' => 'Provide a valid target user ID.'], 422);
+    }
+    if ($target_user_id === (int)$current_user['user_id']) {
+        send_json_response(['error' => 'You cannot suspend your own active admin account.'], 422);
+    }
+
+    $lookup_target = $database_connection->prepare('SELECT user_id, display_name, mobile_number, is_admin FROM user_accounts WHERE user_id = :user_id');
+    $lookup_target->execute([':user_id' => $target_user_id]);
+    $target_row = $lookup_target->fetch();
+    if (!$target_row) {
+        send_json_response(['error' => 'User account not found.'], 404);
+    }
+
+    $database_connection->prepare('UPDATE user_accounts SET is_account_suspended = :suspended WHERE user_id = :user_id')
+        ->execute([':suspended' => $should_suspend, ':user_id' => $target_user_id]);
+
+    $status_verb = $should_suspend === 1 ? 'suspended' : 'restored';
+    record_system_error_or_event_log(
+        $database_connection,
+        $should_suspend === 1 ? 'warning' : 'info',
+        'admin_console',
+        "User {$target_row['display_name']} ({$target_row['mobile_number']}) {$status_verb}",
+        "target_user_id={$target_user_id}"
+    );
+    send_json_response(['status' => $status_verb, 'target_user_id' => $target_user_id, 'is_suspended' => $should_suspend === 1]);
+}
+
+if ($admin_action === 'toggle_spot_active') {
+    $point_of_interest_id = (int)($request_data['point_of_interest_id'] ?? 0);
+    $is_active = !empty($request_data['is_active']) ? 1 : 0;
+    if ($point_of_interest_id <= 0) {
+        send_json_response(['error' => 'Provide a valid spot ID.'], 422);
+    }
+
+    $update_spot = $database_connection->prepare('UPDATE approved_points_of_interest SET is_active = :is_active WHERE point_of_interest_id = :spot_id');
+    $update_spot->execute([':is_active' => $is_active, ':spot_id' => $point_of_interest_id]);
+    if ($update_spot->rowCount() !== 1) {
+        send_json_response(['error' => 'Approved spot not found.'], 404);
+    }
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Spot #{$point_of_interest_id} " . ($is_active === 1 ? 'activated' : 'paused')
+    );
+    send_json_response(['status' => 'updated', 'point_of_interest_id' => $point_of_interest_id, 'is_active' => $is_active === 1]);
+}
+
+if ($admin_action === 'clear_system_logs') {
+    ensure_system_error_logs_table_exists($database_connection);
+    $deleted_count = (int)$database_connection->exec('DELETE FROM system_error_and_event_logs');
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Admin cleared {$deleted_count} historical system log entries"
+    );
+    send_json_response(['status' => 'cleared', 'deleted_count' => $deleted_count]);
 }
 
 send_json_response(['error' => 'Unknown admin action.'], 422);

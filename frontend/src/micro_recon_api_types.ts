@@ -279,3 +279,130 @@ export interface UploadVideoResponse {
     ai_match_summary: string;
   };
 }
+
+export interface AdminOverviewMetrics {
+  total_users: number;
+  active_scouts_on_duty: number;
+  suspended_users: number;
+  admin_users: number;
+  total_requests: number;
+  open_requests: number;
+  in_progress_requests: number;
+  submitted_requests: number;
+  approved_requests: number;
+  disputed_requests: number;
+  unsafe_cancelled_requests: number;
+  expired_requests: number;
+  approval_rate_percent: number;
+  approved_topup_php_revenue: number;
+  pending_topup_count: number;
+  pending_spot_suggestion_count: number;
+  pending_load_redemption_count: number;
+  total_passes_in_circulation: number;
+  total_reward_points_in_circulation: number;
+  available_voucher_count: number;
+  claimed_voucher_count: number;
+  active_poi_count: number;
+  guard_flagged_poi_count: number;
+  ai_restricted_zone_count: number;
+  ai_private_zone_count: number;
+  ai_public_zone_count: number;
+  error_logs_24h: number;
+  warning_logs_24h: number;
+  total_logs_count: number;
+  sqlite_file_size_kb: number;
+}
+
+export interface AdminDailyRequestPoint {
+  iso_date: string;
+  date_label: string;
+  total_count: number;
+  approved_count: number;
+  flagged_count: number;
+}
+
+export interface AdminRequestTagBreakdownItem {
+  tag_key: string;
+  tag_label: string;
+  count: number;
+}
+
+export interface AdminUnsafeCancelReportRow {
+  recon_request_id: number;
+  recon_tag: string;
+  dispute_reason: string | null;
+  resolved_at: string | null;
+  created_at: string;
+  location_name: string;
+  district_label: string;
+  scout_name: string | null;
+}
+
+export interface AdminSystemLogRow {
+  log_id: number;
+  severity: 'error' | 'warning' | 'info';
+  source_component: string;
+  event_summary: string;
+  detail_context: string | null;
+  actor_user_id: number | null;
+  client_ip_address: string | null;
+  created_at: string;
+  actor_display_name: string | null;
+  actor_credential: string | null;
+}
+
+export interface AdminUserDirectoryRow {
+  user_id: number;
+  mobile_number: string;
+  display_name: string;
+  check_pass_balance: number;
+  earned_reward_points: number;
+  total_approved_clips: number;
+  dispute_count_last_30_days: number;
+  is_scout_on_duty: number;
+  is_account_suspended: number;
+  is_admin: number;
+  created_at: string;
+}
+
+export interface AdminPointOfInterestRow {
+  point_of_interest_id: number;
+  location_name: string;
+  district_label: string;
+  latitude: number;
+  longitude: number;
+  allowed_radius_meters: number;
+  guard_cancellation_count: number;
+  is_active: number;
+}
+
+export interface AdminAiRestrictedZoneRow {
+  coordinate_cell_key: string;
+  zone_kind: 'public' | 'restricted' | 'private';
+  zone_label: string;
+  district_label: string;
+  reason_text: string;
+  latitude: number;
+  longitude: number;
+  verified_by: string;
+  cached_at: string;
+}
+
+export interface AdminDashboardResponse {
+  generated_at: string;
+  overview_metrics: AdminOverviewMetrics;
+  daily_request_series: AdminDailyRequestPoint[];
+  request_tag_breakdown: AdminRequestTagBreakdownItem[];
+  reports_and_queues: {
+    disputed_clips: DisputedClipAdminItem[];
+    unsafe_cancelled_reports: AdminUnsafeCancelReportRow[];
+    pending_pass_topups: PendingTopupAdminItem[];
+    pending_spot_suggestions: PendingSpotSuggestionAdminItem[];
+    pending_load_redemptions: PendingLoadAdminItem[];
+  };
+  recent_system_logs: AdminSystemLogRow[];
+  users_directory: AdminUserDirectoryRow[];
+  points_of_interest_directory: AdminPointOfInterestRow[];
+  ai_restricted_zones: AdminAiRestrictedZoneRow[];
+  safety_status: SafetyStatus;
+}

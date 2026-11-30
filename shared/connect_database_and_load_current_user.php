@@ -37,8 +37,96 @@ function open_micro_recon_sqlite_connection(string $sqlite_database_path): PDO
 $database_connection = open_micro_recon_sqlite_connection($sqlite_database_path);
 require_once __DIR__ . '/classify_restricted_area_with_mapbox_and_gemini.php';
 
+function ensure_system_error_logs_table_exists(PDO $database_connection): void
+{
+    static $has_verified_logs_table = false;
+    if ($has_verified_logs_table) {
+        return;
+    }
+    $database_connection->exec("
+        CREATE TABLE IF NOT EXISTS system_error_and_event_logs (
+            log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            severity TEXT NOT NULL CHECK (severity IN ('error', 'warning', 'info')),
+            source_component TEXT NOT NULL,
+            event_summary TEXT NOT NULL,
+            detail_context TEXT NULL,
+            actor_user_id INTEGER NULL,
+            client_ip_address TEXT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS index_system_logs_created ON system_error_and_event_logs (created_at DESC);
+    ");
+    $has_verified_logs_table = true;
+}
+
+function record_system_error_or_event_log(
+    PDO $database_connection,
+    string $severity,
+    string $source_component,
+    string $event_summary,
+    string $detail_context = '',
+    ?int $actor_user_id = null
+): void {
+    try {
+        ensure_system_error_logs_table_exists($database_connection);
+        $normalized_severity = in_array($severity, ['error', 'warning', 'info'], true) ? $severity : 'info';
+        $resolved_user_id = $actor_user_id;
+        if ($resolved_user_id === null && isset($_SESSION['authenticated_user_id']) && ctype_digit((string)$_SESSION['authenticated_user_id'])) {
+            $resolved_user_id = (int)$_SESSION['authenticated_user_id'];
+        }
+        $insert_log_query = $database_connection->prepare("
+            INSERT INTO system_error_and_event_logs
+                (severity, source_component, event_summary, detail_context, actor_user_id, client_ip_address, created_at)
+            VALUES
+                (:severity, :source_component, :event_summary, :detail_context, :actor_user_id, :client_ip_address, :created_at)
+        ");
+        $insert_log_query->execute([
+            ':severity' => $normalized_severity,
+            ':source_component' => substr($source_component, 0, 80),
+            ':event_summary' => substr($event_summary, 0, 220),
+            ':detail_context' => $detail_context !== '' ? substr($detail_context, 0, 500) : null,
+            ':actor_user_id' => $resolved_user_id,
+            ':client_ip_address' => function_exists('get_client_ip_address') ? get_client_ip_address() : null,
+            ':created_at' => date('Y-m-d H:i:s'),
+        ]);
+    } catch (Throwable $logging_failure) {
+        // Logging failures must never break user-facing API responses.
+    }
+}
+
+if (PHP_SAPI !== 'cli') {
+    set_exception_handler(function (Throwable $uncaught_exception) use ($database_connection): void {
+        record_system_error_or_event_log(
+            $database_connection,
+            'error',
+            basename((string)($_SERVER['SCRIPT_NAME'] ?? 'server')),
+            'Uncaught exception: ' . $uncaught_exception->getMessage(),
+            basename($uncaught_exception->getFile()) . ':' . $uncaught_exception->getLine()
+        );
+        if (!headers_sent()) {
+            http_response_code(500);
+            header('Content-Type: application/json; charset=utf-8');
+        }
+        echo json_encode(['error' => 'An unexpected server error occurred.'], JSON_UNESCAPED_UNICODE);
+        exit;
+    });
+}
+
 function send_json_response(array $response_payload, int $http_status_code = 200): void
 {
+    global $database_connection;
+    if ($http_status_code >= 400 && isset($database_connection) && $database_connection instanceof PDO) {
+        $error_text = trim((string)($response_payload['error'] ?? 'Request rejected'));
+        $endpoint_name = basename((string)($_SERVER['SCRIPT_NAME'] ?? 'api'));
+        $request_method = (string)($_SERVER['REQUEST_METHOD'] ?? 'GET');
+        record_system_error_or_event_log(
+            $database_connection,
+            $http_status_code >= 500 ? 'error' : 'warning',
+            $endpoint_name,
+            "HTTP {$http_status_code}: {$error_text}",
+            "{$request_method} /api/{$endpoint_name}"
+        );
+    }
     http_response_code($http_status_code);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');

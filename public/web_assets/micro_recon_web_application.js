@@ -1,3 +1,4 @@
+import { initialize_admin_dashboard_controller, } from './admin_dashboard_overview_and_logs_panel.js';
 import { initialize_interactive_philippines_landing_map, } from './interactive_philippines_landing_map.js';
 import { claim_open_recon_request, create_live_recon_request, fetch_approved_points_of_interest, fetch_current_account_and_activity, poll_nearby_open_recon_requests, redeem_scout_points_for_reward, report_unsafe_or_guard_cancellation, resolve_and_validate_custom_pin, run_admin_operation, submit_authentication_request, submit_clip_approval_or_dispute, submit_community_outdoor_spot_suggestion, submit_gcash_pass_bundle_topup, update_user_profile_or_password, } from './micro_recon_api_client.js';
 import { load_saved_language, load_saved_map_layer, load_saved_theme_mode, load_sound_alerts_enabled, load_starred_spot_ids, play_gentle_notification_ping, save_map_layer, save_sound_alerts_enabled, save_theme_mode, save_ui_language, SCOUT_QUICK_VERDICT_OPTIONS, toggle_starred_spot_id, UI_COPY_BY_LANGUAGE, } from './micro_recon_language_and_sound_helpers.js';
@@ -66,6 +67,7 @@ let scout_radar_timer_id = null;
 let requester_auto_refresh_timer_id = null;
 let place_search_debounce_id = null;
 let landing_map_controller = null;
+let admin_dashboard_controller = null;
 function get_copy() {
     return UI_COPY_BY_LANGUAGE[application_state.language];
 }
@@ -177,6 +179,7 @@ function set_auth_modal_mode(mode) {
         : 'Create account';
 }
 function open_auth_modal(initial_mode) {
+    set_auth_modal_error('');
     set_auth_modal_mode(initial_mode);
     get_element('auth_modal_overlay').hidden = false;
     document.body.classList.add('has_open_modal');
@@ -201,7 +204,23 @@ function set_settings_drawer_open(is_open) {
         get_element('mobile_search_toggle_button').setAttribute('aria-expanded', 'false');
     }
 }
+function set_auth_modal_error(error_message) {
+    const error_banner = document.getElementById('auth_modal_error_banner');
+    if (!error_banner) {
+        return;
+    }
+    const clean_message = error_message.trim();
+    error_banner.textContent = clean_message;
+    error_banner.hidden = clean_message === '';
+}
+let last_synced_authenticated_mode = null;
+let last_restricted_zones_signature = '';
+let latest_place_search_sequence = 0;
 function sync_authenticated_view_mode() {
+    if (last_synced_authenticated_mode === application_state.authenticated) {
+        return;
+    }
+    last_synced_authenticated_mode = application_state.authenticated;
     const landing_shell = get_element('landing_page_shell');
     const app_workspace = get_element('main_app_workspace');
     if (application_state.authenticated) {
@@ -225,6 +244,7 @@ function sync_authenticated_view_mode() {
     landing_shell.hidden = false;
     app_workspace.hidden = true;
     set_settings_drawer_open(false);
+    admin_dashboard_controller?.close_dashboard();
     document.body.classList.remove('view_mode_app', 'is_mobile_search_open');
     document.body.classList.add('view_mode_landing');
     landing_map_controller?.invalidate_layout();
@@ -246,7 +266,10 @@ function apply_language_copy() {
         ? copy.scout_on_duty
         : copy.scout_off_duty;
     get_element('camera_guard_cancel_button').textContent = copy.guard_blocked_btn;
-    get_element('settings_sign_out_button').textContent = copy.sign_out;
+    const sign_out_label = document.getElementById('settings_sign_out_label');
+    if (sign_out_label) {
+        sign_out_label.textContent = copy.sign_out;
+    }
     document.querySelectorAll('#drawer_panel_requester .choice_pill[data-tag]').forEach((tag_button) => {
         const tag = tag_button.dataset.tag;
         tag_button.textContent = get_tag_label(tag);
@@ -265,6 +288,11 @@ function position_segmented_thumb() {
 function set_workspace_panel_visibility(is_visible) {
     application_state.is_workspace_panel_visible = is_visible;
     document.body.classList.toggle('is_panel_hidden', !is_visible);
+    if (is_visible && window.innerWidth <= 860) {
+        document.body.classList.remove('is_mobile_search_open');
+        get_element('mobile_search_toggle_button').setAttribute('aria-expanded', 'false');
+        get_element('search_results_dropdown').hidden = true;
+    }
     const toggle_button = get_element('toggle_workspace_panel_button');
     const toggle_label = get_element('toggle_workspace_panel_label');
     toggle_button.setAttribute('aria-expanded', String(is_visible));
@@ -525,6 +553,13 @@ function clear_dynamic_restricted_box() {
     }
 }
 function render_restricted_zone_boxes() {
+    const next_signature = application_state.restricted_zones
+        .map((zone) => `${zone.zone_kind}:${zone.label}:${zone.bounds.join(',')}`)
+        .join('|');
+    if (next_signature === last_restricted_zones_signature) {
+        return;
+    }
+    last_restricted_zones_signature = next_signature;
     restricted_zone_layer_group.clearLayers();
     application_state.restricted_zones.forEach((zone) => {
         const [south, north, west, east] = zone.bounds;
@@ -817,13 +852,8 @@ async function initialize_whole_map_restricted_vector_layer() {
     }
 }
 function get_filtered_points_of_interest() {
-    const normalized_query = application_state.search_query.trim().toLowerCase();
     return application_state.points_of_interest.filter((spot) => {
-        const matches_district = application_state.selected_district === 'All' || spot.district_label === application_state.selected_district;
-        const matches_search = normalized_query === '' ||
-            spot.location_name.toLowerCase().includes(normalized_query) ||
-            spot.district_label.toLowerCase().includes(normalized_query);
-        return matches_district && matches_search;
+        return (application_state.selected_district === 'All' || spot.district_label === application_state.selected_district);
     });
 }
 function select_point_of_interest(point_of_interest_id, should_pan_map = false) {
@@ -911,88 +941,95 @@ function build_spot_popup_html(spot) {
     </div>
   `;
 }
-function render_map_and_spot_dropdown() {
-    marker_layer_group.clearLayers();
-    if (active_geofence_circle && !application_state.custom_pinned_location) {
-        leaflet_map.removeLayer(active_geofence_circle);
-        active_geofence_circle = null;
-    }
+function render_map_and_spot_dropdown(preserve_open_popup = false) {
     const filtered_spots = get_filtered_points_of_interest();
-    filtered_spots.forEach((spot) => {
-        const has_open_tasks = spot.open_request_count > 0;
-        const has_scouts_nearby = spot.nearby_scout_count > 0;
-        const is_selected = spot.point_of_interest_id === application_state.selected_poi_id;
-        let fill_color = PALETTE_OBSIDIAN;
-        let stroke_color = PALETTE_WHITE;
-        if (is_selected) {
-            fill_color = PALETTE_EMERALD;
-            stroke_color = PALETTE_WHITE;
+    const has_open_map_popup = preserve_open_popup && leaflet_map.getContainer().querySelector('.leaflet-popup') !== null;
+    if (!has_open_map_popup) {
+        marker_layer_group.clearLayers();
+        if (active_geofence_circle && !application_state.custom_pinned_location) {
+            leaflet_map.removeLayer(active_geofence_circle);
+            active_geofence_circle = null;
         }
-        else if (has_open_tasks) {
-            fill_color = PALETTE_EMERALD;
-            stroke_color = PALETTE_OBSIDIAN;
-        }
-        else if (has_scouts_nearby) {
-            fill_color = PALETTE_OBSIDIAN;
-            stroke_color = PALETTE_EMERALD;
-        }
-        const pin_marker = L.circleMarker([spot.latitude, spot.longitude], {
-            radius: is_selected ? 11 : has_open_tasks ? 9.5 : 7.5,
-            color: stroke_color,
-            weight: is_selected || has_open_tasks || has_scouts_nearby ? 3 : 2,
-            fillColor: fill_color,
-            fillOpacity: 1,
-        });
-        pin_marker.bindPopup(build_spot_popup_html(spot), {
-            maxWidth: 280,
-            closeButton: true,
-            autoPanPadding: [24, 24],
-        });
-        pin_marker.on('click', (marker_click_event) => {
-            L.DomEvent.stopPropagation(marker_click_event);
-            clear_custom_pin_visuals();
-            application_state.selected_poi_id = spot.point_of_interest_id;
-            render_selected_spot_details();
-            get_element('spot_dropdown_select').value = String(spot.point_of_interest_id);
-            if (active_geofence_circle) {
-                leaflet_map.removeLayer(active_geofence_circle);
+        filtered_spots.forEach((spot) => {
+            const has_open_tasks = spot.open_request_count > 0;
+            const has_scouts_nearby = spot.nearby_scout_count > 0;
+            const is_selected = spot.point_of_interest_id === application_state.selected_poi_id;
+            let fill_color = PALETTE_OBSIDIAN;
+            let stroke_color = PALETTE_WHITE;
+            if (is_selected) {
+                fill_color = PALETTE_EMERALD;
+                stroke_color = PALETTE_WHITE;
             }
-            active_geofence_circle = L.circle([spot.latitude, spot.longitude], {
-                radius: spot.allowed_radius_meters,
-                color: PALETTE_EMERALD,
-                weight: 1.5,
-                dashArray: '4 4',
-                fillColor: PALETTE_EMERALD,
-                fillOpacity: 0.09,
-            }).addTo(leaflet_map);
+            else if (has_open_tasks) {
+                fill_color = PALETTE_EMERALD;
+                stroke_color = PALETTE_OBSIDIAN;
+            }
+            else if (has_scouts_nearby) {
+                fill_color = PALETTE_OBSIDIAN;
+                stroke_color = PALETTE_EMERALD;
+            }
+            const pin_marker = L.circleMarker([spot.latitude, spot.longitude], {
+                radius: is_selected ? 11 : has_open_tasks ? 9.5 : 7.5,
+                color: stroke_color,
+                weight: is_selected || has_open_tasks || has_scouts_nearby ? 3 : 2,
+                fillColor: fill_color,
+                fillOpacity: 1,
+            });
+            pin_marker.bindPopup(build_spot_popup_html(spot), {
+                maxWidth: 280,
+                closeButton: true,
+                autoPanPadding: [24, 24],
+            });
+            pin_marker.on('click', (marker_click_event) => {
+                L.DomEvent.stopPropagation(marker_click_event);
+                clear_custom_pin_visuals();
+                application_state.selected_poi_id = spot.point_of_interest_id;
+                render_selected_spot_details();
+                get_element('spot_dropdown_select').value = String(spot.point_of_interest_id);
+                if (active_geofence_circle) {
+                    leaflet_map.removeLayer(active_geofence_circle);
+                }
+                active_geofence_circle = L.circle([spot.latitude, spot.longitude], {
+                    radius: spot.allowed_radius_meters,
+                    color: PALETTE_EMERALD,
+                    weight: 1.5,
+                    dashArray: '4 4',
+                    fillColor: PALETTE_EMERALD,
+                    fillOpacity: 0.09,
+                }).addTo(leaflet_map);
+            });
+            pin_marker.addTo(marker_layer_group);
+            if (is_selected) {
+                active_geofence_circle = L.circle([spot.latitude, spot.longitude], {
+                    radius: spot.allowed_radius_meters,
+                    color: PALETTE_EMERALD,
+                    weight: 1.5,
+                    dashArray: '4 4',
+                    fillColor: PALETTE_EMERALD,
+                    fillOpacity: 0.09,
+                }).addTo(leaflet_map);
+            }
         });
-        pin_marker.addTo(marker_layer_group);
-        if (is_selected) {
-            active_geofence_circle = L.circle([spot.latitude, spot.longitude], {
-                radius: spot.allowed_radius_meters,
-                color: PALETTE_EMERALD,
-                weight: 1.5,
-                dashArray: '4 4',
-                fillColor: PALETTE_EMERALD,
-                fillOpacity: 0.09,
-            }).addTo(leaflet_map);
-        }
-    });
+    }
     const spot_dropdown = get_element('spot_dropdown_select');
-    spot_dropdown.innerHTML =
-        '<option value="">Choose an existing spot or tap map...</option>' +
-            filtered_spots
-                .map((spot) => `<option value="${spot.point_of_interest_id}" ${spot.point_of_interest_id === application_state.selected_poi_id ? 'selected' : ''}>${escape_html(spot.location_name)} (${escape_html(spot.district_label)})</option>`)
-                .join('');
+    if (document.activeElement !== spot_dropdown) {
+        spot_dropdown.innerHTML =
+            '<option value="">Choose an existing spot or tap map...</option>' +
+                filtered_spots
+                    .map((spot) => `<option value="${spot.point_of_interest_id}" ${spot.point_of_interest_id === application_state.selected_poi_id ? 'selected' : ''}>${escape_html(spot.location_name)} (${escape_html(spot.district_label)})</option>`)
+                    .join('');
+    }
     const simulator_select = get_element('localhost_gps_spot_select');
-    const previous_sim = simulator_select.value;
-    simulator_select.innerHTML =
-        '<option value="">Use real browser GPS</option>' +
-            application_state.points_of_interest
-                .map((spot) => `<option value="${spot.point_of_interest_id}">${escape_html(spot.location_name)}</option>`)
-                .join('');
-    if (previous_sim) {
-        simulator_select.value = previous_sim;
+    if (document.activeElement !== simulator_select) {
+        const previous_sim = simulator_select.value;
+        simulator_select.innerHTML =
+            '<option value="">Use real browser GPS</option>' +
+                application_state.points_of_interest
+                    .map((spot) => `<option value="${spot.point_of_interest_id}">${escape_html(spot.location_name)}</option>`)
+                    .join('');
+        if (previous_sim) {
+            simulator_select.value = previous_sim;
+        }
     }
     render_starred_spots_strip();
 }
@@ -1064,6 +1101,7 @@ function render_header_and_safety() {
         get_element('rewards_pass_stat').textContent = String(application_state.user.check_pass_balance);
         get_element('rewards_points_stat').textContent = String(application_state.user.earned_reward_points);
         admin_tab.hidden = !application_state.user.is_admin;
+        admin_dashboard_controller?.set_admin_access_visible(application_state.user.is_admin);
         if (!application_state.user.is_admin && application_state.active_tab === 'admin') {
             switch_active_workspace_tab('requester');
         }
@@ -1082,6 +1120,7 @@ function render_header_and_safety() {
     }
     else {
         admin_tab.hidden = true;
+        admin_dashboard_controller?.set_admin_access_visible(false);
         get_element('rewards_pass_stat').textContent = '0';
         get_element('rewards_points_stat').textContent = '0';
         get_element('scout_streak_banner').hidden = true;
@@ -1309,21 +1348,68 @@ function render_rewards_view() {
             })
                 .join('');
 }
+const SETTINGS_SECTION_COPY = {
+    general: {
+        title: 'General',
+        subtitle: 'Theme, language, alerts, and default map view.',
+    },
+    account: {
+        title: 'Account',
+        subtitle: 'Manage your display name, password, and Scout progress.',
+    },
+    community: {
+        title: 'Suggest a spot',
+        subtitle: 'Recommend a public Philippine road or terminal for quick checks.',
+    },
+    legal: {
+        title: 'Safety & legal',
+        subtitle: 'Privacy compliance, anti-wiretapping rules, and platform terms.',
+    },
+};
+function switch_settings_section(section_key) {
+    const section_meta = SETTINGS_SECTION_COPY[section_key] ?? SETTINGS_SECTION_COPY.general;
+    get_element('settings_drawer_heading').textContent = section_meta.title;
+    get_element('settings_pane_subtitle').textContent = section_meta.subtitle;
+    document.querySelectorAll('[data-settings-nav]').forEach((nav_button) => {
+        const is_selected = nav_button.dataset.settingsNav === section_key;
+        nav_button.classList.toggle('is_active', is_selected);
+        if (is_selected) {
+            nav_button.setAttribute('aria-current', 'page');
+        }
+        else {
+            nav_button.removeAttribute('aria-current');
+        }
+    });
+    document.querySelectorAll('[data-settings-pane]').forEach((pane_section) => {
+        pane_section.hidden = pane_section.dataset.settingsPane !== section_key;
+    });
+}
 function render_settings_drawer_profile() {
     if (!application_state.authenticated || !application_state.user) {
         return;
     }
-    get_element('profile_display_name_heading').textContent = application_state.user.display_name;
-    get_element('profile_mobile_subtitle').textContent =
-        `${application_state.user.mobile_number} — Streak ${application_state.user.scout_approved_streak_count % 3}/3`;
+    const display_name = application_state.user.display_name;
+    const avatar_letter = display_name.trim().charAt(0).toUpperCase() || 'P';
+    const streak_progress = `${application_state.user.scout_approved_streak_count % 3}/3`;
+    get_element('profile_avatar_initial').textContent = avatar_letter;
+    get_element('profile_account_avatar_large').textContent = avatar_letter;
+    get_element('profile_display_name_heading').textContent = display_name;
+    get_element('profile_account_name_copy').textContent = display_name;
+    get_element('profile_mobile_subtitle').textContent = application_state.user.mobile_number;
+    get_element('profile_account_mobile_copy').textContent = application_state.user.mobile_number;
     get_element('profile_approved_clips_badge').textContent =
         `${application_state.user.total_approved_clips} clip(s)`;
-    get_element('profile_new_name_input').value = application_state.user.display_name;
-    get_element('settings_toggle_sound_button').textContent = application_state.sound_alerts_enabled
-        ? 'On'
-        : 'Muted';
-    get_element('settings_toggle_language_button').textContent =
-        application_state.language === 'taglish' ? 'Taglish' : 'English';
+    get_element('profile_streak_badge').textContent = `Streak ${streak_progress}`;
+    const profile_name_input = get_element('profile_new_name_input');
+    if (document.activeElement !== profile_name_input) {
+        profile_name_input.value = display_name;
+    }
+    const sound_switch = get_element('settings_toggle_sound_button');
+    sound_switch.classList.toggle('is_on', application_state.sound_alerts_enabled);
+    sound_switch.setAttribute('aria-checked', String(application_state.sound_alerts_enabled));
+    document.querySelectorAll('[data-language-choice]').forEach((lang_button) => {
+        lang_button.classList.toggle('is_active', lang_button.dataset.languageChoice === application_state.language);
+    });
 }
 function render_admin_view() {
     if (!application_state.user?.is_admin || !application_state.admin_queues || !application_state.safety_status) {
@@ -1333,8 +1419,14 @@ function render_admin_view() {
     get_element('admin_toggle_typhoon_button').textContent = safety.is_typhoon_pause_enabled
         ? 'Resume'
         : 'Pause';
-    get_element('admin_curfew_start_input').value = String(safety.curfew_start_hour);
-    get_element('admin_curfew_end_input').value = String(safety.curfew_end_hour);
+    const curfew_start_input = get_element('admin_curfew_start_input');
+    const curfew_end_input = get_element('admin_curfew_end_input');
+    if (document.activeElement !== curfew_start_input) {
+        curfew_start_input.value = String(safety.curfew_start_hour);
+    }
+    if (document.activeElement !== curfew_end_input) {
+        curfew_end_input.value = String(safety.curfew_end_hour);
+    }
     const pending_topups = application_state.admin_queues.pending_pass_topups ?? [];
     get_element('admin_pending_topups_list').innerHTML =
         pending_topups.length === 0
@@ -1448,7 +1540,7 @@ async function refresh_application_data() {
         render_header_and_safety();
         render_district_pills();
         render_restricted_zone_boxes();
-        render_map_and_spot_dropdown();
+        render_map_and_spot_dropdown(true);
         render_selected_spot_details();
         render_requester_clips_list();
         render_scout_view();
@@ -1552,7 +1644,7 @@ function stop_scout_radar() {
         scout_radar_timer_id = null;
     }
 }
-async function search_philippines_places(query_text) {
+async function search_philippines_places(query_text, search_sequence) {
     const dropdown = get_element('search_results_dropdown');
     const trimmed = query_text.trim();
     if (trimmed.length < 3) {
@@ -1566,8 +1658,14 @@ async function search_philippines_places(query_text) {
             const mapbox_search_url = `https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(trimmed)}` +
                 `&country=PH&limit=5&language=en&access_token=${encodeURIComponent(application_state.mapbox_access_token)}`;
             const mapbox_response = await fetch(mapbox_search_url);
+            if (search_sequence !== latest_place_search_sequence) {
+                return;
+            }
             if (mapbox_response.ok) {
                 const mapbox_payload = (await mapbox_response.json());
+                if (search_sequence !== latest_place_search_sequence) {
+                    return;
+                }
                 const mapbox_features = mapbox_payload.features ?? [];
                 if (mapbox_features.length > 0) {
                     dropdown.innerHTML = mapbox_features
@@ -1689,8 +1787,11 @@ function open_legal_document_modal(doc_key) {
         .join('');
     get_element('legal_doc_overlay').hidden = false;
 }
-function toggle_ui_language() {
-    application_state.language = application_state.language === 'en' ? 'taglish' : 'en';
+function set_ui_language(target_language) {
+    if (application_state.language === target_language) {
+        return;
+    }
+    application_state.language = target_language;
     save_ui_language(application_state.language);
     apply_language_copy();
     render_settings_drawer_profile();
@@ -1699,15 +1800,37 @@ function toggle_ui_language() {
     render_map_and_spot_dropdown();
 }
 async function perform_sign_out() {
+    const was_on_duty = application_state.is_scout_on_duty;
     application_state.is_scout_on_duty = false;
     application_state.nearby_open_requests = [];
     application_state.own_nearby_request_count = 0;
+    application_state.selected_poi_id = null;
+    application_state.selected_district = 'All';
+    application_state.search_query = '';
     application_state.known_nearby_task_ids.clear();
     application_state.known_submitted_clip_ids.clear();
+    clear_custom_pin_visuals();
     stop_scout_radar();
     clear_scout_route_on_map();
+    if (scout_radar_ring) {
+        leaflet_map.removeLayer(scout_radar_ring);
+        scout_radar_ring = null;
+    }
+    const scout_toggle_btn = get_element('toggle_scout_duty_button');
+    scout_toggle_btn.classList.remove('is_on_duty');
+    scout_toggle_btn.setAttribute('aria-pressed', 'false');
+    get_element('toggle_scout_duty_label').textContent = get_copy().scout_off_duty;
+    get_element('scout_status_caption').textContent =
+        'Go on duty near a spot to earn 15 pts per 3s clip.';
+    get_element('reward_mobile_number_input').value = '';
+    get_element('spot_search_input').value = '';
+    get_element('search_results_dropdown').hidden = true;
     update_user_location_on_map(null, false);
     set_settings_drawer_open(false);
+    admin_dashboard_controller?.close_dashboard();
+    if (was_on_duty) {
+        await poll_nearby_open_recon_requests({ is_scout_on_duty: false }).catch(() => undefined);
+    }
     await submit_authentication_request({ action: 'logout' });
     show_sonner_toast('Signed out');
     await refresh_application_data();
@@ -1723,6 +1846,7 @@ get_element('landing_theme_toggle_button').addEventListener('click', () => {
 });
 get_element('close_auth_modal_button').addEventListener('click', close_auth_modal);
 get_element('auth_toggle_mode_button').addEventListener('click', () => {
+    set_auth_modal_error('');
     set_auth_modal_mode(application_state.auth_mode === 'login' ? 'register' : 'login');
 });
 get_element('toggle_password_visibility_button').addEventListener('click', () => {
@@ -1735,23 +1859,30 @@ get_element('toggle_password_visibility_button').addEventListener('click', () =>
     toggle_button.textContent = should_show ? 'Hide' : 'Show';
 });
 get_element('auth_mobile_input').addEventListener('input', (input_event) => {
+    set_auth_modal_error('');
     const mobile_input = input_event.currentTarget;
     const sanitized_value = sanitize_auth_mobile_or_admin_input(mobile_input.value, application_state.auth_mode === 'register');
     if (mobile_input.value !== sanitized_value) {
         mobile_input.value = sanitized_value;
     }
 });
+get_element('auth_password_input').addEventListener('input', () => set_auth_modal_error(''));
 get_element('authentication_form').addEventListener('submit', async (submit_event) => {
     submit_event.preventDefault();
+    set_auth_modal_error('');
     const password_value = get_element('auth_password_input').value;
     if (application_state.auth_mode === 'register') {
         const confirm_value = get_element('auth_confirm_password_input').value;
         if (password_value !== confirm_value) {
-            show_sonner_toast('Passwords do not match. Check both password fields.', true);
+            const mismatch_msg = 'Passwords do not match. Check both password fields.';
+            set_auth_modal_error(mismatch_msg);
+            show_sonner_toast(mismatch_msg, true);
             return;
         }
         if (!get_element('register_terms_checkbox').checked) {
-            show_sonner_toast('Accept the outdoor-only and non-refundable pass terms first.', true);
+            const consent_msg = 'Accept the outdoor-only and non-refundable pass terms first.';
+            set_auth_modal_error(consent_msg);
+            show_sonner_toast(consent_msg, true);
             return;
         }
     }
@@ -1763,6 +1894,7 @@ get_element('authentication_form').addEventListener('submit', async (submit_even
             password: password_value,
             device_fingerprint: get_or_create_browser_fingerprint(),
         });
+        set_auth_modal_error('');
         get_element('auth_password_input').value = '';
         get_element('auth_confirm_password_input').value = '';
         close_auth_modal();
@@ -1770,7 +1902,9 @@ get_element('authentication_form').addEventListener('submit', async (submit_even
         await refresh_application_data();
     }
     catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Sign-in failed.', true);
+        const failure_msg = error instanceof Error ? error.message : 'Sign-in failed.';
+        set_auth_modal_error(failure_msg);
+        show_sonner_toast(failure_msg, true);
     }
 });
 // Floating Glass Nav & Hamburger Settings Drawer Controls
@@ -1795,7 +1929,13 @@ get_element('mobile_search_toggle_button').addEventListener('click', () => {
     const is_now_open = document.body.classList.toggle('is_mobile_search_open');
     get_element('mobile_search_toggle_button').setAttribute('aria-expanded', String(is_now_open));
     if (is_now_open) {
+        if (window.innerWidth <= 860 && application_state.is_workspace_panel_visible) {
+            set_workspace_panel_visibility(false);
+        }
         get_element('spot_search_input').focus();
+    }
+    else {
+        get_element('search_results_dropdown').hidden = true;
     }
 });
 document.querySelectorAll('[data-theme-choice]').forEach((theme_button) => {
@@ -1808,7 +1948,16 @@ document.querySelectorAll('[data-settings-map-layer]').forEach((settings_layer_b
         set_active_map_layer(settings_layer_button.dataset.settingsMapLayer === 'satellite' ? 'satellite' : 'street', true);
     });
 });
-get_element('settings_toggle_language_button').addEventListener('click', toggle_ui_language);
+document.querySelectorAll('[data-settings-nav]').forEach((nav_button) => {
+    nav_button.addEventListener('click', () => {
+        switch_settings_section(nav_button.dataset.settingsNav ?? 'general');
+    });
+});
+document.querySelectorAll('[data-language-choice]').forEach((language_button) => {
+    language_button.addEventListener('click', () => {
+        set_ui_language(language_button.dataset.languageChoice === 'taglish' ? 'taglish' : 'en');
+    });
+});
 get_element('settings_toggle_sound_button').addEventListener('click', () => {
     application_state.sound_alerts_enabled = !application_state.sound_alerts_enabled;
     save_sound_alerts_enabled(application_state.sound_alerts_enabled);
@@ -1832,11 +1981,19 @@ document.querySelectorAll('[data-map-layer]').forEach((layer_button) => {
 get_element('spot_search_input').addEventListener('input', (input_event) => {
     const value = input_event.target.value;
     application_state.search_query = value;
-    render_map_and_spot_dropdown();
+    const dropdown = get_element('search_results_dropdown');
     if (place_search_debounce_id !== null) {
         window.clearTimeout(place_search_debounce_id);
     }
-    place_search_debounce_id = window.setTimeout(() => void search_philippines_places(value), 350);
+    const current_sequence = ++latest_place_search_sequence;
+    if (value.trim().length < 3) {
+        dropdown.hidden = true;
+        dropdown.innerHTML = '';
+        return;
+    }
+    dropdown.innerHTML = '<div class="search_status_row">Searching Philippines...</div>';
+    dropdown.hidden = false;
+    place_search_debounce_id = window.setTimeout(() => void search_philippines_places(value, current_sequence), 300);
 });
 get_element('locate_me_button').addEventListener('click', async () => {
     try {
@@ -2444,6 +2601,10 @@ document.addEventListener('keydown', (key_event) => {
         set_settings_drawer_open(false);
         return;
     }
+    if (admin_dashboard_controller?.is_dashboard_open()) {
+        admin_dashboard_controller.close_dashboard();
+        return;
+    }
     if (!get_element('auth_modal_overlay').hidden) {
         close_auth_modal();
         return;
@@ -2452,6 +2613,11 @@ document.addEventListener('keydown', (key_event) => {
 });
 // Boot PaCheck PH (PCPH)
 landing_map_controller = initialize_interactive_philippines_landing_map(() => open_auth_modal('login'));
+admin_dashboard_controller = initialize_admin_dashboard_controller({
+    get_current_user_id: () => application_state.user?.user_id ?? null,
+    show_toast: show_sonner_toast,
+    refresh_main_app_state: refresh_application_data,
+});
 apply_visual_theme(application_state.theme_mode);
 set_active_map_layer(application_state.map_layer, false);
 set_workspace_panel_visibility(window.innerWidth > 860);
