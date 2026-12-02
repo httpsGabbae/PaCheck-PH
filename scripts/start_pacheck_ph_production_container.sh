@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+
+listen_port="${PORT:-8080}"
+
+mkdir -p /app/private_storage/blurred_recon_videos /app/private_storage/raw_uploads_temp
+chown -R www-data:www-data /app/private_storage
+chmod 750 /app/private_storage /app/private_storage/blurred_recon_videos /app/private_storage/raw_uploads_temp
+
+runuser -u www-data -- php /app/database/initialize_micro_recon_sqlite_database.php
+
+cat > /etc/apache2/ports.conf <<EOF
+Listen ${listen_port}
+EOF
+
+cat > /etc/apache2/sites-available/000-default.conf <<EOF
+<VirtualHost *:${listen_port}>
+    ServerName localhost
+    DocumentRoot /app/public
+
+    <Directory /app/public>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        Require all granted
+        DirectoryIndex index.html index.php
+    </Directory>
+
+    ErrorLog /dev/stderr
+    CustomLog /dev/stdout combined
+</VirtualHost>
+EOF
+
+exec apache2-foreground

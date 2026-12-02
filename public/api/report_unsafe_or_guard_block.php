@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
 $request_data = read_json_request_body();
 $recon_request_id = (int)($request_data['recon_request_id'] ?? 0);
 $scout_user_id = (int)$current_user['user_id'];
@@ -17,7 +18,7 @@ if ($recon_request_id <= 0) {
     send_json_response(['error' => 'Specify which claimed check is blocked or unsafe.'], 422);
 }
 
-$database_connection->beginTransaction();
+$database_connection->exec('BEGIN IMMEDIATE');
 try {
     $lookup_query = $database_connection->prepare("
         SELECT recon_request_id, requester_user_id, point_of_interest_id, pass_cost_count
@@ -33,7 +34,7 @@ try {
     $claimed_request = $lookup_query->fetch();
 
     if (!$claimed_request) {
-        $database_connection->rollBack();
+        $database_connection->exec('ROLLBACK');
         send_json_response(['error' => 'Active claimed check not found.'], 409);
     }
 
@@ -49,6 +50,11 @@ try {
         ':resolved_at' => $current_manila_time,
         ':recon_request_id' => $recon_request_id,
     ]);
+
+    if ($cancel_query->rowCount() !== 1) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response(['error' => 'Active claimed check was already resolved.'], 409);
+    }
 
     // Refund the requester's Check Pass with zero penalty to the scout.
     $refund_query = $database_connection->prepare("
@@ -81,11 +87,9 @@ try {
     ");
     $increment_guard_count->execute([':point_of_interest_id' => (int)$claimed_request['point_of_interest_id']]);
 
-    $database_connection->commit();
+    $database_connection->exec('COMMIT');
 } catch (Throwable $database_error) {
-    if ($database_connection->inTransaction()) {
-        $database_connection->rollBack();
-    }
+    $database_connection->exec('ROLLBACK');
     send_json_response(['error' => 'Could not cancel the check safely.'], 500);
 }
 

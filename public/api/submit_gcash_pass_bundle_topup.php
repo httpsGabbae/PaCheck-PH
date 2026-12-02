@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
 $current_user_id = (int)$current_user['user_id'];
 $request_data = read_json_request_body();
 
@@ -30,14 +31,29 @@ if (strlen($gcash_reference) < 8 || strlen($gcash_reference) > 32) {
 
 $selected_bundle = $allowed_pass_bundles[$bundle_key];
 $max_passes_cap = (int)get_safety_setting_value($database_connection, 'max_passes_per_account', '20');
-if ((int)$current_user['check_pass_balance'] + $selected_bundle['passes'] > $max_passes_cap) {
-    send_json_response([
-        'error' => "Account pass cap is {$max_passes_cap} passes during beta to limit unspent balance liability.",
-    ], 422);
-}
-
 $current_manila_time = date('Y-m-d H:i:s');
+
+$database_connection->exec('BEGIN IMMEDIATE');
 try {
+    $balance_query = $database_connection->prepare('SELECT check_pass_balance FROM user_accounts WHERE user_id = :user_id');
+    $balance_query->execute([':user_id' => $current_user_id]);
+    $live_pass_balance = (int)$balance_query->fetchColumn();
+
+    $pending_passes_query = $database_connection->prepare("
+        SELECT COALESCE(SUM(pass_count), 0)
+        FROM manual_pass_bundle_topups
+        WHERE user_id = :user_id AND topup_status = 'pending'
+    ");
+    $pending_passes_query->execute([':user_id' => $current_user_id]);
+    $pending_topup_passes = (int)$pending_passes_query->fetchColumn();
+
+    if (($live_pass_balance + $pending_topup_passes + $selected_bundle['passes']) > $max_passes_cap) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response([
+            'error' => "Account pass cap is {$max_passes_cap} passes (including pending top-ups) during beta to limit unspent balance liability.",
+        ], 422);
+    }
+
     $insert_topup_query = $database_connection->prepare("
         INSERT INTO manual_pass_bundle_topups
             (user_id, bundle_label, pass_count, amount_php, gcash_reference_number, topup_status, created_at)
@@ -52,13 +68,16 @@ try {
         ':gcash_ref' => $gcash_reference,
         ':created_at' => $current_manila_time,
     ]);
+    $created_topup_id = (int)$database_connection->lastInsertId();
+    $database_connection->exec('COMMIT');
 } catch (Throwable $duplicate_ref_error) {
+    $database_connection->exec('ROLLBACK');
     send_json_response(['error' => 'That GCash reference number has already been submitted.'], 409);
 }
 
 send_json_response([
     'status' => 'pending',
-    'topup_id' => (int)$database_connection->lastInsertId(),
+    'topup_id' => $created_topup_id,
     'bundle_label' => $selected_bundle['label'],
     'gcash_reference_number' => $gcash_reference,
     'message' => 'Top-up submitted for admin reference verification. Passes credit immediately once approved.',

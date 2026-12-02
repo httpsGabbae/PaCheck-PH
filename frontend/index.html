@@ -84,20 +84,25 @@
             Check live street floods, commuter queues, and traffic in fresh 3-second silent clips from verified nearby
             Scouts, powered by PaCheck PH.
           </p>
+          <div class="landing_hero_actions">
+            <button type="button" class="primary_accent_button hero_cta_button" id="landing_hero_primary_cta"
+              data-open-auth-mode="register">
+              Check a street now
+            </button>
+            <a href="#landing_how_it_works" class="secondary_glass_button hero_secondary_link">
+              See how it works
+            </a>
+          </div>
         </div>
 
-        <!-- Multi-layer progressive blur & feather transition dissolving below the map -->
+        <!-- Single-pass GPU-friendly gradient melt dissolving cleanly into the info sections -->
         <div class="landing_hero_feather_blur" aria-hidden="true">
-          <div class="feather_blur_band band_whisper"></div>
-          <div class="feather_blur_band band_soft"></div>
-          <div class="feather_blur_band band_medium"></div>
-          <div class="feather_blur_band band_deep"></div>
           <div class="feather_gradient_melt"></div>
         </div>
 
-        <!-- Quiet bottom scroll cue sitting cleanly inside the feathered edge -->
+        <!-- Quiet bottom scroll cue sitting cleanly inside the melted edge -->
         <a href="#landing_how_it_works" class="landing_explore_cue" aria-label="Scroll down to explore PaCheck PH">
-          <span>EXPLORE</span>
+          <span>Explore</span>
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m6 9 6 6 6-6"></path>
@@ -105,7 +110,7 @@
         </a>
       </section>
 
-      <!-- SCROLL SECTION 1: HOW IT WORKS -->
+      <!-- SCROLL SECTION 1: HOW IT WORKS (Civic Transit Route Track) -->
       <section id="landing_how_it_works" class="landing_info_section">
         <div class="landing_container">
           <div class="landing_section_header">
@@ -116,9 +121,12 @@
             </p>
           </div>
 
-          <ol class="landing_steps_grid">
+          <ol class="landing_steps_grid landing_transit_rail">
             <li class="landing_step_card">
-              <span class="landing_step_number">01</span>
+              <div class="transit_stop_marker" aria-hidden="true">
+                <span class="transit_stop_dot"></span>
+                <span class="landing_step_number">01</span>
+              </div>
               <h3 class="landing_card_heading">Pin a public Philippine spot</h3>
               <p class="landing_card_body">
                 Tap any approved transit hub, bridge, or public street on the live map. Choose what you need
@@ -126,7 +134,10 @@
               </p>
             </li>
             <li class="landing_step_card">
-              <span class="landing_step_number">02</span>
+              <div class="transit_stop_marker" aria-hidden="true">
+                <span class="transit_stop_dot"></span>
+                <span class="landing_step_number">02</span>
+              </div>
               <h3 class="landing_card_heading">A nearby Scout captures 3 seconds live</h3>
               <p class="landing_card_body">
                 Verified Scouts within the street geofence claim the check, follow walking directions, and film a fresh
@@ -134,7 +145,10 @@
               </p>
             </li>
             <li class="landing_step_card">
-              <span class="landing_step_number">03</span>
+              <div class="transit_stop_marker" aria-hidden="true">
+                <span class="transit_stop_dot"></span>
+                <span class="landing_step_number">03</span>
+              </div>
               <h3 class="landing_card_heading">Watch blurred, AI-checked footage</h3>
               <p class="landing_card_body">
                 Before reaching your screen, our server removes audio, blurs every bystander face, and verifies the
@@ -145,7 +159,7 @@
         </div>
       </section>
 
-      <!-- SCROLL SECTION 2: TWO WAYS TO USE PACHECK PH -->
+      <!-- SCROLL SECTION 2: TWO WAYS TO USE PACHECK PH (Split Wayfinding Ledger) -->
       <section id="landing_use_cases" class="landing_info_section landing_tinted_band">
         <div class="landing_container">
           <div class="landing_section_header">
@@ -156,9 +170,9 @@
             </p>
           </div>
 
-          <div class="landing_roles_grid">
+          <div class="landing_roles_grid landing_roles_ledger">
             <article class="landing_role_card">
-              <h3 class="landing_role_heading">For Commuters and Travelers</h3>
+              <h3 class="landing_role_heading">For commuters and travelers</h3>
               <p class="landing_card_body">
                 Stop commuting blind during monsoon rains, payday rushes, or terminal bottlenecks.
               </p>
@@ -168,10 +182,15 @@
                 <li>Verify whether a provincial terminal, port, or public market is open and moving.</li>
                 <li>Star frequent commute stops and top up closed-loop Check Passes anytime via GCash QR.</li>
               </ul>
+              <div class="landing_role_footer">
+                <button type="button" class="secondary_outline_button" data-open-auth-mode="register">
+                  Request a street check
+                </button>
+              </div>
             </article>
 
             <article class="landing_role_card is_featured_role">
-              <h3 class="landing_role_heading">For Nearby Scouts</h3>
+              <h3 class="landing_role_heading">For nearby Scouts</h3>
               <p class="landing_card_body">
                 Turn everyday walks past stations, corners, and highways into quick rewards—no fixed shifts or quotas.
               </p>
@@ -181,6 +200,11 @@
                 <li>Redeem points directly for Globe, Smart, TNT, or DITO prepaid load and merchant eGCs.</li>
                 <li>One-tap guard safety abort cancels any claim with zero penalty.</li>
               </ul>
+              <div class="landing_role_footer">
+                <button type="button" class="primary_accent_button compact_pill_button" data-open-auth-mode="register">
+                  Start earning as a Scout
+                </button>
+              </div>
             </article>
           </div>
         </div>
@@ -212,10 +236,10 @@
               </p>
             </div>
             <div class="landing_trust_item">
-              <h3 class="landing_trust_title">AI restricted-area protection</h3>
+              <h3 class="landing_trust_title">Color-coded restricted &amp; private zones</h3>
               <p class="landing_card_body">
-                Gemini and Mapbox automatically detect and shade private subdivisions, hospitals, schools, and military
-                zones across the Philippines.
+                Gemini and Mapbox automatically flag private residential subdivisions in orange and high-risk sites
+                (hospitals, schools, military, government security) in red across the Philippines.
               </p>
             </div>
             <div class="landing_trust_item">
@@ -336,13 +360,23 @@
           <span class="admin_nav_pill_label">Dashboard</span>
         </button>
 
-        <div class="account_pill_group" id="account_status_cluster">
+        <div class="account_pill_group" id="account_status_cluster" aria-label="Account balances">
           <span class="balance_metric" title="Requester Check Passes (closed-loop, non-withdrawable)">
-            <strong id="header_pass_balance">0</strong> <span class="metric_unit">passes</span>
+            <svg class="balance_icon_svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"></path>
+            </svg>
+            <strong id="header_pass_balance">0</strong>
+            <span class="metric_unit" id="header_pass_unit_label">passes</span>
           </span>
           <span class="metric_divider" aria-hidden="true"></span>
           <span class="balance_metric is_points" title="Scout Reward Points (redeem for load or eGCs)">
-            <strong id="header_points_balance">0</strong> <span class="metric_unit">pts</span>
+            <svg class="balance_icon_svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+            </svg>
+            <strong id="header_points_balance">0</strong>
+            <span class="metric_unit" id="header_points_unit_label">pts</span>
           </span>
         </div>
 
@@ -396,22 +430,36 @@
           <button type="button" class="map_style_btn" data-map-layer="satellite">Satellite</button>
         </div>
 
-        <div class="restricted_legend_pill"
-          title="Shaded emerald zones indicate Gemini + Mapbox restricted or private areas">
-          <span class="restricted_legend_swatch" aria-hidden="true"></span>
-          <span>Restricted</span>
+        <button type="button" class="mobile_zone_legend_toggle" id="mobile_zone_legend_toggle_button"
+          aria-expanded="false" aria-controls="restricted_legend_pill" title="Show public, private, and restricted map zone legend">
+          <span class="requestable_legend_swatch is_mini" aria-hidden="true"></span>
+          <span class="private_legend_swatch is_mini" aria-hidden="true"></span>
+          <span class="restricted_legend_swatch is_mini" aria-hidden="true"></span>
+          <span id="mobile_zones_toggle_label">Zones</span>
+        </button>
+
+        <div class="restricted_legend_pill" id="restricted_legend_pill"
+          title="Green marks available public areas; orange marks private areas; red marks high-risk restricted areas">
+          <span class="requestable_legend_swatch" aria-hidden="true"></span>
+          <span id="legend_requestable_label">Available</span>
           <span class="metric_divider" aria-hidden="true"></span>
           <span class="private_legend_swatch" aria-hidden="true"></span>
-          <span>Private</span>
+          <span id="legend_private_label">Private</span>
+          <span class="metric_divider" aria-hidden="true"></span>
+          <span class="restricted_legend_swatch" aria-hidden="true"></span>
+          <span id="legend_restricted_label">Restricted</span>
         </div>
       </div>
       <div class="floating_district_bar" id="district_chip_strip" role="group" aria-label="Filter spots by district">
       </div>
     </div>
 
-    <!-- Main Collapsible Glass Control Sheet -->
-    <aside class="floating_sheet_panel" id="right_side_panel" aria-label="PaCheck PH workspace">
-      <div class="sheet_grab_handle" aria-hidden="true"></div>
+    <!-- Main Collapsible Workspace Sheet (Right panel on Desktop, 3-Snap Draggable Bottom Sheet on Mobile) -->
+    <aside class="floating_sheet_panel" id="right_side_panel" data-sheet-snap="half" aria-label="PaCheck PH workspace">
+      <button type="button" class="sheet_grab_handle_button" id="mobile_sheet_snap_button"
+        aria-label="Resize workspace panel">
+        <span class="sheet_grab_handle" aria-hidden="true"></span>
+      </button>
 
       <div class="sheet_top_controls">
         <div class="segmented_control_track" id="primary_mode_tabs" role="tablist" aria-label="Workspace mode">
@@ -438,24 +486,74 @@
           <div class="starred_spots_row" id="starred_spots_strip" hidden></div>
 
           <div class="step_block">
-            <label class="quiet_label" for="spot_dropdown_select" id="label_step_pick_spot">1. Tap anywhere on the map
-              or pick a spot</label>
-            <select id="spot_dropdown_select" class="clean_select_input"></select>
+            <label class="quiet_label" for="spot_dropdown_select" id="label_step_pick_spot">1. Tap any green available
+              area on the map</label>
+            <select id="spot_dropdown_select" class="clean_select_input" hidden></select>
             <div class="selected_spot_details" id="selected_spot_card">
-              <p class="secondary_text">Tap any public road, bridge, or landmark on the map—or switch to Satellite to
-                pinpoint an exact corner.</p>
+              <p class="secondary_text">Green areas are available for 3-second street checks. Orange (private) and red
+                (restricted) areas are blocked.</p>
             </div>
           </div>
 
           <div class="step_block">
             <span class="quiet_label" id="label_step_what_to_see">2. What do you want to see?</span>
             <div class="pill_choice_grid three_col_grid" role="group" aria-label="Structured check tag">
-              <button type="button" class="choice_pill is_selected" data-tag="queue_length">Queue</button>
-              <button type="button" class="choice_pill" data-tag="street_flood_level">Flood</button>
-              <button type="button" class="choice_pill" data-tag="store_open_status">Open?</button>
-              <button type="button" class="choice_pill" data-tag="crowd_density">Crowd</button>
-              <button type="button" class="choice_pill" data-tag="road_traffic">Traffic</button>
-              <button type="button" class="choice_pill" data-tag="weather_power">Weather</button>
+              <button type="button" class="choice_pill is_selected" data-tag="queue_length" aria-pressed="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="3"></circle>
+                  <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a3 3 0 0 1 0 5.75"></path>
+                </svg>
+                <span class="choice_pill_label">Queue</span>
+              </button>
+              <button type="button" class="choice_pill" data-tag="street_flood_level" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 12c2-2 4-2 6 0s4 2 6 0 4-2 6 0"></path>
+                  <path d="M2 18c2-2 4-2 6 0s4 2 6 0 4-2 6 0"></path>
+                  <path d="M12 3v5"></path>
+                </svg>
+                <span class="choice_pill_label">Flood</span>
+              </button>
+              <button type="button" class="choice_pill" data-tag="store_open_status" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 9 5 4h14l2 5"></path>
+                  <path d="M4 9h16v11H4z"></path>
+                  <path d="M10 20v-5h4v5"></path>
+                </svg>
+                <span class="choice_pill_label">Open?</span>
+              </button>
+              <button type="button" class="choice_pill" data-tag="crowd_density" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="7" r="3"></circle>
+                  <circle cx="5" cy="10" r="2.5"></circle>
+                  <circle cx="19" cy="10" r="2.5"></circle>
+                  <path d="M2 20c0-2.5 2-4 5-4s5 1.5 5 4"></path>
+                  <path d="M12 20c0-2.5 2-4 5-4s5 1.5 5 4"></path>
+                </svg>
+                <span class="choice_pill_label">Crowd</span>
+              </button>
+              <button type="button" class="choice_pill" data-tag="road_traffic" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5 17h14l-1-6H6z"></path>
+                  <circle cx="7.5" cy="17" r="1.5"></circle>
+                  <circle cx="16.5" cy="17" r="1.5"></circle>
+                  <path d="M7 11 9 6h6l2 5"></path>
+                </svg>
+                <span class="choice_pill_label">Traffic</span>
+              </button>
+              <button type="button" class="choice_pill" data-tag="weather_power" aria-pressed="false">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17.5 19H9a5 5 0 1 1 1.4-9.8A6 6 0 0 1 21 12.5 4.5 4.5 0 0 1 17.5 19Z"></path>
+                </svg>
+                <span class="choice_pill_label">Weather</span>
+              </button>
             </div>
           </div>
 
@@ -562,27 +660,43 @@
           <div id="reward_subpanel_egc" class="clean_list_stack" hidden></div>
 
           <div id="reward_subpanel_topup" class="vertical_stack" hidden>
-            <div class="topup_qr_card">
-              <svg class="beta_qr_svg" width="84" height="84" viewBox="0 0 84 84" aria-label="GCash QR placeholder">
-                <rect width="84" height="84" rx="10" fill="#FFFFFF" stroke="#111513" stroke-opacity="0.14"></rect>
-                <rect x="10" y="10" width="22" height="22" rx="3" fill="#111513"></rect>
-                <rect x="14" y="14" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
-                <rect x="18" y="18" width="6" height="6" fill="#111513"></rect>
-                <rect x="52" y="10" width="22" height="22" rx="3" fill="#111513"></rect>
-                <rect x="56" y="14" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
-                <rect x="60" y="18" width="6" height="6" fill="#111513"></rect>
-                <rect x="10" y="52" width="22" height="22" rx="3" fill="#111513"></rect>
-                <rect x="14" y="56" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
-                <rect x="18" y="60" width="6" height="6" fill="#111513"></rect>
-                <rect x="38" y="38" width="8" height="8" fill="#068457"></rect>
-                <rect x="52" y="52" width="8" height="8" fill="#111513"></rect>
-                <rect x="64" y="52" width="10" height="10" fill="#111513"></rect>
-                <rect x="52" y="64" width="10" height="10" fill="#111513"></rect>
-              </svg>
-              <div>
+            <div class="topup_disclosure_card">
+              <div class="row_between wrap_group">
                 <strong class="row_title">Closed-Loop Check Pass Top-Up</strong>
-                <p class="whisper_note">Send via GCash QR, then enter your unique Reference # below. Passes are
-                  non-refundable and cannot cash out.</p>
+                <span class="status_badge is_warning">Beta placeholder QR</span>
+              </div>
+              <p class="whisper_note">
+                Operator: PaCheck PH Beta (Digital Service Vouchers). All-inclusive PHP pricing — no hidden fees.
+                Unclaimed checks auto-return 1 pass after 15 mins; passes are non-withdrawable to cash (RA 11967 notice).
+              </p>
+              <div class="topup_qr_card">
+                <svg class="beta_qr_svg" width="84" height="84" viewBox="0 0 84 84" aria-label="GCash beta QR placeholder">
+                  <rect width="84" height="84" rx="10" fill="#FFFFFF" stroke="#111513" stroke-opacity="0.14"></rect>
+                  <rect x="10" y="10" width="22" height="22" rx="3" fill="#111513"></rect>
+                  <rect x="14" y="14" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
+                  <rect x="18" y="18" width="6" height="6" fill="#111513"></rect>
+                  <rect x="52" y="10" width="22" height="22" rx="3" fill="#111513"></rect>
+                  <rect x="56" y="14" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
+                  <rect x="60" y="18" width="6" height="6" fill="#111513"></rect>
+                  <rect x="10" y="52" width="22" height="22" rx="3" fill="#111513"></rect>
+                  <rect x="14" y="56" width="14" height="14" rx="1" fill="#FFFFFF"></rect>
+                  <rect x="18" y="60" width="6" height="6" fill="#111513"></rect>
+                  <rect x="38" y="38" width="8" height="8" fill="#068457"></rect>
+                  <rect x="52" y="52" width="8" height="8" fill="#111513"></rect>
+                  <rect x="64" y="52" width="10" height="10" fill="#111513"></rect>
+                  <rect x="52" y="64" width="10" height="10" fill="#111513"></rect>
+                </svg>
+                <div class="vertical_stack">
+                  <div class="topup_price_row">
+                    <strong>4 Check Passes</strong>
+                    <span>₱100 total (₱25/check)</span>
+                  </div>
+                  <div class="topup_price_row">
+                    <strong>10 Check Passes</strong>
+                    <span>₱250 total (₱25/check)</span>
+                  </div>
+                  <p class="whisper_note">Send via GCash QR, then submit your unique Reference # for verification.</p>
+                </div>
               </div>
             </div>
 
@@ -1020,6 +1134,16 @@
                 <span>Faces auto-blurred</span>
                 <span>24-hour hard delete</span>
               </div>
+
+              <div class="settings_inset_list settings_padded_form">
+                <div class="settings_row_copy">
+                  <strong class="settings_row_label">Consent &amp; data rights (RA 10173 / NPC Circular 2023-04)</strong>
+                  <p class="settings_row_hint">
+                    You may withdraw consent, disable GPS/camera permissions anytime in your browser settings, or request
+                    account deactivation and data erasure by contacting your PaCheck PH Ops Admin during beta.
+                  </p>
+                </div>
+              </div>
             </section>
           </div>
         </div>
@@ -1371,11 +1495,18 @@
           <label class="morph_field_label" for="auth_confirm_password_input">Confirm password</label>
         </div>
 
-        <label class="consent_line" id="register_terms_consent_row" hidden>
-          <input type="checkbox" id="register_terms_checkbox">
-          <span>I agree to outdoor-only filming, muted clips (RA 4200), automatic face blurring (RA 10173), and
-            non-refundable Check Passes.</span>
-        </label>
+        <div class="register_consent_stack" id="register_terms_consent_row" hidden>
+          <label class="consent_line">
+            <input type="checkbox" id="register_privacy_consent_checkbox">
+            <span>I agree to outdoor-only filming, muted clips (RA 4200), automatic face blurring, and 24-hour deletion
+              under the <button type="button" class="inline_legal_link" data-legal-doc="privacy">Privacy Notice (RA 10173)</button>.</span>
+          </label>
+          <label class="consent_line">
+            <input type="checkbox" id="register_terms_checkbox">
+            <span>I accept the closed-loop Check Pass (non-refundable to cash) and Scout Points rules under the
+              <button type="button" class="inline_legal_link" data-legal-doc="terms">Terms &amp; Two-Bucket Rules</button>.</span>
+          </label>
+        </div>
 
         <p class="auth_inline_error_banner" id="auth_modal_error_banner" role="alert" hidden></p>
 
@@ -1401,38 +1532,49 @@
     </div>
   </div>
 
-  <!-- LIVE CAMERA MODAL -->
-  <div class="dialog_backdrop" id="camera_studio_overlay" hidden>
-    <div class="dialog_card" role="dialog" aria-modal="true" aria-labelledby="camera_studio_heading">
-      <div class="row_between">
+  <!-- LIVE CAMERA MODAL (Full-Screen Viewfinder on Mobile, Crisp Card on Desktop) -->
+  <div class="dialog_backdrop camera_dialog_backdrop" id="camera_studio_overlay" hidden>
+    <div class="dialog_card camera_studio_card" role="dialog" aria-modal="true" aria-labelledby="camera_studio_heading">
+      <div class="row_between camera_studio_header">
         <h2 class="dialog_title" id="camera_studio_heading">Live 3-second clip</h2>
-        <button type="button" class="quiet_text_button" id="close_camera_studio_button">Close</button>
+        <button type="button" class="quiet_text_button camera_close_button" id="close_camera_studio_button">Close</button>
       </div>
       <div class="requester_note_callout" id="camera_requester_note_box" hidden></div>
-      <p class="secondary_text" id="camera_vantage_note_text"></p>
+      <p class="secondary_text camera_vantage_note" id="camera_vantage_note_text"></p>
 
-      <div class="video_stage">
+      <div class="video_stage camera_viewfinder_stage">
         <video id="live_camera_video_preview" autoplay playsinline muted></video>
         <div class="camera_hud_pill" id="camera_lighting_pill">Checking light...</div>
-      </div>
-
-      <div class="step_block">
-        <span class="quiet_label">Quick status (optional 1-tap verdict for requester)</span>
-        <div class="inline_group wrap_group" id="camera_quick_verdict_strip"></div>
-      </div>
-
-      <div class="progress_shell" id="camera_progress_container" hidden>
-        <div class="progress_track">
-          <div class="progress_bar" id="camera_progress_fill"></div>
+        <div class="camera_countdown_badge" id="camera_countdown_badge" hidden aria-live="polite">
+          <svg class="camera_countdown_ring_svg" width="54" height="54" viewBox="0 0 54 54" aria-hidden="true">
+            <circle class="camera_ring_track" cx="27" cy="27" r="22"></circle>
+            <circle class="camera_ring_progress" id="camera_countdown_ring_progress" cx="27" cy="27" r="22"></circle>
+          </svg>
+          <span class="camera_countdown_seconds" id="camera_countdown_seconds_label">3.5s</span>
         </div>
-        <p class="whisper_note" id="camera_progress_label"></p>
       </div>
 
-      <div class="vertical_stack">
-        <button type="button" class="primary_accent_button full_button" id="record_live_clip_button">Record 3-second
-          clip</button>
-        <button type="button" class="accent_outline_button full_button" id="camera_guard_cancel_button">Guard asked me
-          to stop (zero penalty)</button>
+      <div class="camera_studio_controls_tray">
+        <div class="step_block">
+          <span class="quiet_label">Quick status (optional 1-tap verdict for requester)</span>
+          <div class="inline_group wrap_group" id="camera_quick_verdict_strip"></div>
+        </div>
+
+        <div class="progress_shell" id="camera_progress_container" hidden>
+          <div class="progress_track">
+            <div class="progress_bar" id="camera_progress_fill"></div>
+          </div>
+          <p class="whisper_note" id="camera_progress_label"></p>
+        </div>
+
+        <div class="vertical_stack">
+          <button type="button" class="primary_accent_button full_button camera_shutter_button" id="record_live_clip_button">
+            Record 3-second clip
+          </button>
+          <button type="button" class="danger_outline_button full_button" id="camera_guard_cancel_button">
+            Guard asked me to stop (zero penalty)
+          </button>
+        </div>
       </div>
     </div>
   </div>

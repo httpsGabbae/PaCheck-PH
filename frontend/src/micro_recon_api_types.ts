@@ -153,6 +153,8 @@ export interface NearbyOpenReconRequest {
   location_name: string;
   district_label: string;
   exterior_vantage_note: string;
+  latitude: number;
+  longitude: number;
   recon_tag: ReconTag;
   requester_note: string | null;
   scout_reward_points: number;
@@ -247,6 +249,7 @@ export interface AdminOperationalQueues {
 
 export interface AccountActivityResponse {
   authenticated: boolean;
+  csrf_token?: string;
   user?: UserAccountSnapshot;
   safety_status: SafetyStatus;
   available_egc_catalog: AvailableEgcVoucherOption[];

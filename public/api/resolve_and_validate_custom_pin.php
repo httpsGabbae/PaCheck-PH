@@ -7,6 +7,25 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     send_json_response(['error' => 'Use POST to verify a custom map pin.'], 405);
 }
 
+$current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
+
+$client_ip_address = get_client_ip_address();
+enforce_sqlite_rate_limit(
+    $database_connection,
+    'pin_check_user:' . (int)$current_user['user_id'],
+    30,
+    300,
+    'Too many map pin checks. Please pause a moment before checking another pin.'
+);
+enforce_sqlite_rate_limit(
+    $database_connection,
+    'pin_check_ip:' . $client_ip_address,
+    60,
+    300,
+    'Too many map pin checks from this network. Please retry shortly.'
+);
+
 $request_data = read_json_request_body();
 $latitude = isset($request_data['latitude']) ? (float)$request_data['latitude'] : null;
 $longitude = isset($request_data['longitude']) ? (float)$request_data['longitude'] : null;
@@ -17,6 +36,13 @@ if ($latitude === null || $longitude === null) {
 
 $validation = reverse_geocode_and_validate_philippines_pin($latitude, $longitude, $database_connection);
 if (empty($validation['allowed'])) {
+    if (!empty($validation['service_unavailable'])) {
+        send_json_response([
+            'allowed' => false,
+            'error' => (string)($validation['error'] ?? 'Location safety verifier is temporarily unavailable.'),
+            'verified_by' => 'service_unavailable',
+        ], 503);
+    }
     send_json_response([
         'allowed' => false,
         'error' => (string)($validation['error'] ?? 'Location is not allowed.'),

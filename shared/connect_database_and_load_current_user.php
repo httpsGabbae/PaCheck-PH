@@ -9,6 +9,61 @@ $raw_uploads_directory = $private_storage_directory . '/raw_uploads_temp';
 $blurred_videos_directory = $private_storage_directory . '/blurred_recon_videos';
 $sqlite_database_path = $private_storage_directory . '/micro_recon_database.sqlite';
 
+require_once __DIR__ . '/classify_restricted_area_with_mapbox_and_gemini.php';
+
+function is_local_development_environment(): bool
+{
+    $config = load_external_api_keys_config();
+    return ($config['app_env'] ?? 'production') === 'local';
+}
+
+function is_request_from_trusted_proxy(): bool
+{
+    $remote_address = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+    if ($remote_address === '') {
+        return false;
+    }
+    $config = load_external_api_keys_config();
+    $configured_trusted_proxies = is_array($config['trusted_proxy_ips'] ?? null) ? $config['trusted_proxy_ips'] : [];
+    if (in_array($remote_address, $configured_trusted_proxies, true)) {
+        return true;
+    }
+    if (in_array('private', $configured_trusted_proxies, true) && filter_var($remote_address, FILTER_VALIDATE_IP) !== false) {
+        $is_public_internet_address = filter_var(
+            $remote_address,
+            FILTER_VALIDATE_IP,
+            FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
+        ) !== false;
+        if (!$is_public_internet_address) {
+            return true;
+        }
+        $ipv4_integer = ip2long($remote_address);
+        if ($ipv4_integer !== false) {
+            // Also trust RFC 6598 CGNAT proxy range (100.64.0.0/10), used by Railway and cloud edge proxies.
+            return ($ipv4_integer & 0xFFC00000) === ip2long('100.64.0.0');
+        }
+    }
+    return false;
+}
+
+function is_https_request(): bool
+{
+    $https_flag = strtolower(trim((string)($_SERVER['HTTPS'] ?? '')));
+    if ($https_flag !== '' && $https_flag !== 'off') {
+        return true;
+    }
+    if ((int)($_SERVER['SERVER_PORT'] ?? 0) === 443) {
+        return true;
+    }
+    if (is_request_from_trusted_proxy()) {
+        $forwarded_proto = strtolower(trim((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')));
+        if ($forwarded_proto === 'https') {
+            return true;
+        }
+    }
+    return false;
+}
+
 if (!file_exists($sqlite_database_path)) {
     require_once $project_root_directory . '/database/initialize_micro_recon_sqlite_database.php';
 }
@@ -17,6 +72,7 @@ if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
     session_set_cookie_params([
         'httponly' => true,
         'samesite' => 'Lax',
+        'secure' => is_https_request(),
         'path' => '/',
     ]);
     session_start();
@@ -35,7 +91,147 @@ function open_micro_recon_sqlite_connection(string $sqlite_database_path): PDO
 }
 
 $database_connection = open_micro_recon_sqlite_connection($sqlite_database_path);
-require_once __DIR__ . '/classify_restricted_area_with_mapbox_and_gemini.php';
+
+function ensure_recon_processing_column_exists(PDO $database_connection): void
+{
+    static $has_checked_column = false;
+    if ($has_checked_column) {
+        return;
+    }
+    $columns = array_column($database_connection->query('PRAGMA table_info(recon_requests)')->fetchAll(), 'name');
+    if (!in_array('processing_started_at', $columns, true)) {
+        $database_connection->exec('ALTER TABLE recon_requests ADD COLUMN processing_started_at TEXT NULL');
+    }
+    $has_checked_column = true;
+}
+
+function ensure_rate_limit_table_exists(PDO $database_connection): void
+{
+    static $has_checked_rate_table = false;
+    if ($has_checked_rate_table) {
+        return;
+    }
+    $database_connection->exec("
+        CREATE TABLE IF NOT EXISTS api_rate_limit_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bucket_key TEXT NOT NULL,
+            created_at_epoch INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS index_rate_limit_bucket_time ON api_rate_limit_events (bucket_key, created_at_epoch);
+    ");
+    $has_checked_rate_table = true;
+}
+
+function check_sqlite_rate_limit_exceeded(
+    PDO $database_connection,
+    string $bucket_key,
+    int $max_requests,
+    int $window_seconds
+): bool {
+    ensure_rate_limit_table_exists($database_connection);
+    $cutoff_epoch = time() - $window_seconds;
+    $count_query = $database_connection->prepare("
+        SELECT COUNT(*) FROM api_rate_limit_events
+        WHERE bucket_key = :bucket_key AND created_at_epoch >= :cutoff_epoch
+    ");
+    $count_query->execute([
+        ':bucket_key' => $bucket_key,
+        ':cutoff_epoch' => $cutoff_epoch,
+    ]);
+    return (int)$count_query->fetchColumn() >= $max_requests;
+}
+
+function record_sqlite_rate_limit_event(
+    PDO $database_connection,
+    string $bucket_key,
+    int $window_seconds
+): void {
+    ensure_rate_limit_table_exists($database_connection);
+    $now_epoch = time();
+    $cutoff_epoch = $now_epoch - max(60, $window_seconds);
+    $database_connection->prepare("
+        DELETE FROM api_rate_limit_events
+        WHERE bucket_key = :bucket_key AND created_at_epoch < :cutoff_epoch
+    ")->execute([
+        ':bucket_key' => $bucket_key,
+        ':cutoff_epoch' => $cutoff_epoch,
+    ]);
+    $database_connection->prepare("
+        INSERT INTO api_rate_limit_events (bucket_key, created_at_epoch)
+        VALUES (:bucket_key, :created_at_epoch)
+    ")->execute([
+        ':bucket_key' => $bucket_key,
+        ':created_at_epoch' => $now_epoch,
+    ]);
+}
+
+function enforce_sqlite_rate_limit(
+    PDO $database_connection,
+    string $bucket_key,
+    int $max_requests,
+    int $window_seconds,
+    string $error_message = 'Too many requests. Please slow down and try again shortly.'
+): void {
+    if (check_sqlite_rate_limit_exceeded($database_connection, $bucket_key, $max_requests, $window_seconds)) {
+        header('Retry-After: ' . max(5, min($window_seconds, 60)));
+        send_json_response(['error' => $error_message], 429);
+    }
+    record_sqlite_rate_limit_event($database_connection, $bucket_key, $window_seconds);
+}
+
+function try_consume_nominatim_slot(PDO $database_connection): bool
+{
+    // Respect OpenStreetMap Nominatim's 1 request/second application-wide usage policy.
+    if (check_sqlite_rate_limit_exceeded($database_connection, 'nominatim_global_1s', 1, 1)) {
+        return false;
+    }
+    record_sqlite_rate_limit_event($database_connection, 'nominatim_global_1s', 60);
+    return true;
+}
+
+function get_or_create_session_csrf_token(): string
+{
+    if (empty($_SESSION['csrf_token']) || !is_string($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+function require_valid_csrf_and_origin_for_post(
+    bool $require_json_content_type = true,
+    bool $require_csrf_token = true
+): void {
+    if (PHP_SAPI === 'cli') {
+        return;
+    }
+
+    $origin_header = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    $server_host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    if ($origin_header !== '' && $server_host !== '') {
+        $origin_parts = parse_url($origin_header);
+        $origin_host = strtolower((string)($origin_parts['host'] ?? ''));
+        $origin_port = isset($origin_parts['port']) ? ':' . $origin_parts['port'] : '';
+        $origin_host_with_port = $origin_host . $origin_port;
+        if ($origin_host_with_port !== $server_host && $origin_host !== $server_host) {
+            send_json_response(['error' => 'Cross-origin request blocked.'], 403);
+        }
+    }
+
+    if ($require_json_content_type) {
+        $content_type = strtolower(trim((string)($_SERVER['CONTENT_TYPE'] ?? '')));
+        if (!str_starts_with($content_type, 'application/json')) {
+            send_json_response(['error' => 'Use Content-Type: application/json for this endpoint.'], 415);
+        }
+    }
+
+    if ($require_csrf_token) {
+        $expected_token = (string)($_SESSION['csrf_token'] ?? '');
+        $provided_token = trim((string)($_SERVER['HTTP_X_PCPH_CSRF_TOKEN'] ?? ''));
+        if ($expected_token === '' || $provided_token === '' || !hash_equals($expected_token, $provided_token)) {
+            send_json_response(['error' => 'Security token expired or missing. Refresh the page and try again.'], 403);
+        }
+    }
+}
 
 function ensure_system_error_logs_table_exists(PDO $database_connection): void
 {
@@ -218,7 +414,21 @@ function is_currently_inside_curfew(PDO $database_connection): bool
 
 function get_client_ip_address(): string
 {
-    return (string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1');
+    $remote_addr = trim((string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'));
+    if (is_request_from_trusted_proxy()) {
+        $cf_ip = trim((string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+        if ($cf_ip !== '' && filter_var($cf_ip, FILTER_VALIDATE_IP)) {
+            return $cf_ip;
+        }
+        $forwarded_for = trim((string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
+        if ($forwarded_for !== '') {
+            $first_hop = trim(explode(',', $forwarded_for)[0]);
+            if ($first_hop !== '' && filter_var($first_hop, FILTER_VALIDATE_IP)) {
+                return $first_hop;
+            }
+        }
+    }
+    return $remote_addr !== '' ? $remote_addr : '127.0.0.1';
 }
 
 function validate_requester_note_safety(string $raw_note): ?string
@@ -261,131 +471,68 @@ function validate_requester_note_safety(string $raw_note): ?string
 
 function get_known_restricted_zone_boxes(): array
 {
+    // Keep only tight, perimeter-hugging boxes for diplomatic/presidential compounds not traced as OSM military/hospital/residential polygons.
+    // Military bases (Fort Bonifacio, Camp Crame, Camp Aguinaldo), hospitals (PGH), prisons (Bilibid), and residential villages
+    // (Forbes Park, Dasmariñas, Urdaneta, Corinthian, Valle Verde) are traced accurately by real vector polygons + Mapbox/Gemini checks
+    // so giant rectangles never swallow nearby public green areas like McKinley Hill or EDSA.
     return [
-        // High-restriction security, government, medical, and correctional zones (strong red — strictly inside perimeter walls)
         [
             'zone_id' => 'malacanang_palace',
             'zone_kind' => 'restricted',
             'label' => 'Malacañang Palace Complex',
             'reason' => 'Government security complex — filming restricted.',
-            'bounds' => [14.5924, 14.5955, 120.9918, 120.9962],
-        ],
-        [
-            'zone_id' => 'camp_crame_pnp',
-            'zone_kind' => 'restricted',
-            'label' => 'Camp Crame (PNP HQ)',
-            'reason' => 'Police headquarters — filming restricted.',
-            'bounds' => [14.6068, 14.6126, 121.0512, 121.0556],
-        ],
-        [
-            'zone_id' => 'camp_aguinaldo_afp',
-            'zone_kind' => 'restricted',
-            'label' => 'Camp Aguinaldo (AFP HQ)',
-            'reason' => 'Military compound — filming restricted.',
-            'bounds' => [14.6038, 14.6140, 121.0580, 121.0685],
-        ],
-        [
-            'zone_id' => 'pgh_hospital_manila',
-            'zone_kind' => 'restricted',
-            'label' => 'Philippine General Hospital (PGH)',
-            'reason' => 'Hospital & patient privacy zone — pin Taft Ave outside instead.',
-            'bounds' => [14.5772, 14.5802, 120.9846, 120.9878],
+            'bounds' => [14.5931, 14.5948, 120.9930, 120.9953],
         ],
         [
             'zone_id' => 'us_embassy_manila',
             'zone_kind' => 'restricted',
             'label' => 'U.S. Embassy Manila',
             'reason' => 'Diplomatic security zone — filming restricted.',
-            'bounds' => [14.5748, 14.5774, 120.9765, 120.9788],
-        ],
-        [
-            'zone_id' => 'fort_bonifacio_military',
-            'zone_kind' => 'restricted',
-            'label' => 'Fort Bonifacio Military Camp',
-            'reason' => 'Military reservation — filming restricted.',
-            'bounds' => [14.5265, 14.5365, 121.0460, 121.0560],
-        ],
-        [
-            'zone_id' => 'new_bilibid_prison',
-            'zone_kind' => 'restricted',
-            'label' => 'New Bilibid Prison Compound',
-            'reason' => 'Correctional facility — filming restricted.',
-            'bounds' => [14.3770, 14.3875, 121.0245, 121.0355],
-        ],
-        // Private gated residential subdivisions & villages (light red — trimmed off EDSA/Ayala/Ortigas highways)
-        [
-            'zone_id' => 'forbes_park_makati',
-            'zone_kind' => 'private',
-            'label' => 'Forbes Park Village',
-            'reason' => 'Private residential subdivision — pin public avenues outside the village gate.',
-            'bounds' => [14.5440, 14.5555, 121.0315, 121.0425],
-        ],
-        [
-            'zone_id' => 'dasmarinas_village_makati',
-            'zone_kind' => 'private',
-            'label' => 'Dasmariñas Village',
-            'reason' => 'Private residential subdivision — pin EDSA or McKinley public sidewalks instead.',
-            'bounds' => [14.5398, 14.5468, 121.0268, 121.0355],
-        ],
-        [
-            'zone_id' => 'urdaneta_village_makati',
-            'zone_kind' => 'private',
-            'label' => 'Urdaneta Village',
-            'reason' => 'Private residential village — pin Ayala Ave or EDSA exterior instead.',
-            'bounds' => [14.5548, 14.5596, 121.0298, 121.0350],
-        ],
-        [
-            'zone_id' => 'corinthian_gardens_qc',
-            'zone_kind' => 'private',
-            'label' => 'Corinthian Gardens',
-            'reason' => 'Private gated subdivision — pin EDSA or Ortigas Ave public road instead.',
-            'bounds' => [14.5962, 14.6018, 121.0642, 121.0728],
-        ],
-        [
-            'zone_id' => 'valle_verde_pasig',
-            'zone_kind' => 'private',
-            'label' => 'Valle Verde Residential Villages',
-            'reason' => 'Private gated residential area — pin C-5 or Ortigas public sidewalk instead.',
-            'bounds' => [14.5785, 14.5878, 121.0665, 121.0752],
+            'bounds' => [14.5752, 14.5770, 120.9768, 120.9784],
         ],
     ];
 }
 
 function build_visible_restricted_box_bounds(float $latitude, float $longitude, mixed $nominatim_boundingbox = null): array
 {
-    $min_half_span = 0.00045;
+    $min_half_span = 0.00022;
+    $max_half_span = 0.00042;
     if (is_array($nominatim_boundingbox) && count($nominatim_boundingbox) === 4) {
         $south = (float)$nominatim_boundingbox[0];
         $north = (float)$nominatim_boundingbox[1];
         $west = (float)$nominatim_boundingbox[2];
         $east = (float)$nominatim_boundingbox[3];
-        if (($north - $south) < ($min_half_span * 2)) {
-            $mid_lat = ($south + $north) / 2.0;
-            $south = $mid_lat - $min_half_span;
-            $north = $mid_lat + $min_half_span;
+        $half_lat = max($min_half_span, min($max_half_span, ($north - $south) / 2.0));
+        $half_lng = max($min_half_span, min($max_half_span, ($east - $west) / 2.0));
+        $mid_lat = ($south + $north) / 2.0;
+        $mid_lng = ($west + $east) / 2.0;
+        // Keep the tight box anchored around the tapped coordinate if an upstream bbox was centered far away.
+        if (abs($mid_lat - $latitude) > $max_half_span || abs($mid_lng - $longitude) > $max_half_span) {
+            $mid_lat = $latitude;
+            $mid_lng = $longitude;
         }
-        if (($east - $west) < ($min_half_span * 2)) {
-            $mid_lng = ($west + $east) / 2.0;
-            $west = $mid_lng - $min_half_span;
-            $east = $mid_lng + $min_half_span;
-        }
-        return [round($south, 6), round($north, 6), round($west, 6), round($east, 6)];
+        return [
+            round($mid_lat - $half_lat, 6),
+            round($mid_lat + $half_lat, 6),
+            round($mid_lng - $half_lng, 6),
+            round($mid_lng + $half_lng, 6),
+        ];
     }
 
     return [
-        round($latitude - $min_half_span, 6),
-        round($latitude + $min_half_span, 6),
-        round($longitude - $min_half_span, 6),
-        round($longitude + $min_half_span, 6),
+        round($latitude - 0.00032, 6),
+        round($latitude + 0.00032, 6),
+        round($longitude - 0.00033, 6),
+        round($longitude + 0.00033, 6),
     ];
 }
 
-function configure_verified_https_curl(\CurlHandle $curl_handle, int $timeout_seconds = 8): void
+function configure_verified_https_curl(\CurlHandle $curl_handle, int $timeout_seconds = 6): void
 {
     curl_setopt($curl_handle, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($curl_handle, CURLOPT_ENCODING, '');
     curl_setopt($curl_handle, CURLOPT_TIMEOUT, $timeout_seconds);
-    curl_setopt($curl_handle, CURLOPT_CONNECTTIMEOUT, 5);
+    curl_setopt($curl_handle, CURLOPT_CONNECTTIMEOUT, 3);
     curl_setopt($curl_handle, CURLOPT_IPRESOLVE, CURL_IPRESOLVE_V4);
     if ((string)ini_get('curl.cainfo') === '') {
         $xampp_ca_bundle = dirname(PHP_BINARY, 2) . '/apache/bin/curl-ca-bundle.crt';
@@ -401,9 +548,15 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         return ['allowed' => false, 'error' => 'Pin must be inside the Philippines.'];
     }
 
+    $preset_border_margin = 0.00008;
     foreach (get_known_restricted_zone_boxes() as $restricted_zone) {
         [$south, $north, $west, $east] = $restricted_zone['bounds'];
-        if ($latitude >= $south && $latitude <= $north && $longitude >= $west && $longitude <= $east) {
+        if (
+            $latitude >= ($south - $preset_border_margin)
+            && $latitude <= ($north + $preset_border_margin)
+            && $longitude >= ($west - $preset_border_margin)
+            && $longitude <= ($east + $preset_border_margin)
+        ) {
             $is_private_zone = ($restricted_zone['zone_kind'] ?? 'restricted') === 'private';
             return [
                 'allowed' => false,
@@ -425,10 +578,11 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
     }
 
     $api_config = load_external_api_keys_config();
+    $allow_mapbox_geocode_persistence = !empty($api_config['mapbox_permanent_geocoding']);
     $mapbox_context = fetch_mapbox_place_and_landuse_context(
         $latitude,
         $longitude,
-        (string)($api_config['mapbox_access_token'] ?? '')
+        (string)($api_config['mapbox_server_token'] ?? '')
     );
 
     if ($mapbox_context !== null) {
@@ -439,6 +593,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
 
         // Check hard deterministic Mapbox landuse / access guards first when directly inside a polygon (distance 0).
         $hard_restricted_classes = ['military', 'hospital', 'school', 'university', 'college', 'kindergarten', 'prison', 'airport'];
+        $hard_private_classes = ['residential'];
         $deterministic_block = null;
         $has_major_public_road_at_pin = false;
         foreach (($mapbox_context['road_hits'] ?? []) as $road_hit) {
@@ -452,8 +607,9 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                 $deterministic_block = [
                     'zone_kind' => 'private',
                     'zone_label' => ($mapbox_context['road_or_place_name'] ?: 'Private Access Road'),
-                    'reason' => 'Private or restricted-access road detected by Mapbox. Pin an open public street instead.',
-                    'radius_meters' => 85,
+                    'cached_zone_label' => 'Private Access Road',
+                    'reason' => 'Private or restricted-access road detected by Mapbox. Pin a green public street instead.',
+                    'radius_meters' => 65,
                 ];
             }
         }
@@ -468,61 +624,40 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                     $deterministic_block = [
                         'zone_kind' => 'restricted',
                         'zone_label' => ($mapbox_context['road_or_place_name'] ?: $matched_label),
-                        'reason' => "{$matched_label} zone detected by Mapbox. Pin a public road outside the compound instead.",
-                        'radius_meters' => 110,
+                        'cached_zone_label' => "{$matched_label} Zone",
+                        'reason' => "{$matched_label} zone detected by Mapbox. Pin a green public road outside the compound instead.",
+                        'radius_meters' => 85,
                     ];
                     break;
+                }
+                if (in_array($land_class, $hard_private_classes, true) || in_array($land_type, $hard_private_classes, true)) {
+                    $deterministic_block = [
+                        'zone_kind' => 'private',
+                        'zone_label' => ($mapbox_context['road_or_place_name'] ?: 'Residential Area'),
+                        'cached_zone_label' => 'Private Residential Area',
+                        'reason' => 'Private residential zone detected by Mapbox. Pin a green public road instead.',
+                        'radius_meters' => 65,
+                    ];
                 }
             }
         }
 
-        // Run Gemini API classifier using Mapbox ground-truth context for full Philippine restricted/private intelligence.
-        $gemini_verdict = classify_philippines_spot_with_gemini_api($latitude, $longitude, $mapbox_context, $api_config);
         $road_or_place = (string)($mapbox_context['road_or_place_name'] ?: sprintf('Public Spot %.4f, %.4f', $latitude, $longitude));
+        $tilequery_place_label = trim((string)($mapbox_context['tilequery_place_label'] ?? ''));
         $barangay_name = (string)($mapbox_context['barangay_name'] ?? '');
         $city_or_town = (string)($mapbox_context['city_or_town_name'] ?: 'Philippines');
 
-        if ($gemini_verdict !== null && !$gemini_verdict['allowed']) {
-            $zone_kind = $gemini_verdict['zone_kind'] === 'private' ? 'private' : 'restricted';
-            $zone_label = $gemini_verdict['zone_label'] !== '' ? $gemini_verdict['zone_label'] : $road_or_place;
-            $reason_text = $gemini_verdict['reason'] !== ''
-                ? $gemini_verdict['reason']
-                : ($zone_kind === 'private'
-                    ? 'Private residential area cannot be pinned. Choose a public street instead.'
-                    : 'Restricted security or sensitive area cannot be pinned. Choose a public street instead.');
-            $zone_bounds = is_array($mapbox_context['mapbox_bbox'] ?? null)
-                ? build_visible_restricted_box_bounds($latitude, $longitude, $mapbox_context['mapbox_bbox'])
-                : build_bounds_from_radius_meters($latitude, $longitude, (int)$gemini_verdict['suggested_radius_meters']);
-
-            if ($active_database instanceof PDO) {
-                save_cached_restricted_area_verdict(
-                    $active_database,
-                    $latitude,
-                    $longitude,
-                    false,
-                    $zone_kind,
-                    $zone_label,
-                    $city_or_town,
-                    $reason_text,
-                    $zone_bounds,
-                    'mapbox_gemini'
-                );
-            }
-
-            return [
-                'allowed' => false,
-                'error' => "{$zone_label} — {$reason_text}",
-                'restricted_zone_kind' => $zone_kind,
-                'restricted_zone_label' => $zone_label,
-                'restricted_zone_bounds' => $zone_bounds,
-                'verified_by' => 'mapbox_gemini',
-            ];
-        }
-
-        if ($deterministic_block !== null && $gemini_verdict === null) {
+        // Fast-path deterministic ground-truth Mapbox polygon blocks before spending seconds on a Gemini API call.
+        if ($deterministic_block !== null) {
             $zone_bounds = is_array($mapbox_context['mapbox_bbox'] ?? null)
                 ? build_visible_restricted_box_bounds($latitude, $longitude, $mapbox_context['mapbox_bbox'])
                 : build_bounds_from_radius_meters($latitude, $longitude, (int)$deterministic_block['radius_meters']);
+
+            // Under Mapbox Temporary Geocoding terms, persist only our safety verdict/bounds without Mapbox geocode address strings.
+            $cache_zone_label = $allow_mapbox_geocode_persistence
+                ? (string)$deterministic_block['zone_label']
+                : (string)($deterministic_block['cached_zone_label'] ?? 'Restricted Zone');
+            $cache_district_label = $allow_mapbox_geocode_persistence ? $city_or_town : 'Philippines';
 
             if ($active_database instanceof PDO) {
                 save_cached_restricted_area_verdict(
@@ -531,8 +666,8 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                     $longitude,
                     false,
                     (string)$deterministic_block['zone_kind'],
-                    (string)$deterministic_block['zone_label'],
-                    $city_or_town,
+                    $cache_zone_label,
+                    $cache_district_label,
                     (string)$deterministic_block['reason'],
                     $zone_bounds,
                     'mapbox_rules'
@@ -549,6 +684,51 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
             ];
         }
 
+        // Run Gemini API classifier using Mapbox ground-truth context for full Philippine restricted/private intelligence.
+        $gemini_verdict = classify_philippines_spot_with_gemini_api($latitude, $longitude, $mapbox_context, $api_config);
+
+        if ($gemini_verdict !== null && !$gemini_verdict['allowed']) {
+            $zone_kind = $gemini_verdict['zone_kind'] === 'private' ? 'private' : 'restricted';
+            $zone_label = $gemini_verdict['zone_label'] !== '' ? $gemini_verdict['zone_label'] : $road_or_place;
+            $reason_text = $gemini_verdict['reason'] !== ''
+                ? $gemini_verdict['reason']
+                : ($zone_kind === 'private'
+                    ? 'Private residential area cannot be pinned. Choose a green public street instead.'
+                    : 'Restricted security or sensitive area cannot be pinned. Choose a green public street instead.');
+            $zone_bounds = is_array($mapbox_context['mapbox_bbox'] ?? null)
+                ? build_visible_restricted_box_bounds($latitude, $longitude, $mapbox_context['mapbox_bbox'])
+                : build_bounds_from_radius_meters($latitude, $longitude, (int)$gemini_verdict['suggested_radius_meters']);
+
+            $cache_zone_label = $allow_mapbox_geocode_persistence
+                ? $zone_label
+                : ($zone_kind === 'private' ? 'Private Residential Area' : 'Restricted Area');
+            $cache_district_label = $allow_mapbox_geocode_persistence ? $city_or_town : 'Philippines';
+
+            if ($active_database instanceof PDO) {
+                save_cached_restricted_area_verdict(
+                    $active_database,
+                    $latitude,
+                    $longitude,
+                    false,
+                    $zone_kind,
+                    $cache_zone_label,
+                    $cache_district_label,
+                    $reason_text,
+                    $zone_bounds,
+                    'mapbox_gemini'
+                );
+            }
+
+            return [
+                'allowed' => false,
+                'error' => "{$zone_label} — {$reason_text}",
+                'restricted_zone_kind' => $zone_kind,
+                'restricted_zone_label' => $zone_label,
+                'restricted_zone_bounds' => $zone_bounds,
+                'verified_by' => 'mapbox_gemini',
+            ];
+        }
+
         $location_name = $barangay_name !== '' && !str_contains(strtolower($road_or_place), strtolower($barangay_name))
             ? "{$road_or_place}, {$barangay_name}"
             : $road_or_place;
@@ -557,6 +737,13 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         $verified_by = $gemini_verdict !== null ? 'mapbox_gemini' : 'mapbox_rules';
         $ai_reason = $gemini_verdict['reason'] ?? 'Verified public street exterior via Mapbox.';
 
+        $persisted_location_name = $allow_mapbox_geocode_persistence
+            ? $clean_location_name
+            : ($tilequery_place_label !== ''
+                ? mb_substr($tilequery_place_label, 0, 118)
+                : sprintf('Public Street Spot (%.4f, %.4f)', $latitude, $longitude));
+        $persisted_district_label = $allow_mapbox_geocode_persistence ? $clean_district_label : 'Philippines';
+
         if ($active_database instanceof PDO) {
             save_cached_restricted_area_verdict(
                 $active_database,
@@ -564,8 +751,8 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                 $longitude,
                 true,
                 'public',
-                $clean_location_name,
-                $clean_district_label,
+                $persisted_location_name,
+                $persisted_district_label,
                 $ai_reason,
                 null,
                 $verified_by
@@ -576,37 +763,46 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
             'allowed' => true,
             'location_name' => $clean_location_name,
             'district_label' => $clean_district_label,
-            'exterior_vantage_note' => "Film from the public exterior near {$road_or_place} ({$clean_district_label}). Stay off private property.",
+            'persisted_location_name' => $persisted_location_name,
+            'persisted_district_label' => $persisted_district_label,
+            'exterior_vantage_note' => "Film from the public exterior near {$persisted_location_name} ({$persisted_district_label}). Stay off private property.",
             'verified_by' => $verified_by,
             'ai_reason' => $ai_reason,
         ];
     }
 
-    // Fallback to OpenStreetMap Nominatim + Gemini when Mapbox is unavailable.
+    // Fallback to OpenStreetMap Nominatim + Gemini when Mapbox is unavailable, respecting 1 req/s OSM usage policy.
+    if ($active_database instanceof PDO && !try_consume_nominatim_slot($active_database)) {
+        return [
+            'allowed' => false,
+            'service_unavailable' => true,
+            'error' => 'Location safety verifier is busy. Please retry in a couple of seconds.',
+        ];
+    }
+
     $nominatim_url = sprintf(
         'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.6f&lon=%.6f&zoom=18&addressdetails=1&extratags=1',
         $latitude,
         $longitude
     );
+    $contact_email = (string)($api_config['contact_email'] ?? 'support@pacheck.ph');
 
     $curl_handle = curl_init($nominatim_url);
-    configure_verified_https_curl($curl_handle, 6);
+    configure_verified_https_curl($curl_handle, 5);
     curl_setopt($curl_handle, CURLOPT_HTTPHEADER, [
-        'User-Agent: PaCheckPH-PCPH/3.0 (contact: local-beta)',
+        "User-Agent: PaCheckPH-PCPH/3.0 (contact: {$contact_email})",
         'Accept-Language: en',
     ]);
     $raw_response = curl_exec($curl_handle);
     $http_status = (int)curl_getinfo($curl_handle, CURLINFO_HTTP_CODE);
     curl_close($curl_handle);
 
+    // Fail closed when upstream safety verifiers are unreachable so restricted/private sites are never allowed unverified.
     if ($raw_response === false || $http_status !== 200) {
-        $coord_label = sprintf('Public Road Spot (%.4f, %.4f)', $latitude, $longitude);
         return [
-            'allowed' => true,
-            'location_name' => $coord_label,
-            'district_label' => 'Philippines',
-            'exterior_vantage_note' => 'Film strictly from the nearest public road or sidewalk exterior only.',
-            'verified_by' => 'coordinate_fallback',
+            'allowed' => false,
+            'service_unavailable' => true,
+            'error' => 'Location safety verifier is temporarily unavailable. Please retry in a moment.',
         ];
     }
 
@@ -642,17 +838,35 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
     $is_restricted_site = in_array($osm_type, $restricted_sensitive_types, true)
         || in_array($osm_category, ['military'], true);
 
+    $city_or_town = (string)($address['city'] ?? $address['town'] ?? $address['municipality'] ?? $address['county'] ?? $address['state'] ?? 'Philippines');
+
     if ($is_private_residence || $is_restricted_site) {
         $zone_kind = ($is_private_residence && !$is_restricted_site) ? 'private' : 'restricted';
         $zone_label = trim((string)($geo_data['name'] ?? '')) ?: ucfirst(str_replace('_', ' ', $osm_type ?: ($zone_kind === 'private' ? 'Private residence' : 'Restricted area')));
+        $reason_text = $zone_kind === 'private'
+            ? 'Private residences and residential compounds cannot be pinned. Tap a public road, highway, bridge, or plaza instead.'
+            : 'Schools, hospitals, police/military, and restricted sites cannot be pinned. Tap a public road, highway, bridge, or plaza instead.';
+        $zone_bounds = build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null);
+        if ($active_database instanceof PDO) {
+            save_cached_restricted_area_verdict(
+                $active_database,
+                $latitude,
+                $longitude,
+                false,
+                $zone_kind,
+                $zone_label,
+                $city_or_town,
+                $reason_text,
+                $zone_bounds,
+                'nominatim_rules'
+            );
+        }
         return [
             'allowed' => false,
-            'error' => $zone_kind === 'private'
-                ? 'Private residences and residential compounds cannot be pinned. Tap a public road, highway, bridge, or plaza instead.'
-                : 'Schools, hospitals, police/military, and restricted sites cannot be pinned. Tap a public road, highway, bridge, or plaza instead.',
+            'error' => $reason_text,
             'restricted_zone_kind' => $zone_kind,
             'restricted_zone_label' => $zone_label,
-            'restricted_zone_bounds' => build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null),
+            'restricted_zone_bounds' => $zone_bounds,
             'verified_by' => 'nominatim_rules',
         ];
     }
@@ -660,12 +874,28 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
     foreach (['elementary school', 'high school', 'hospital', 'camp ', 'police station'] as $sensitive_phrase) {
         if (str_contains($place_name, $sensitive_phrase)) {
             $zone_label = trim((string)($geo_data['name'] ?? '')) ?: 'Restricted sensitive site';
+            $reason_text = 'Sensitive sites (schools, hospitals, police/military) are blocked. Pin the nearest public street instead.';
+            $zone_bounds = build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null);
+            if ($active_database instanceof PDO) {
+                save_cached_restricted_area_verdict(
+                    $active_database,
+                    $latitude,
+                    $longitude,
+                    false,
+                    'restricted',
+                    $zone_label,
+                    $city_or_town,
+                    $reason_text,
+                    $zone_bounds,
+                    'nominatim_rules'
+                );
+            }
             return [
                 'allowed' => false,
-                'error' => 'Sensitive sites (schools, hospitals, police/military) are blocked. Pin the nearest public street instead.',
+                'error' => $reason_text,
                 'restricted_zone_kind' => 'restricted',
                 'restricted_zone_label' => $zone_label,
-                'restricted_zone_bounds' => build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null),
+                'restricted_zone_bounds' => $zone_bounds,
                 'verified_by' => 'nominatim_rules',
             ];
         }
@@ -679,7 +909,6 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         ?: sprintf('Public Spot %.4f, %.4f', $latitude, $longitude)
     );
     $barangay = (string)($address['quarter'] ?? $address['suburb'] ?? $address['village'] ?? '');
-    $city_or_town = (string)($address['city'] ?? $address['town'] ?? $address['municipality'] ?? $address['county'] ?? $address['state'] ?? 'Philippines');
 
     $nominatim_context = [
         'full_address' => (string)($geo_data['display_name'] ?? ''),
@@ -693,9 +922,24 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         $zone_kind = $gemini_fallback_verdict['zone_kind'] === 'private' ? 'private' : 'restricted';
         $zone_label = $gemini_fallback_verdict['zone_label'] ?: $road_or_landmark;
         $zone_bounds = build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null);
+        $reason_text = (string)($gemini_fallback_verdict['reason'] ?: 'This area cannot be pinned. Choose a public street instead.');
+        if ($active_database instanceof PDO) {
+            save_cached_restricted_area_verdict(
+                $active_database,
+                $latitude,
+                $longitude,
+                false,
+                $zone_kind,
+                $zone_label,
+                $city_or_town,
+                $reason_text,
+                $zone_bounds,
+                'nominatim_gemini'
+            );
+        }
         return [
             'allowed' => false,
-            'error' => "{$zone_label} — {$gemini_fallback_verdict['reason']}",
+            'error' => "{$zone_label} — {$reason_text}",
             'restricted_zone_kind' => $zone_kind,
             'restricted_zone_label' => $zone_label,
             'restricted_zone_bounds' => $zone_bounds,
@@ -706,14 +950,35 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
     $location_name = $barangay !== '' && !str_contains(strtolower($road_or_landmark), strtolower($barangay))
         ? "{$road_or_landmark}, {$barangay}"
         : $road_or_landmark;
+    $clean_location_name = mb_substr(trim($location_name), 0, 118);
+    $clean_district_label = mb_substr(trim($city_or_town), 0, 58);
+    $verified_by = $gemini_fallback_verdict !== null ? 'nominatim_gemini' : 'nominatim_rules';
+    $ai_reason = $gemini_fallback_verdict['reason'] ?? 'Verified public street exterior via OpenStreetMap.';
+
+    if ($active_database instanceof PDO) {
+        save_cached_restricted_area_verdict(
+            $active_database,
+            $latitude,
+            $longitude,
+            true,
+            'public',
+            $clean_location_name,
+            $clean_district_label,
+            $ai_reason,
+            null,
+            $verified_by
+        );
+    }
 
     return [
         'allowed' => true,
-        'location_name' => mb_substr(trim($location_name), 0, 118),
-        'district_label' => mb_substr(trim($city_or_town), 0, 58),
-        'exterior_vantage_note' => "Film from the public exterior near {$road_or_landmark} ({$city_or_town}). Stay off private property.",
-        'verified_by' => $gemini_fallback_verdict !== null ? 'nominatim_gemini' : 'nominatim_rules',
-        'ai_reason' => $gemini_fallback_verdict['reason'] ?? '',
+        'location_name' => $clean_location_name,
+        'district_label' => $clean_district_label,
+        'persisted_location_name' => $clean_location_name,
+        'persisted_district_label' => $clean_district_label,
+        'exterior_vantage_note' => "Film from the public exterior near {$road_or_landmark} ({$clean_district_label}). Stay off private property.",
+        'verified_by' => $verified_by,
+        'ai_reason' => $ai_reason,
     ];
 }
 
@@ -779,9 +1044,61 @@ function award_scout_clip_points_and_streak_bonus(
     ];
 }
 
-function run_lightweight_expiry_maintenance(PDO $database_connection, string $blurred_videos_directory): void
-{
+function run_lightweight_expiry_maintenance(
+    PDO $database_connection,
+    string $blurred_videos_directory,
+    bool $force_run = false
+): void {
+    // Throttle background write maintenance to once every 15 seconds so read polls stay fast and lock-free.
+    $maintenance_stamp_path = dirname($blurred_videos_directory) . '/.last_maintenance_epoch';
+    if (!$force_run && is_file($maintenance_stamp_path)) {
+        $last_run_epoch = (int)@filemtime($maintenance_stamp_path);
+        if ($last_run_epoch > 0 && (time() - $last_run_epoch) < 15) {
+            return;
+        }
+    }
+    @touch($maintenance_stamp_path);
+
+    ensure_recon_processing_column_exists($database_connection);
     $current_manila_time = date('Y-m-d H:i:s');
+    $stale_processing_cutoff = date('Y-m-d H:i:s', time() - 120);
+
+    // Recover stuck processing_video rows (>2 min old) so crashes/timeouts never trap a Check Pass permanently.
+    $revert_stale_processing_to_claimed = $database_connection->prepare("
+        UPDATE recon_requests
+        SET request_status = 'claimed',
+            processing_started_at = NULL,
+            recording_session_token = NULL,
+            recording_token_expires_at = NULL
+        WHERE request_status = 'processing_video'
+          AND claim_expires_at > :current_time
+          AND processing_started_at IS NOT NULL
+          AND processing_started_at <= :stale_cutoff
+    ");
+    $revert_stale_processing_to_claimed->execute([
+        ':current_time' => $current_manila_time,
+        ':stale_cutoff' => $stale_processing_cutoff,
+    ]);
+
+    $reopen_expired_processing = $database_connection->prepare("
+        UPDATE recon_requests
+        SET request_status = 'open',
+            claimed_by_scout_id = NULL,
+            claimed_at = NULL,
+            claim_expires_at = NULL,
+            processing_started_at = NULL,
+            recording_session_token = NULL,
+            recording_token_expires_at = NULL
+        WHERE request_status = 'processing_video'
+          AND (
+              (processing_started_at IS NOT NULL AND processing_started_at <= :stale_cutoff AND (claim_expires_at IS NULL OR claim_expires_at <= :current_time))
+              OR (processing_started_at IS NULL AND (claim_expires_at IS NULL OR claim_expires_at <= :current_time))
+          )
+    ");
+    $reopen_expired_processing->execute([
+        ':stale_cutoff' => $stale_processing_cutoff,
+        ':current_time' => $current_manila_time,
+    ]);
 
     // Re-open claimed pins whose 5-minute upload timer expired.
     $reopen_stale_claims_query = $database_connection->prepare("
@@ -790,6 +1107,7 @@ function run_lightweight_expiry_maintenance(PDO $database_connection, string $bl
             claimed_by_scout_id = NULL,
             claimed_at = NULL,
             claim_expires_at = NULL,
+            processing_started_at = NULL,
             recording_session_token = NULL,
             recording_token_expires_at = NULL
         WHERE request_status = 'claimed' AND claim_expires_at <= :current_time
@@ -804,40 +1122,44 @@ function run_lightweight_expiry_maintenance(PDO $database_connection, string $bl
     ");
     $expired_open_query->execute([':current_time' => $current_manila_time]);
     foreach ($expired_open_query->fetchAll() as $expired_request) {
-        $database_connection->beginTransaction();
-        $mark_expired_query = $database_connection->prepare("
-            UPDATE recon_requests
-            SET request_status = 'expired', resolved_at = :resolved_at
-            WHERE recon_request_id = :recon_request_id AND request_status = 'open'
-        ");
-        $mark_expired_query->execute([
-            ':resolved_at' => $current_manila_time,
-            ':recon_request_id' => $expired_request['recon_request_id'],
-        ]);
-        if ($mark_expired_query->rowCount() === 1) {
-            $refund_pass_query = $database_connection->prepare("
-                UPDATE user_accounts
-                SET check_pass_balance = check_pass_balance + :pass_count
-                WHERE user_id = :requester_user_id
+        $database_connection->exec('BEGIN IMMEDIATE');
+        try {
+            $mark_expired_query = $database_connection->prepare("
+                UPDATE recon_requests
+                SET request_status = 'expired', resolved_at = :resolved_at
+                WHERE recon_request_id = :recon_request_id AND request_status = 'open'
             ");
-            $refund_pass_query->execute([
-                ':pass_count' => (int)$expired_request['pass_cost_count'],
-                ':requester_user_id' => $expired_request['requester_user_id'],
-            ]);
-            $insert_refund_ledger = $database_connection->prepare("
-                INSERT INTO account_activity_ledger
-                    (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, created_at)
-                VALUES
-                    (:user_id, 'check_pass', 'request_refund', :amount_delta, :recon_request_id, :created_at)
-            ");
-            $insert_refund_ledger->execute([
-                ':user_id' => $expired_request['requester_user_id'],
-                ':amount_delta' => (int)$expired_request['pass_cost_count'],
+            $mark_expired_query->execute([
+                ':resolved_at' => $current_manila_time,
                 ':recon_request_id' => $expired_request['recon_request_id'],
-                ':created_at' => $current_manila_time,
             ]);
+            if ($mark_expired_query->rowCount() === 1) {
+                $refund_pass_query = $database_connection->prepare("
+                    UPDATE user_accounts
+                    SET check_pass_balance = check_pass_balance + :pass_count
+                    WHERE user_id = :requester_user_id
+                ");
+                $refund_pass_query->execute([
+                    ':pass_count' => (int)$expired_request['pass_cost_count'],
+                    ':requester_user_id' => $expired_request['requester_user_id'],
+                ]);
+                $insert_refund_ledger = $database_connection->prepare("
+                    INSERT INTO account_activity_ledger
+                        (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, created_at)
+                    VALUES
+                        (:user_id, 'check_pass', 'request_refund', :amount_delta, :recon_request_id, :created_at)
+                ");
+                $insert_refund_ledger->execute([
+                    ':user_id' => $expired_request['requester_user_id'],
+                    ':amount_delta' => (int)$expired_request['pass_cost_count'],
+                    ':recon_request_id' => $expired_request['recon_request_id'],
+                    ':created_at' => $current_manila_time,
+                ]);
+            }
+            $database_connection->exec('COMMIT');
+        } catch (Throwable $maintenance_error) {
+            $database_connection->exec('ROLLBACK');
         }
-        $database_connection->commit();
     }
 
     // Auto-approve AI-verified clips after 10 minutes (standard clips after 30 minutes) to protect honest scouts.
@@ -857,26 +1179,30 @@ function run_lightweight_expiry_maintenance(PDO $database_connection, string $bl
         ':standard_cutoff' => $standard_approve_cutoff_time,
     ]);
     foreach ($auto_approve_query->fetchAll() as $submitted_request) {
-        $database_connection->beginTransaction();
-        $approve_query = $database_connection->prepare("
-            UPDATE recon_requests
-            SET request_status = 'approved', resolved_at = :resolved_at
-            WHERE recon_request_id = :recon_request_id AND request_status = 'submitted'
-        ");
-        $approve_query->execute([
-            ':resolved_at' => $current_manila_time,
-            ':recon_request_id' => $submitted_request['recon_request_id'],
-        ]);
-        if ($approve_query->rowCount() === 1 && $submitted_request['claimed_by_scout_id'] !== null) {
-            award_scout_clip_points_and_streak_bonus(
-                $database_connection,
-                (int)$submitted_request['claimed_by_scout_id'],
-                (int)$submitted_request['recon_request_id'],
-                (int)$submitted_request['scout_reward_points'],
-                $current_manila_time
-            );
+        $database_connection->exec('BEGIN IMMEDIATE');
+        try {
+            $approve_query = $database_connection->prepare("
+                UPDATE recon_requests
+                SET request_status = 'approved', resolved_at = :resolved_at
+                WHERE recon_request_id = :recon_request_id AND request_status = 'submitted'
+            ");
+            $approve_query->execute([
+                ':resolved_at' => $current_manila_time,
+                ':recon_request_id' => $submitted_request['recon_request_id'],
+            ]);
+            if ($approve_query->rowCount() === 1 && $submitted_request['claimed_by_scout_id'] !== null) {
+                award_scout_clip_points_and_streak_bonus(
+                    $database_connection,
+                    (int)$submitted_request['claimed_by_scout_id'],
+                    (int)$submitted_request['recon_request_id'],
+                    (int)$submitted_request['scout_reward_points'],
+                    $current_manila_time
+                );
+            }
+            $database_connection->exec('COMMIT');
+        } catch (Throwable $maintenance_error) {
+            $database_connection->exec('ROLLBACK');
         }
-        $database_connection->commit();
     }
 
     // Hard-delete expired blurred video files after 24 hours (RA 10173 data minimization).

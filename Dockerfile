@@ -1,0 +1,65 @@
+FROM php:8.2-apache-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive
+ENV PCPH_APP_ENV=production
+ENV PCPH_TRUSTED_PROXY_IPS=private
+ENV PATH="/opt/venv/bin:${PATH}"
+
+WORKDIR /app
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates \
+        ffmpeg \
+        libglib2.0-0 \
+        libgomp1 \
+        python3 \
+        python3-pip \
+        python3-venv \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/venv \
+    && /opt/venv/bin/pip install --no-cache-dir --upgrade pip \
+    && /opt/venv/bin/pip install --no-cache-dir \
+        nudenet==3.4.2 \
+        numpy \
+        onnxruntime \
+        opencv-python-headless
+
+RUN printf '#!/bin/sh\nexec /opt/venv/bin/python "$@"\n' > /usr/local/bin/python \
+    && chmod +x /usr/local/bin/python
+
+RUN { \
+        echo "upload_max_filesize = 8M"; \
+        echo "post_max_size = 10M"; \
+        echo "max_execution_time = 120"; \
+        echo "memory_limit = 256M"; \
+        echo "display_errors = Off"; \
+        echo "log_errors = On"; \
+        echo "expose_php = Off"; \
+        echo "date.timezone = Asia/Manila"; \
+    } > /usr/local/etc/php/conf.d/pacheck_ph_production.ini
+
+RUN { \
+        echo "ServerTokens Prod"; \
+        echo "ServerSignature Off"; \
+        echo "ServerName localhost"; \
+    } > /etc/apache2/conf-available/pacheck_ph_security.conf \
+    && a2enconf pacheck_ph_security
+
+COPY database /app/database
+COPY public /app/public
+COPY scripts /app/scripts
+COPY shared /app/shared
+
+RUN sed -i 's/\r$//' /app/scripts/start_pacheck_ph_production_container.sh \
+    && chmod +x /app/scripts/start_pacheck_ph_production_container.sh \
+    && mkdir -p /app/private_storage/blurred_recon_videos /app/private_storage/raw_uploads_temp \
+    && chown -R www-data:www-data /app/private_storage
+
+RUN php -r "foreach (['pdo_sqlite','curl','mbstring','fileinfo','openssl','session','json'] as \$extension_name) { if (!extension_loaded(\$extension_name)) { fwrite(STDERR, 'Missing PHP extension: ' . \$extension_name . PHP_EOL); exit(1); } }" \
+    && python -c "import cv2, numpy, onnxruntime; from nudenet import NudeDetector; NudeDetector()"
+
+EXPOSE 8080
+
+CMD ["/app/scripts/start_pacheck_ph_production_container.sh"]

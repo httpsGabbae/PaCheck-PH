@@ -1,4 +1,5 @@
 import { fetch_admin_dashboard_overview_and_logs, run_admin_operation, } from './micro_recon_api_client.js';
+import { activate_modal_focus_trap, release_modal_focus_trap, } from './mobile_bottom_sheet_and_modal_focus_controller.js';
 const DASHBOARD_SECTION_META = {
     overview: {
         title: 'Overview',
@@ -431,11 +432,14 @@ export function initialize_admin_dashboard_controller(callbacks) {
         switch_dashboard_section(initial_section);
         backdrop.hidden = false;
         document.body.classList.add('has_open_modal');
+        const dashboard_dialog = get_required_element('admin_dashboard_shell');
+        activate_modal_focus_trap(dashboard_dialog, close_button);
         await load_and_render_dashboard_data();
     }
     function close_dashboard() {
         backdrop.hidden = true;
         document.body.classList.remove('has_open_modal');
+        release_modal_focus_trap();
     }
     // Navigation & Close Listeners
     nav_launch_button.addEventListener('click', () => void open_dashboard('overview'));

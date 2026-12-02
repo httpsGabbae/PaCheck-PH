@@ -8,13 +8,27 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(false, true);
+enforce_sqlite_rate_limit(
+    $database_connection,
+    'video_upload_user:' . (int)$current_user['user_id'],
+    15,
+    600,
+    'Too many video uploads in a short period. Wait a moment before retrying.'
+);
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
+ensure_recon_processing_column_exists($database_connection);
 
 $scout_user_id = (int)$current_user['user_id'];
+$is_admin_user = (int)$current_user['is_admin'] === 1;
 $recon_request_id = (int)($_POST['recon_request_id'] ?? 0);
 $recording_session_token = trim((string)($_POST['recording_session_token'] ?? ''));
-$scout_latitude = isset($_POST['scout_latitude']) ? (float)$_POST['scout_latitude'] : null;
-$scout_longitude = isset($_POST['scout_longitude']) ? (float)$_POST['scout_longitude'] : null;
+$scout_latitude = isset($_POST['scout_latitude']) && is_numeric($_POST['scout_latitude'])
+    ? (float)$_POST['scout_latitude']
+    : null;
+$scout_longitude = isset($_POST['scout_longitude']) && is_numeric($_POST['scout_longitude'])
+    ? (float)$_POST['scout_longitude']
+    : null;
 $gps_accuracy_meters = (int)($_POST['gps_accuracy_meters'] ?? 999);
 $orientation_delta = isset($_POST['device_orientation_delta_degrees']) ? (int)$_POST['device_orientation_delta_degrees'] : null;
 $raw_quick_verdict = trim((string)($_POST['scout_quick_verdict'] ?? ''));
@@ -43,8 +57,13 @@ if ((int)$uploaded_video['size'] <= 1024 || (int)$uploaded_video['size'] > $max_
     send_json_response(['error' => 'Video size must be between 1 KB and 4 MB.'], 422);
 }
 
-if ($scout_latitude === null || $scout_longitude === null || $gps_accuracy_meters > 100) {
-    send_json_response(['error' => 'Fresh GPS fix within 100m accuracy is required during upload.'], 422);
+$is_local_dev = is_local_development_environment();
+// shortcut: allow up to 500m desktop Wi-Fi geolocation accuracy strictly when PCPH_APP_ENV=local; keep strict 100m GPS accuracy in production.
+$max_allowed_gps_accuracy_meters = $is_local_dev ? 500 : 100;
+if (!$is_admin_user && ($scout_latitude === null || $scout_longitude === null || $gps_accuracy_meters > $max_allowed_gps_accuracy_meters)) {
+    send_json_response([
+        'error' => "Fresh GPS fix within {$max_allowed_gps_accuracy_meters}m accuracy is required during upload.",
+    ], 422);
 }
 
 $current_manila_time = date('Y-m-d H:i:s');
@@ -76,14 +95,16 @@ if ((string)$active_claim['recording_token_expires_at'] < $current_manila_time) 
     send_json_response(['error' => '60-second live capture window expired. Record a fresh clip.'], 403);
 }
 
-$distance_meters = calculate_distance_in_meters(
-    $scout_latitude,
-    $scout_longitude,
-    (float)$active_claim['latitude'],
-    (float)$active_claim['longitude']
-);
-if ($distance_meters > (int)$active_claim['allowed_radius_meters']) {
-    send_json_response(['error' => 'You moved outside the approved spot radius before uploading.'], 403);
+if (!$is_admin_user) {
+    $distance_meters = calculate_distance_in_meters(
+        (float)$scout_latitude,
+        (float)$scout_longitude,
+        (float)$active_claim['latitude'],
+        (float)$active_claim['longitude']
+    );
+    if ($distance_meters > (int)$active_claim['allowed_radius_meters']) {
+        send_json_response(['error' => 'You moved outside the approved spot radius before uploading.'], 403);
+    }
 }
 
 $unique_file_id = bin2hex(random_bytes(12));
@@ -100,15 +121,35 @@ if (!move_uploaded_file((string)$uploaded_video['tmp_name'], $temporary_raw_vide
 $python_worker_script = $project_root_directory . '/scripts/verify_and_blur_recon_video.py';
 $worker_result = null;
 
-try {
-    $mark_processing = $database_connection->prepare("
-        UPDATE recon_requests SET request_status = 'processing_video'
-        WHERE recon_request_id = :recon_request_id AND request_status = 'claimed'
-    ");
-    $mark_processing->execute([':recon_request_id' => $recon_request_id]);
-    $mark_processing->closeCursor();
-    $lookup_claim_query->closeCursor();
+// Prevent PHP's 30s default timeout from killing a valid Python ML + FFmpeg privacy pass mid-flight.
+@set_time_limit(90);
 
+$database_connection->exec('BEGIN IMMEDIATE');
+$mark_processing = $database_connection->prepare("
+    UPDATE recon_requests
+    SET request_status = 'processing_video',
+        processing_started_at = :processing_started_at
+    WHERE recon_request_id = :recon_request_id
+      AND claimed_by_scout_id = :scout_user_id
+      AND request_status = 'claimed'
+");
+$mark_processing->execute([
+    ':processing_started_at' => date('Y-m-d H:i:s'),
+    ':recon_request_id' => $recon_request_id,
+    ':scout_user_id' => $scout_user_id,
+]);
+if ($mark_processing->rowCount() !== 1) {
+    $database_connection->exec('ROLLBACK');
+    if (is_file($temporary_raw_video_path)) {
+        @unlink($temporary_raw_video_path);
+    }
+    send_json_response(['error' => 'Clip is already processing or claim is no longer active.'], 409);
+}
+$database_connection->exec('COMMIT');
+$mark_processing->closeCursor();
+$lookup_claim_query->closeCursor();
+
+try {
     // Release SQLite file handle before spawning Python child process so Windows never inherits a DB lock.
     $database_connection = null;
 
@@ -153,14 +194,14 @@ if (!is_array($worker_result) || ($worker_result['status'] ?? '') !== 'approved'
 
     $rejection_reason = (string)($worker_result['reason'] ?? 'video_safety_check_failed');
 
-    // Immediately suspend account if explicit NSFW content is detected.
+    // Immediately suspend account ONLY on confirmed explicit NSFW content detection (never on server filter outages).
     if (str_starts_with($rejection_reason, 'explicit_content_detected')) {
         $suspend_query = $database_connection->prepare('UPDATE user_accounts SET is_account_suspended = 1 WHERE user_id = :user_id');
         $suspend_query->execute([':user_id' => $scout_user_id]);
         $reopen_query = $database_connection->prepare("
             UPDATE recon_requests
             SET request_status = 'open', claimed_by_scout_id = NULL, claimed_at = NULL, claim_expires_at = NULL,
-                recording_session_token = NULL, recording_token_expires_at = NULL
+                processing_started_at = NULL, recording_session_token = NULL, recording_token_expires_at = NULL
             WHERE recon_request_id = :recon_request_id
         ");
         $reopen_query->execute([':recon_request_id' => $recon_request_id]);
@@ -169,10 +210,17 @@ if (!is_array($worker_result) || ($worker_result['status'] ?? '') !== 'approved'
 
     $revert_claim_query = $database_connection->prepare("
         UPDATE recon_requests
-        SET request_status = 'claimed', recording_session_token = NULL, recording_token_expires_at = NULL
+        SET request_status = 'claimed', processing_started_at = NULL, recording_session_token = NULL, recording_token_expires_at = NULL
         WHERE recon_request_id = :recon_request_id AND request_status = 'processing_video'
     ");
     $revert_claim_query->execute([':recon_request_id' => $recon_request_id]);
+
+    if ($rejection_reason === 'safety_filter_unavailable') {
+        send_json_response([
+            'error' => 'Video safety filter is temporarily unavailable. Your clip was discarded safely — please retry shortly.',
+            'reason' => $rejection_reason,
+        ], 503);
+    }
 
     $friendly_messages = [
         'video_too_dark_or_covered' => 'Clip is too dark or lens is covered. Record again in better light.',
@@ -206,6 +254,7 @@ $mark_submitted_query = $database_connection->prepare("
         ai_match_score = :ai_match_score,
         ai_match_summary = :ai_match_summary,
         device_orientation_delta_degrees = :orientation_delta,
+        processing_started_at = NULL,
         recording_session_token = NULL,
         recording_token_expires_at = NULL,
         submitted_at = :submitted_at

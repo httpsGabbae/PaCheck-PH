@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
 $request_data = read_json_request_body();

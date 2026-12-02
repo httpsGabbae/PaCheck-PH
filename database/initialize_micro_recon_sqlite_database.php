@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 date_default_timezone_set('Asia/Manila');
 
+require_once dirname(__DIR__) . '/shared/classify_restricted_area_with_mapbox_and_gemini.php';
+
 $project_root_directory = dirname(__DIR__);
 $private_storage_directory = $project_root_directory . '/private_storage';
 $raw_uploads_directory = $private_storage_directory . '/raw_uploads_temp';
@@ -83,6 +85,7 @@ CREATE TABLE IF NOT EXISTS recon_requests (
     request_expires_at TEXT NOT NULL,
     claimed_at TEXT NULL,
     claim_expires_at TEXT NULL,
+    processing_started_at TEXT NULL,
     submitted_at TEXT NULL,
     resolved_at TEXT NULL,
     FOREIGN KEY (requester_user_id) REFERENCES user_accounts(user_id),
@@ -198,9 +201,17 @@ CREATE TABLE IF NOT EXISTS system_error_and_event_logs (
 
 CREATE INDEX IF NOT EXISTS index_system_logs_created ON system_error_and_event_logs (created_at DESC);
 CREATE INDEX IF NOT EXISTS index_system_logs_severity ON system_error_and_event_logs (severity, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS api_rate_limit_events (
+    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bucket_key TEXT NOT NULL,
+    created_at_epoch INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS index_rate_limit_bucket_time ON api_rate_limit_events (bucket_key, created_at_epoch);
 ");
 
-// Safe v1 -> v2 column upgrades when re-running against an existing SQLite file.
+// Safe v1 -> v3 column upgrades when re-running against an existing SQLite file.
 $existing_user_columns = array_column($database_connection->query('PRAGMA table_info(user_accounts)')->fetchAll(), 'name');
 if (!in_array('scout_approved_streak_count', $existing_user_columns, true)) {
     $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN scout_approved_streak_count INTEGER NOT NULL DEFAULT 0');
@@ -211,6 +222,9 @@ if (!in_array('total_approved_clips', $existing_user_columns, true)) {
 $existing_request_columns = array_column($database_connection->query('PRAGMA table_info(recon_requests)')->fetchAll(), 'name');
 if (!in_array('scout_quick_verdict', $existing_request_columns, true)) {
     $database_connection->exec('ALTER TABLE recon_requests ADD COLUMN scout_quick_verdict TEXT NULL');
+}
+if (!in_array('processing_started_at', $existing_request_columns, true)) {
+    $database_connection->exec('ALTER TABLE recon_requests ADD COLUMN processing_started_at TEXT NULL');
 }
 
 $current_manila_time = date('Y-m-d H:i:s');
@@ -235,41 +249,11 @@ foreach ($default_safety_settings as [$setting_key, $setting_value]) {
     ]);
 }
 
-$approved_public_locations = [
-    ['UST Espana Gate 2 Sidewalk', 'U-Belt Manila', 'Film from the public Espana Blvd sidewalk facing the gate queue and street gutter.', 14.609500, 120.989600, 200],
-    ['LRT-2 Recto Station South Entrance', 'U-Belt Manila', 'Film from the public street sidewalk facing the entrance stairs and commuter line.', 14.603400, 120.983500, 200],
-    ['Morayta Footbridge & P. Paredes Corner', 'U-Belt Manila', 'Film street flood depth and pedestrian crossing from the public corner sidewalk.', 14.604200, 120.988500, 200],
-    ['LTO East Avenue Main Public Gate', 'Quezon City', 'Film the exterior public sidewalk line outside the gate only; do not enter the compound.', 14.644800, 121.045400, 200],
-    ['MRT-3 Ayala Station Northbound Entry', 'Makati CBD', 'Film the exterior commuter line from the public EDSA/Ayala sidewalk.', 14.549100, 121.028100, 200],
-    ['BGC High Street Central Amphitheater Walk', 'BGC Taguig', 'Film open public walkway crowd density or rain conditions from the pedestrian strip.', 14.550800, 121.050100, 200],
-    ['DFA Aseana Exterior Sidewalk Queue', 'Paranaque', 'Film from Macapagal Blvd public sidewalk only; stay outside security barricades.', 14.525600, 120.990400, 200],
-    ['SM North EDSA Skygarden Jeepney Bay', 'Quezon City', 'Film open-air commuter queue from the public walkway outside the terminal.', 14.656500, 121.030500, 200],
-];
+// Starter database begins with zero hardcoded test locations; users pin live public places directly on the map
+// or admins approve community-suggested outdoor spots.
 
-$insert_location_query = $database_connection->prepare("
-    INSERT OR IGNORE INTO approved_points_of_interest
-        (location_name, district_label, exterior_vantage_note, latitude, longitude, allowed_radius_meters, is_active)
-    VALUES
-        (:location_name, :district_label, :exterior_vantage_note, :latitude, :longitude, :allowed_radius_meters, 1)
-");
-
-foreach ($approved_public_locations as $location_row) {
-    $insert_location_query->execute([
-        ':location_name' => $location_row[0],
-        ':district_label' => $location_row[1],
-        ':exterior_vantage_note' => $location_row[2],
-        ':latitude' => $location_row[3],
-        ':longitude' => $location_row[4],
-        ':allowed_radius_meters' => $location_row[5],
-    ]);
-}
-
-$demo_accounts = [
-    ['09171110001', 'beta1234', 'Bea Requester (Beta)', 5, 0, 0],
-    ['09172220002', 'beta1234', 'Marco Scout (Beta)', 2, 45, 0],
-    ['09179990009', 'admin1234', 'Ops Admin', 10, 0, 1],
-    ['admin', 'Admin123', 'PaCheck PH Admin', 20, 0, 1],
-];
+$runtime_config = load_external_api_keys_config();
+$is_local_dev_env = (($runtime_config['app_env'] ?? 'production') === 'local');
 
 $insert_user_query = $database_connection->prepare("
     INSERT OR IGNORE INTO user_accounts
@@ -278,52 +262,74 @@ $insert_user_query = $database_connection->prepare("
         (:mobile_number, :password_hash, :display_name, :check_pass_balance, :earned_reward_points, :is_admin, :created_at)
 ");
 
-foreach ($demo_accounts as $account_row) {
+// Bootstrap an initial admin account ONLY when zero admin accounts exist yet; never overwrite an existing admin password.
+$existing_admin_count = (int)$database_connection->query('SELECT COUNT(*) FROM user_accounts WHERE is_admin = 1')->fetchColumn();
+if ($existing_admin_count === 0) {
+    $configured_admin_password = trim((string)($runtime_config['admin_initial_password'] ?? ''));
+    if ($configured_admin_password === '') {
+        if ($is_local_dev_env) {
+            $configured_admin_password = 'Admin123';
+        } else {
+            throw new RuntimeException('Set PCPH_ADMIN_INITIAL_PASSWORD (min 12 chars) before initializing a non-local database.');
+        }
+    } elseif (!$is_local_dev_env && strlen($configured_admin_password) < 12) {
+        throw new RuntimeException('PCPH_ADMIN_INITIAL_PASSWORD must be at least 12 characters in non-local environments.');
+    }
+
     $insert_user_query->execute([
-        ':mobile_number' => $account_row[0],
-        ':password_hash' => password_hash($account_row[1], PASSWORD_DEFAULT),
-        ':display_name' => $account_row[2],
-        ':check_pass_balance' => $account_row[3],
-        ':earned_reward_points' => $account_row[4],
-        ':is_admin' => $account_row[5],
+        ':mobile_number' => 'admin',
+        ':password_hash' => password_hash($configured_admin_password, PASSWORD_DEFAULT),
+        ':display_name' => 'PaCheck PH Admin',
+        ':check_pass_balance' => 20,
+        ':earned_reward_points' => 0,
+        ':is_admin' => 1,
         ':created_at' => $current_manila_time,
     ]);
 }
 
-// Keep the fixed admin account active with admin privileges and its configured password on re-init.
-$ensure_fixed_admin_query = $database_connection->prepare("
-    UPDATE user_accounts
-    SET password_hash = :password_hash,
-        is_admin = 1,
-        is_account_suspended = 0
-    WHERE mobile_number = 'admin'
-");
-$ensure_fixed_admin_query->execute([
-    ':password_hash' => password_hash('Admin123', PASSWORD_DEFAULT),
-]);
+// Seed demo accounts and starter beta vouchers strictly when PCPH_APP_ENV=local.
+if ($is_local_dev_env) {
+    $demo_accounts = [
+        ['09171110001', 'beta1234', 'Bea Requester (Beta)', 5, 0, 0],
+        ['09172220002', 'beta1234', 'Marco Scout (Beta)', 2, 45, 0],
+        ['09179990009', 'admin1234', 'Ops Admin', 10, 0, 1],
+    ];
 
-$starter_beta_vouchers = [
-    ['7-Eleven CLiQQ 50 PHP eGC', 50, 'BETA-711-50-A101'],
-    ['7-Eleven CLiQQ 50 PHP eGC', 50, 'BETA-711-50-A102'],
-    ['7-Eleven CLiQQ 50 PHP eGC', 50, 'BETA-711-50-A103'],
-    ['Jollibee 50 PHP eGC', 50, 'BETA-JFC-50-B201'],
-    ['Jollibee 50 PHP eGC', 50, 'BETA-JFC-50-B202'],
-    ['Jollibee 50 PHP eGC', 50, 'BETA-JFC-50-B203'],
-    ['GrabFood 100 PHP eGC', 100, 'BETA-GRB-100-C301'],
-    ['GrabFood 100 PHP eGC', 100, 'BETA-GRB-100-C302'],
-];
+    foreach ($demo_accounts as $account_row) {
+        $insert_user_query->execute([
+            ':mobile_number' => $account_row[0],
+            ':password_hash' => password_hash($account_row[1], PASSWORD_DEFAULT),
+            ':display_name' => $account_row[2],
+            ':check_pass_balance' => $account_row[3],
+            ':earned_reward_points' => $account_row[4],
+            ':is_admin' => $account_row[5],
+            ':created_at' => $current_manila_time,
+        ]);
+    }
 
-$insert_voucher_query = $database_connection->prepare("
-    INSERT OR IGNORE INTO reward_voucher_inventory (reward_label, point_cost, voucher_code)
-    VALUES (:reward_label, :point_cost, :voucher_code)
-");
+    $starter_beta_vouchers = [
+        ['7-Eleven CLiQQ 50 PHP eGC', 50, 'BETA-711-50-A101'],
+        ['7-Eleven CLiQQ 50 PHP eGC', 50, 'BETA-711-50-A102'],
+        ['7-Eleven CLiQQ 50 PHP eGC', 50, 'BETA-711-50-A103'],
+        ['Jollibee 50 PHP eGC', 50, 'BETA-JFC-50-B201'],
+        ['Jollibee 50 PHP eGC', 50, 'BETA-JFC-50-B202'],
+        ['Jollibee 50 PHP eGC', 50, 'BETA-JFC-50-B203'],
+        ['GrabFood 100 PHP eGC', 100, 'BETA-GRB-100-C301'],
+        ['GrabFood 100 PHP eGC', 100, 'BETA-GRB-100-C302'],
+    ];
 
-foreach ($starter_beta_vouchers as $voucher_row) {
-    $insert_voucher_query->execute([
-        ':reward_label' => $voucher_row[0],
-        ':point_cost' => $voucher_row[1],
-        ':voucher_code' => $voucher_row[2],
-    ]);
+    $insert_voucher_query = $database_connection->prepare("
+        INSERT OR IGNORE INTO reward_voucher_inventory (reward_label, point_cost, voucher_code)
+        VALUES (:reward_label, :point_cost, :voucher_code)
+    ");
+
+    foreach ($starter_beta_vouchers as $voucher_row) {
+        $insert_voucher_query->execute([
+            ':reward_label' => $voucher_row[0],
+            ':point_cost' => $voucher_row[1],
+            ':voucher_code' => $voucher_row[2],
+        ]);
+    }
 }
 
 $existing_log_count = (int)$database_connection->query('SELECT COUNT(*) FROM system_error_and_event_logs')->fetchColumn();

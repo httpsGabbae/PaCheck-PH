@@ -43,39 +43,51 @@ def probe_video_duration_seconds(video_file_path: str) -> float:
         "-v",
         "error",
         "-show_entries",
-        "format=duration",
+        "format=duration:stream=duration",
         "-of",
         "default=noprint_wrappers=1:nokey=1",
         video_file_path,
     ]
     probe_process = subprocess.run(probe_command, capture_output=True, text=True, timeout=10)
     if probe_process.returncode != 0:
-        raise ValueError("Unable to inspect uploaded video file.")
-    raw_duration = probe_process.stdout.strip()
-    return float(raw_duration) if raw_duration else 0.0
+        return 0.0
+    for raw_line in probe_process.stdout.splitlines():
+        cleaned_value = raw_line.strip()
+        if not cleaned_value or cleaned_value.upper() == "N/A":
+            continue
+        try:
+            parsed_duration = float(cleaned_value)
+            if parsed_duration > 0.0:
+                return parsed_duration
+        except ValueError:
+            continue
+    return 0.0
 
 
 def run_explicit_content_check(sampled_frames: list) -> tuple[bool, str]:
     try:
         from nudenet import NudeDetector
-    except ImportError:
-        return True, "nudenet_unavailable"
+    except Exception:
+        return False, "safety_filter_unavailable"
 
-    detector = NudeDetector()
-    for frame_image in sampled_frames:
-        with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as temp_image_file:
-            temp_image_path = temp_image_file.name
-        try:
-            cv2.imwrite(temp_image_path, frame_image)
-            detections = detector.detect(temp_image_path)
-            for detection in detections:
-                detected_class = detection.get("class", "")
-                confidence_score = float(detection.get("score", 0.0))
-                if detected_class in EXPLICIT_NUDENET_CLASSES and confidence_score >= 0.55:
-                    return False, f"explicit_content_detected:{detected_class}"
-        finally:
-            if os.path.exists(temp_image_path):
-                os.remove(temp_image_path)
+    try:
+        detector = NudeDetector()
+        for frame_image in sampled_frames:
+            with tempfile.NamedTemporaryFile(suffix=".jpg", delete=False) as temp_image_file:
+                temp_image_path = temp_image_file.name
+            try:
+                cv2.imwrite(temp_image_path, frame_image)
+                detections = detector.detect(temp_image_path)
+                for detection in detections:
+                    detected_class = detection.get("class", "")
+                    confidence_score = float(detection.get("score", 0.0))
+                    if detected_class in EXPLICIT_NUDENET_CLASSES and confidence_score >= 0.55:
+                        return False, f"explicit_content_detected:{detected_class}"
+            finally:
+                if os.path.exists(temp_image_path):
+                    os.remove(temp_image_path)
+    except Exception:
+        return False, "safety_filter_unavailable"
 
     return True, "passed"
 
@@ -141,9 +153,9 @@ def main() -> None:
     try:
         clip_duration_seconds = probe_video_duration_seconds(raw_input_video_path)
     except Exception:
-        output_result_and_exit({"status": "rejected", "reason": "corrupt_or_unreadable_video"}, 0)
+        clip_duration_seconds = 0.0
 
-    if clip_duration_seconds < 1.5 or clip_duration_seconds > 6.5:
+    if clip_duration_seconds > 0.0 and (clip_duration_seconds < 1.5 or clip_duration_seconds > 6.5):
         output_result_and_exit(
             {
                 "status": "rejected",
@@ -250,6 +262,18 @@ def main() -> None:
         if total_frame_count < 8:
             output_result_and_exit({"status": "rejected", "reason": "too_few_video_frames"}, 0)
 
+        if clip_duration_seconds <= 0.0:
+            clip_duration_seconds = float(total_frame_count) / max(5.0, float(target_fps))
+        if clip_duration_seconds < 1.5 or clip_duration_seconds > 6.5:
+            output_result_and_exit(
+                {
+                    "status": "rejected",
+                    "reason": "video_duration_out_of_bounds",
+                    "duration_seconds": round(clip_duration_seconds, 2),
+                },
+                0,
+            )
+
         average_brightness = float(np.mean(brightness_samples))
         average_sharpness = float(np.mean(sharpness_samples))
         average_motion = float(np.mean(motion_deltas)) if motion_deltas else 0.0
@@ -271,7 +295,7 @@ def main() -> None:
             output_result_and_exit({"status": "rejected", "reason": nsfw_status}, 0)
 
         models_directory = os.path.join(script_directory, "models")
-        clip_result = evaluate_video_relevance_with_clip(
+        clip_result = run_clip_relevance_validation(
             sampled_keyframes, recon_tag, requester_note, models_directory
         )
         if not clip_result.get("passed", True):
@@ -332,4 +356,9 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception:
+        output_result_and_exit({"status": "rejected", "reason": "worker_runtime_error"}, 1)

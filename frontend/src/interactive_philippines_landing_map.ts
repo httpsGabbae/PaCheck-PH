@@ -17,20 +17,22 @@ const PHILIPPINE_HERO_SPOTS: PhilippineLiveSpotPin[] = [
   { city_label: 'Davao', sample_verdict: 'Roxas Ave · Light traffic', latitude: 7.0731, longitude: 125.6128 },
 ];
 
-// Exact raw Mapbox ocean colors so the foreign-country mask blends invisibly into the sea
+// Ocean mask colors matching Mapbox and free OpenStreetMap street tiles in Light/Dark modes
 const LIGHT_OCEAN_MASK_HEX = '#dbdbdc';
 const DARK_OCEAN_MASK_HEX = '#1f1f1f';
+const OSM_LIGHT_OCEAN_MASK_HEX = '#b7d4df';
+const OSM_DARK_OCEAN_MASK_HEX = '#1e2429';
 
 // Inverse polygon mask: covers the entire world except the Philippine archipelago maritime window,
 // cleanly hiding China/Hainan, Vietnam, Taiwan, Malaysia/Borneo, Indonesia, and distant sea labels.
-const WORLD_OUTER_RING: [number, number][] = [
+export const WORLD_OUTER_RING: [number, number][] = [
   [85, -180],
   [85, 180],
   [-85, 180],
   [-85, -180],
 ];
 
-const PHILIPPINES_ARCHIPELAGO_WINDOW_RING: [number, number][] = [
+export const PHILIPPINES_ARCHIPELAGO_WINDOW_RING: [number, number][] = [
   [21.25, 119.65],
   [21.25, 122.85],
   [19.2, 123.8],
@@ -52,6 +54,30 @@ const PHILIPPINES_ARCHIPELAGO_WINDOW_RING: [number, number][] = [
   [16.55, 119.45],
   [18.8, 119.7],
 ];
+
+export const PHILIPPINES_VIEWPORT_BOUNDS_PAIR: [[number, number], [number, number]] = [
+  [4.45, 116.2],
+  [21.35, 127.4],
+];
+
+export function is_coordinate_inside_philippines_archipelago(latitude: number, longitude: number): boolean {
+  let is_inside = false;
+  const vertex_count = PHILIPPINES_ARCHIPELAGO_WINDOW_RING.length;
+  for (let current_index = 0, previous_index = vertex_count - 1; current_index < vertex_count; previous_index = current_index++) {
+    const [current_lat, current_lng] = PHILIPPINES_ARCHIPELAGO_WINDOW_RING[current_index];
+    const [previous_lat, previous_lng] = PHILIPPINES_ARCHIPELAGO_WINDOW_RING[previous_index];
+
+    const crosses_latitude = (current_lat > latitude) !== (previous_lat > latitude);
+    if (crosses_latitude) {
+      const intersect_longitude =
+        ((previous_lng - current_lng) * (latitude - current_lat)) / (previous_lat - current_lat) + current_lng;
+      if (longitude < intersect_longitude) {
+        is_inside = !is_inside;
+      }
+    }
+  }
+  return is_inside;
+}
 
 export interface LandingMapController {
   set_mapbox_token: (mapbox_access_token: string) => void;
@@ -114,9 +140,18 @@ export function initialize_interactive_philippines_landing_map(
 
   function apply_real_map_tile_layer(): void {
     const is_dark_theme = document.documentElement.dataset.theme === 'dark';
+    const is_using_osm_tiles = current_mapbox_token === '';
+
+    map_container?.classList.toggle('is_osm_fallback', is_using_osm_tiles);
 
     foreign_country_mask_polygon.setStyle({
-      fillColor: is_dark_theme ? DARK_OCEAN_MASK_HEX : LIGHT_OCEAN_MASK_HEX,
+      fillColor: is_using_osm_tiles
+        ? is_dark_theme
+          ? OSM_DARK_OCEAN_MASK_HEX
+          : OSM_LIGHT_OCEAN_MASK_HEX
+        : is_dark_theme
+        ? DARK_OCEAN_MASK_HEX
+        : LIGHT_OCEAN_MASK_HEX,
     });
 
     if (active_tile_layer) {
@@ -124,7 +159,7 @@ export function initialize_interactive_philippines_landing_map(
       active_tile_layer = null;
     }
 
-    if (current_mapbox_token !== '') {
+    if (!is_using_osm_tiles) {
       const style_id = is_dark_theme ? 'mapbox/dark-v11' : 'mapbox/light-v11';
       active_tile_layer = L.tileLayer(
         `https://api.mapbox.com/styles/v1/${style_id}/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(current_mapbox_token)}`,
@@ -132,13 +167,14 @@ export function initialize_interactive_philippines_landing_map(
           maxZoom: 18,
           tileSize: 512,
           zoomOffset: -1,
-          attribution: '&copy; Mapbox &copy; OpenStreetMap',
+          attribution:
+            '&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener noreferrer">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · <a href="https://www.mapbox.com/map-feedback/" target="_blank" rel="noopener noreferrer">Improve this map</a>',
         }
       ).addTo(landing_map);
     } else {
       active_tile_layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 18,
-        attribution: '&copy; OpenStreetMap contributors',
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
       }).addTo(landing_map);
     }
   }
@@ -153,11 +189,14 @@ export function initialize_interactive_philippines_landing_map(
     });
 
     const marker = L.marker([spot.latitude, spot.longitude], { icon: pulse_icon }).addTo(landing_map);
-    marker.bindTooltip(`<strong>${spot.city_label}</strong><br>${spot.sample_verdict}`, {
-      direction: 'top',
-      offset: [0, -10],
-      className: 'hero_real_map_tooltip',
-    });
+    marker.bindTooltip(
+      `<strong>${spot.city_label}</strong><br>${spot.sample_verdict}<br><span style="opacity:0.75">Tap to sign in and check live</span>`,
+      {
+        direction: 'top',
+        offset: [0, -10],
+        className: 'hero_real_map_tooltip',
+      }
+    );
     marker.on('click', () => on_request_login_click());
   });
 
@@ -187,27 +226,47 @@ export function initialize_interactive_philippines_landing_map(
   landing_map.on('dragstart zoomstart', pause_ambient_drift);
   landing_map.on('dragend zoomend', schedule_resume_drift);
 
-  function animate_gentle_flat_map_drift(timestamp_ms: number): void {
-    if (!prefers_reduced_motion) {
-      const landing_shell = document.getElementById('landing_page_shell');
-      const is_landing_visible = landing_shell ? !landing_shell.hidden : true;
+  let ambient_drift_frame_id: number | null = null;
 
-      if (last_frame_timestamp > 0 && is_landing_visible && !user_is_interacting) {
-        const delta_seconds = Math.min(0.05, (timestamp_ms - last_frame_timestamp) / 1000);
-        drift_phase_radians += delta_seconds * 0.22;
-
-        const drift_lng_step = Math.cos(drift_phase_radians) * 0.22;
-        const drift_lat_step = Math.sin(drift_phase_radians * 0.7) * 0.12;
-        landing_map.panBy([drift_lng_step, drift_lat_step], { animate: false, noMoveStart: true });
-      }
-
-      last_frame_timestamp = timestamp_ms;
-      window.requestAnimationFrame(animate_gentle_flat_map_drift);
+  function start_ambient_drift_if_visible(): void {
+    if (prefers_reduced_motion || ambient_drift_frame_id !== null) {
+      return;
     }
+    const landing_shell = document.getElementById('landing_page_shell');
+    if (landing_shell && landing_shell.hidden) {
+      return;
+    }
+    last_frame_timestamp = 0;
+    ambient_drift_frame_id = window.requestAnimationFrame(animate_gentle_flat_map_drift);
+  }
+
+  function animate_gentle_flat_map_drift(timestamp_ms: number): void {
+    ambient_drift_frame_id = null;
+    if (prefers_reduced_motion) {
+      return;
+    }
+    const landing_shell = document.getElementById('landing_page_shell');
+    const is_landing_visible = landing_shell ? !landing_shell.hidden : true;
+    if (!is_landing_visible) {
+      last_frame_timestamp = 0;
+      return;
+    }
+
+    if (last_frame_timestamp > 0 && !user_is_interacting) {
+      const delta_seconds = Math.min(0.05, (timestamp_ms - last_frame_timestamp) / 1000);
+      drift_phase_radians += delta_seconds * 0.22;
+
+      const drift_lng_step = Math.cos(drift_phase_radians) * 0.22;
+      const drift_lat_step = Math.sin(drift_phase_radians * 0.7) * 0.12;
+      landing_map.panBy([drift_lng_step, drift_lat_step], { animate: false, noMoveStart: true });
+    }
+
+    last_frame_timestamp = timestamp_ms;
+    ambient_drift_frame_id = window.requestAnimationFrame(animate_gentle_flat_map_drift);
   }
 
   apply_real_map_tile_layer();
-  window.requestAnimationFrame(animate_gentle_flat_map_drift);
+  start_ambient_drift_if_visible();
 
   return {
     set_mapbox_token: (mapbox_access_token: string) => {
@@ -224,6 +283,7 @@ export function initialize_interactive_philippines_landing_map(
     invalidate_layout: () => {
       window.requestAnimationFrame(() => {
         landing_map.invalidateSize({ animate: false });
+        start_ambient_drift_if_visible();
       });
     },
   };

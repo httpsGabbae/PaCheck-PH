@@ -22,6 +22,7 @@ function send_http_request(
     ?array $json_body = null,
     ?array $multipart_fields = null
 ): array {
+    static $csrf_tokens_by_cookie = [];
     $curl_handle = curl_init($url);
     curl_setopt($curl_handle, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($curl_handle, CURLOPT_CUSTOMREQUEST, $method);
@@ -29,11 +30,20 @@ function send_http_request(
     curl_setopt($curl_handle, CURLOPT_COOKIEFILE, $cookie_file_path);
     curl_setopt($curl_handle, CURLOPT_TIMEOUT, 45);
 
+    $headers = [];
+    if ($method === 'POST' && !empty($csrf_tokens_by_cookie[$cookie_file_path])) {
+        $headers[] = 'X-PCPH-CSRF-Token: ' . $csrf_tokens_by_cookie[$cookie_file_path];
+    }
+
     if ($json_body !== null) {
-        curl_setopt($curl_handle, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        $headers[] = 'Content-Type: application/json';
         curl_setopt($curl_handle, CURLOPT_POSTFIELDS, json_encode($json_body));
     } elseif ($multipart_fields !== null) {
         curl_setopt($curl_handle, CURLOPT_POSTFIELDS, $multipart_fields);
+    }
+
+    if (!empty($headers)) {
+        curl_setopt($curl_handle, CURLOPT_HTTPHEADER, $headers);
     }
 
     $response_body = curl_exec($curl_handle);
@@ -41,11 +51,16 @@ function send_http_request(
     $content_type = (string)curl_getinfo($curl_handle, CURLINFO_CONTENT_TYPE);
     curl_close($curl_handle);
 
+    $decoded_json = json_decode((string)$response_body, true);
+    if (is_array($decoded_json) && !empty($decoded_json['csrf_token']) && is_string($decoded_json['csrf_token'])) {
+        $csrf_tokens_by_cookie[$cookie_file_path] = $decoded_json['csrf_token'];
+    }
+
     return [
         'status' => $http_code,
         'content_type' => $content_type,
         'body' => (string)$response_body,
-        'json' => json_decode((string)$response_body, true),
+        'json' => $decoded_json,
     ];
 }
 
@@ -143,10 +158,23 @@ send_http_request($server_base_url . '/api/admin_manage_safety_and_fulfillment.p
     'is_typhoon_pause_enabled' => false,
 ]);
 
-// 4. Fetch POIs and create a valid live check request.
+// 4. Ensure at least one approved public POI exists under the clean-map design, then create a valid live check request.
 $pois_resp = send_http_request($server_base_url . '/api/list_active_points_of_interest.php', 'GET', $requester_cookie);
+if (empty($pois_resp['json']['points_of_interest'])) {
+    $seed_poi_resp = send_http_request($server_base_url . '/api/admin_manage_safety_and_fulfillment.php', 'POST', $admin_cookie, [
+        'action' => 'add_point_of_interest',
+        'location_name' => 'EDSA Shaw MRT Exterior Sidewalk',
+        'district_label' => 'Mandaluyong',
+        'exterior_vantage_note' => 'Film the public EDSA Shaw sidewalk commuter queue from outside the gate.',
+        'latitude' => 14.5815,
+        'longitude' => 121.0537,
+        'allowed_radius_meters' => 200,
+    ]);
+    assert_true($seed_poi_resp['status'] === 201, 'Admin created approved public POI on clean map');
+    $pois_resp = send_http_request($server_base_url . '/api/list_active_points_of_interest.php', 'GET', $requester_cookie);
+}
+assert_true(count($pois_resp['json']['points_of_interest'] ?? []) >= 1, 'Approved public POI loaded');
 $first_poi = $pois_resp['json']['points_of_interest'][0];
-assert_true(count($pois_resp['json']['points_of_interest']) >= 5, 'Approved public POIs loaded');
 
 $create_resp = send_http_request($server_base_url . '/api/create_recon_request.php', 'POST', $requester_cookie, [
     'point_of_interest_id' => $first_poi['point_of_interest_id'],

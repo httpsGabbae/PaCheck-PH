@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
 if (get_safety_setting_value($database_connection, 'is_typhoon_pause_enabled', '0') === '1') {
@@ -56,9 +57,10 @@ if ($point_of_interest_id > 0) {
     $location_lookup_query->execute([':point_of_interest_id' => $point_of_interest_id]);
     $approved_location = $location_lookup_query->fetch();
 } elseif ($custom_latitude !== null && $custom_longitude !== null) {
-    $pin_check = reverse_geocode_and_validate_philippines_pin($custom_latitude, $custom_longitude);
+    $pin_check = reverse_geocode_and_validate_philippines_pin($custom_latitude, $custom_longitude, $database_connection);
     if (empty($pin_check['allowed'])) {
-        send_json_response(['error' => (string)($pin_check['error'] ?? 'Location is not allowed.')], 403);
+        $error_status = !empty($pin_check['service_unavailable']) ? 503 : 403;
+        send_json_response(['error' => (string)($pin_check['error'] ?? 'Location is not allowed.')], $error_status);
     }
 
     // Reuse an existing public spot if within 45 meters so duplicate pins do not clutter the map.
@@ -82,7 +84,8 @@ if ($point_of_interest_id > 0) {
     }
 
     if (!$approved_location) {
-        $unique_name = (string)$pin_check['location_name'];
+        $unique_name = (string)($pin_check['persisted_location_name'] ?? $pin_check['location_name']);
+        $persisted_district = (string)($pin_check['persisted_district_label'] ?? $pin_check['district_label']);
         $name_exists_query = $database_connection->prepare('SELECT point_of_interest_id FROM approved_points_of_interest WHERE location_name = :name');
         $name_exists_query->execute([':name' => $unique_name]);
         if ($name_exists_query->fetch()) {
@@ -97,7 +100,7 @@ if ($point_of_interest_id > 0) {
         ");
         $insert_custom_spot->execute([
             ':location_name' => $unique_name,
-            ':district_label' => (string)$pin_check['district_label'],
+            ':district_label' => $persisted_district,
             ':exterior_vantage_note' => (string)$pin_check['exterior_vantage_note'],
             ':latitude' => round($custom_latitude, 6),
             ':longitude' => round($custom_longitude, 6),
@@ -118,7 +121,7 @@ $current_manila_time = date('Y-m-d H:i:s');
 $request_expires_at = date('Y-m-d H:i:s', time() + 900);
 $requester_user_id = (int)$current_user['user_id'];
 
-$database_connection->beginTransaction();
+$database_connection->exec('BEGIN IMMEDIATE');
 try {
     $deduct_pass_query = $database_connection->prepare("
         UPDATE user_accounts
@@ -128,7 +131,7 @@ try {
     $deduct_pass_query->execute([':requester_user_id' => $requester_user_id]);
 
     if ($deduct_pass_query->rowCount() !== 1) {
-        $database_connection->rollBack();
+        $database_connection->exec('ROLLBACK');
         send_json_response(['error' => 'You have 0 Check Passes left. Ask an admin for beta passes or top up a bundle.'], 402);
     }
 
@@ -161,11 +164,9 @@ try {
         ':created_at' => $current_manila_time,
     ]);
 
-    $database_connection->commit();
+    $database_connection->exec('COMMIT');
 } catch (Throwable $database_error) {
-    if ($database_connection->inTransaction()) {
-        $database_connection->rollBack();
-    }
+    $database_connection->exec('ROLLBACK');
     send_json_response(['error' => 'Could not create the live check request.'], 500);
 }
 

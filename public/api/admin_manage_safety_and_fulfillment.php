@@ -11,6 +11,7 @@ $current_user = require_authenticated_user($database_connection);
 if ((int)$current_user['is_admin'] !== 1) {
     send_json_response(['error' => 'Admin access required.'], 403);
 }
+require_valid_csrf_and_origin_for_post(true, true);
 
 $request_data = read_json_request_body();
 $admin_action = trim((string)($request_data['action'] ?? ''));
@@ -60,32 +61,37 @@ if ($admin_action === 'grant_beta_passes') {
     }
 
     $max_passes_allowed = (int)get_safety_setting_value($database_connection, 'max_passes_per_account', '20');
-    $database_connection->beginTransaction();
-    $user_lookup = $database_connection->prepare('SELECT user_id, check_pass_balance FROM user_accounts WHERE mobile_number = :mobile_number');
-    $user_lookup->execute([':mobile_number' => $target_mobile]);
-    $target_user = $user_lookup->fetch();
-    if (!$target_user) {
-        $database_connection->rollBack();
-        send_json_response(['error' => 'User account not found.'], 404);
-    }
-    if ((int)$target_user['check_pass_balance'] + $pass_count > $max_passes_allowed) {
-        $database_connection->rollBack();
-        send_json_response(['error' => "Account pass cap is {$max_passes_allowed} passes."], 422);
-    }
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $user_lookup = $database_connection->prepare('SELECT user_id, check_pass_balance FROM user_accounts WHERE mobile_number = :mobile_number');
+        $user_lookup->execute([':mobile_number' => $target_mobile]);
+        $target_user = $user_lookup->fetch();
+        if (!$target_user) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'User account not found.'], 404);
+        }
+        if ((int)$target_user['check_pass_balance'] + $pass_count > $max_passes_allowed) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => "Account pass cap is {$max_passes_allowed} passes."], 422);
+        }
 
-    $update_balance = $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :pass_count WHERE user_id = :user_id');
-    $update_balance->execute([':pass_count' => $pass_count, ':user_id' => (int)$target_user['user_id']]);
+        $update_balance = $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :pass_count WHERE user_id = :user_id');
+        $update_balance->execute([':pass_count' => $pass_count, ':user_id' => (int)$target_user['user_id']]);
 
-    $insert_ledger = $database_connection->prepare("
-        INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, created_at)
-        VALUES (:user_id, 'check_pass', 'beta_grant', :amount_delta, :created_at)
-    ");
-    $insert_ledger->execute([
-        ':user_id' => (int)$target_user['user_id'],
-        ':amount_delta' => $pass_count,
-        ':created_at' => $current_manila_time,
-    ]);
-    $database_connection->commit();
+        $insert_ledger = $database_connection->prepare("
+            INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, created_at)
+            VALUES (:user_id, 'check_pass', 'beta_grant', :amount_delta, :created_at)
+        ");
+        $insert_ledger->execute([
+            ':user_id' => (int)$target_user['user_id'],
+            ':amount_delta' => $pass_count,
+            ':created_at' => $current_manila_time,
+        ]);
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $grant_error) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response(['error' => 'Could not grant beta passes.'], 500);
+    }
     send_json_response(['status' => 'granted', 'mobile_number' => $target_mobile, 'added_passes' => $pass_count]);
 }
 
@@ -96,45 +102,64 @@ if ($admin_action === 'resolve_dispute') {
         send_json_response(['error' => 'Provide check ID and resolution (uphold_scout or refund_requester).'], 422);
     }
 
-    $database_connection->beginTransaction();
-    $lookup_dispute = $database_connection->prepare("
-        SELECT recon_request_id, requester_user_id, claimed_by_scout_id, pass_cost_count, scout_reward_points
-        FROM recon_requests
-        WHERE recon_request_id = :recon_request_id AND request_status = 'disputed'
-    ");
-    $lookup_dispute->execute([':recon_request_id' => $recon_request_id]);
-    $disputed_row = $lookup_dispute->fetch();
-    if (!$disputed_row) {
-        $database_connection->rollBack();
-        send_json_response(['error' => 'Disputed check not found.'], 404);
-    }
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $lookup_dispute = $database_connection->prepare("
+            SELECT recon_request_id, requester_user_id, claimed_by_scout_id, pass_cost_count, scout_reward_points
+            FROM recon_requests
+            WHERE recon_request_id = :recon_request_id AND request_status = 'disputed'
+        ");
+        $lookup_dispute->execute([':recon_request_id' => $recon_request_id]);
+        $disputed_row = $lookup_dispute->fetch();
+        if (!$disputed_row) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Disputed check not found.'], 404);
+        }
 
-    if ($resolution === 'uphold_scout') {
-        $database_connection->prepare("UPDATE recon_requests SET request_status = 'approved', resolved_at = :resolved_at WHERE recon_request_id = :id")
-            ->execute([':resolved_at' => $current_manila_time, ':id' => $recon_request_id]);
-        award_scout_clip_points_and_streak_bonus(
-            $database_connection,
-            (int)$disputed_row['claimed_by_scout_id'],
-            $recon_request_id,
-            (int)$disputed_row['scout_reward_points'],
-            $current_manila_time
-        );
-    } else {
-        $database_connection->prepare("UPDATE recon_requests SET request_status = 'expired', resolved_at = :resolved_at WHERE recon_request_id = :id")
-            ->execute([':resolved_at' => $current_manila_time, ':id' => $recon_request_id]);
-        $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
-            ->execute([':passes' => (int)$disputed_row['pass_cost_count'], ':uid' => (int)$disputed_row['requester_user_id']]);
-        $database_connection->prepare("
-            INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, created_at)
-            VALUES (:uid, 'check_pass', 'request_refund', :passes, :id, :created_at)
-        ")->execute([
-            ':uid' => (int)$disputed_row['requester_user_id'],
-            ':passes' => (int)$disputed_row['pass_cost_count'],
-            ':id' => $recon_request_id,
-            ':created_at' => $current_manila_time,
-        ]);
+        if ($resolution === 'uphold_scout') {
+            $uphold_update = $database_connection->prepare("
+                UPDATE recon_requests SET request_status = 'approved', resolved_at = :resolved_at
+                WHERE recon_request_id = :id AND request_status = 'disputed'
+            ");
+            $uphold_update->execute([':resolved_at' => $current_manila_time, ':id' => $recon_request_id]);
+            if ($uphold_update->rowCount() !== 1) {
+                $database_connection->exec('ROLLBACK');
+                send_json_response(['error' => 'Dispute was already resolved.'], 409);
+            }
+            award_scout_clip_points_and_streak_bonus(
+                $database_connection,
+                (int)$disputed_row['claimed_by_scout_id'],
+                $recon_request_id,
+                (int)$disputed_row['scout_reward_points'],
+                $current_manila_time
+            );
+        } else {
+            $refund_update = $database_connection->prepare("
+                UPDATE recon_requests SET request_status = 'expired', resolved_at = :resolved_at
+                WHERE recon_request_id = :id AND request_status = 'disputed'
+            ");
+            $refund_update->execute([':resolved_at' => $current_manila_time, ':id' => $recon_request_id]);
+            if ($refund_update->rowCount() !== 1) {
+                $database_connection->exec('ROLLBACK');
+                send_json_response(['error' => 'Dispute was already resolved.'], 409);
+            }
+            $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
+                ->execute([':passes' => (int)$disputed_row['pass_cost_count'], ':uid' => (int)$disputed_row['requester_user_id']]);
+            $database_connection->prepare("
+                INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, created_at)
+                VALUES (:uid, 'check_pass', 'request_refund', :passes, :id, :created_at)
+            ")->execute([
+                ':uid' => (int)$disputed_row['requester_user_id'],
+                ':passes' => (int)$disputed_row['pass_cost_count'],
+                ':id' => $recon_request_id,
+                ':created_at' => $current_manila_time,
+            ]);
+        }
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $resolve_error) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response(['error' => 'Could not resolve dispute.'], 500);
     }
-    $database_connection->commit();
     send_json_response(['status' => 'resolved', 'resolution' => $resolution]);
 }
 
@@ -256,15 +281,29 @@ if ($admin_action === 'review_pass_topup') {
         }
 
         if ($decision === 'approve') {
-            $database_connection->prepare("
+            $max_passes_cap = (int)get_safety_setting_value($database_connection, 'max_passes_per_account', '20');
+            $balance_check = $database_connection->prepare('SELECT check_pass_balance FROM user_accounts WHERE user_id = :user_id');
+            $balance_check->execute([':user_id' => (int)$topup_row['user_id']]);
+            $current_user_passes = (int)$balance_check->fetchColumn();
+            if (($current_user_passes + (int)$topup_row['pass_count']) > $max_passes_cap) {
+                $database_connection->exec('ROLLBACK');
+                send_json_response(['error' => "Approving this top-up would exceed the account cap of {$max_passes_cap} passes."], 422);
+            }
+
+            $approve_topup_update = $database_connection->prepare("
                 UPDATE manual_pass_bundle_topups
                 SET topup_status = 'approved', reviewed_by_admin_id = :admin_id, reviewed_at = :reviewed_at
-                WHERE topup_id = :topup_id
-            ")->execute([
+                WHERE topup_id = :topup_id AND topup_status = 'pending'
+            ");
+            $approve_topup_update->execute([
                 ':admin_id' => $admin_user_id,
                 ':reviewed_at' => $current_manila_time,
                 ':topup_id' => $topup_id,
             ]);
+            if ($approve_topup_update->rowCount() !== 1) {
+                $database_connection->exec('ROLLBACK');
+                send_json_response(['error' => 'Pass top-up was already reviewed.'], 409);
+            }
 
             $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :user_id')
                 ->execute([
@@ -282,15 +321,20 @@ if ($admin_action === 'review_pass_topup') {
                 ':created_at' => $current_manila_time,
             ]);
         } else {
-            $database_connection->prepare("
+            $reject_topup_update = $database_connection->prepare("
                 UPDATE manual_pass_bundle_topups
                 SET topup_status = 'rejected', reviewed_by_admin_id = :admin_id, reviewed_at = :reviewed_at
-                WHERE topup_id = :topup_id
-            ")->execute([
+                WHERE topup_id = :topup_id AND topup_status = 'pending'
+            ");
+            $reject_topup_update->execute([
                 ':admin_id' => $admin_user_id,
                 ':reviewed_at' => $current_manila_time,
                 ':topup_id' => $topup_id,
             ]);
+            if ($reject_topup_update->rowCount() !== 1) {
+                $database_connection->exec('ROLLBACK');
+                send_json_response(['error' => 'Pass top-up was already reviewed.'], 409);
+            }
         }
         $database_connection->exec('COMMIT');
         send_json_response(['status' => $decision === 'approve' ? 'approved' : 'rejected', 'topup_id' => $topup_id]);
@@ -308,46 +352,56 @@ if ($admin_action === 'review_spot_suggestion') {
     }
 
     $admin_user_id = (int)$current_user['user_id'];
-    $database_connection->beginTransaction();
-    $lookup = $database_connection->prepare("
-        SELECT suggestion_id, location_name, district_label, exterior_vantage_note, latitude, longitude
-        FROM community_spot_suggestions
-        WHERE suggestion_id = :suggestion_id AND suggestion_status = 'pending'
-    ");
-    $lookup->execute([':suggestion_id' => $suggestion_id]);
-    $suggestion = $lookup->fetch();
-    if (!$suggestion) {
-        $database_connection->rollBack();
-        send_json_response(['error' => 'Pending spot suggestion not found.'], 404);
-    }
-
-    if ($decision === 'approve') {
-        $insert_poi = $database_connection->prepare("
-            INSERT OR IGNORE INTO approved_points_of_interest
-                (location_name, district_label, exterior_vantage_note, latitude, longitude, allowed_radius_meters, is_active)
-            VALUES
-                (:location_name, :district_label, :exterior_vantage_note, :latitude, :longitude, 250, 1)
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $lookup = $database_connection->prepare("
+            SELECT suggestion_id, location_name, district_label, exterior_vantage_note, latitude, longitude
+            FROM community_spot_suggestions
+            WHERE suggestion_id = :suggestion_id AND suggestion_status = 'pending'
         ");
-        $insert_poi->execute([
-            ':location_name' => $suggestion['location_name'],
-            ':district_label' => $suggestion['district_label'],
-            ':exterior_vantage_note' => $suggestion['exterior_vantage_note'],
-            ':latitude' => $suggestion['latitude'],
-            ':longitude' => $suggestion['longitude'],
-        ]);
-    }
+        $lookup->execute([':suggestion_id' => $suggestion_id]);
+        $suggestion = $lookup->fetch();
+        if (!$suggestion) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Pending spot suggestion not found.'], 404);
+        }
 
-    $database_connection->prepare("
-        UPDATE community_spot_suggestions
-        SET suggestion_status = :status, reviewed_by_admin_id = :admin_id, reviewed_at = :reviewed_at
-        WHERE suggestion_id = :suggestion_id
-    ")->execute([
-        ':status' => $decision === 'approve' ? 'approved' : 'rejected',
-        ':admin_id' => $admin_user_id,
-        ':reviewed_at' => $current_manila_time,
-        ':suggestion_id' => $suggestion_id,
-    ]);
-    $database_connection->commit();
+        $update_suggestion = $database_connection->prepare("
+            UPDATE community_spot_suggestions
+            SET suggestion_status = :status, reviewed_by_admin_id = :admin_id, reviewed_at = :reviewed_at
+            WHERE suggestion_id = :suggestion_id AND suggestion_status = 'pending'
+        ");
+        $update_suggestion->execute([
+            ':status' => $decision === 'approve' ? 'approved' : 'rejected',
+            ':admin_id' => $admin_user_id,
+            ':reviewed_at' => $current_manila_time,
+            ':suggestion_id' => $suggestion_id,
+        ]);
+        if ($update_suggestion->rowCount() !== 1) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Spot suggestion was already reviewed.'], 409);
+        }
+
+        if ($decision === 'approve') {
+            $insert_poi = $database_connection->prepare("
+                INSERT OR IGNORE INTO approved_points_of_interest
+                    (location_name, district_label, exterior_vantage_note, latitude, longitude, allowed_radius_meters, is_active)
+                VALUES
+                    (:location_name, :district_label, :exterior_vantage_note, :latitude, :longitude, 250, 1)
+            ");
+            $insert_poi->execute([
+                ':location_name' => $suggestion['location_name'],
+                ':district_label' => $suggestion['district_label'],
+                ':exterior_vantage_note' => $suggestion['exterior_vantage_note'],
+                ':latitude' => $suggestion['latitude'],
+                ':longitude' => $suggestion['longitude'],
+            ]);
+        }
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $suggestion_error) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response(['error' => 'Could not review spot suggestion.'], 500);
+    }
     record_system_error_or_event_log(
         $database_connection,
         'info',

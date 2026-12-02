@@ -31,6 +31,10 @@ export interface UiCopyDictionary {
   sign_in: string;
   sign_out: string;
   search_placeholder: string;
+  zones_button_label: string;
+  legend_requestable_label: string;
+  legend_restricted_label: string;
+  legend_private_label: string;
   tag_labels: Record<ReconTag, string>;
 }
 
@@ -42,7 +46,7 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     tab_account: 'Account',
     tab_admin: 'Admin',
     where_am_i: 'Where am I',
-    step_pick_spot: '1. Tap anywhere on the map or pick a spot',
+    step_pick_spot: '1. Tap any green available area on the map',
     step_what_to_see: '2. What do you want to see?',
     step_note_label: '3. Specific part to film (optional, max 120 chars)',
     request_button: 'Request 3s clip · 1 pass',
@@ -53,6 +57,10 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     sign_in: 'Sign in',
     sign_out: 'Sign out',
     search_placeholder: 'Search any PH town, barangay, street, or bridge...',
+    zones_button_label: 'Zones',
+    legend_requestable_label: 'Available',
+    legend_restricted_label: 'Restricted',
+    legend_private_label: 'Private',
     tag_labels: {
       queue_length: 'Queue',
       street_flood_level: 'Flood',
@@ -69,7 +77,7 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     tab_account: 'Account',
     tab_admin: 'Admin',
     where_am_i: 'Nasaan ako',
-    step_pick_spot: '1. I-tap sa mapa o pumili ng spot',
+    step_pick_spot: '1. I-tap ang berdeng kalye o lugar sa mapa',
     step_what_to_see: '2. Ano ang gusto mong ipa-check?',
     step_note_label: '3. Specific na parte (optional, max 120 chars)',
     request_button: 'Humiling ng 3s clip · 1 pass',
@@ -80,6 +88,10 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     sign_in: 'Mag-sign in',
     sign_out: 'Mag-logout',
     search_placeholder: 'Maghanap ng bayan, barangay, kalye, o tulay sa PH...',
+    zones_button_label: 'Mga sona',
+    legend_requestable_label: 'Pwede',
+    legend_restricted_label: 'Bawal',
+    legend_private_label: 'Pribado',
     tag_labels: {
       queue_length: 'Pila',
       street_flood_level: 'Baha',

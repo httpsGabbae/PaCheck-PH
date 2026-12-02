@@ -22,9 +22,12 @@ $voucher_catalog_query = $database_connection->query("
 ");
 $available_egc_catalog = $voucher_catalog_query->fetchAll();
 
+$csrf_token = get_or_create_session_csrf_token();
+
 if (!isset($_SESSION['authenticated_user_id'])) {
     send_json_response([
         'authenticated' => false,
+        'csrf_token' => $csrf_token,
         'safety_status' => $safety_status,
         'available_egc_catalog' => $available_egc_catalog,
     ]);
@@ -147,6 +150,7 @@ if ((int)$current_user['is_admin'] === 1) {
 
 send_json_response([
     'authenticated' => true,
+    'csrf_token' => $csrf_token,
     'user' => [
         'user_id' => $current_user_id,
         'mobile_number' => $current_user['mobile_number'],

@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
 $current_user_id = (int)$current_user['user_id'];
 $request_data = read_json_request_body();
 $update_action = trim((string)($request_data['action'] ?? ''));

@@ -169,6 +169,10 @@ export class LiveCameraCaptureStudio {
     window.clearInterval(progress_timer_id);
     window.removeEventListener('deviceorientation', handle_device_orientation);
 
+    if (recorded_video_blob.size <= 1024) {
+      throw new Error('Recorded clip was empty. Allow camera access and hold steady for 3 seconds.');
+    }
+
     this.callbacks.on_progress_change(78, 'Uploading to privacy gate (blurring faces & stripping audio)...');
     const fresh_gps_fix = await this.callbacks.get_fresh_gps_fix();
 

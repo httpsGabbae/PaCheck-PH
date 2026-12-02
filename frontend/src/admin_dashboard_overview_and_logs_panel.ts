@@ -3,6 +3,10 @@ import {
   run_admin_operation,
 } from './micro_recon_api_client.js';
 import type { AdminDashboardResponse } from './micro_recon_api_types.js';
+import {
+  activate_modal_focus_trap,
+  release_modal_focus_trap,
+} from './mobile_bottom_sheet_and_modal_focus_controller.js';
 
 export interface AdminDashboardCallbacks {
   get_current_user_id: () => number | null;
@@ -501,12 +505,15 @@ export function initialize_admin_dashboard_controller(
     switch_dashboard_section(initial_section);
     backdrop.hidden = false;
     document.body.classList.add('has_open_modal');
+    const dashboard_dialog = get_required_element<HTMLElement>('admin_dashboard_shell');
+    activate_modal_focus_trap(dashboard_dialog, close_button);
     await load_and_render_dashboard_data();
   }
 
   function close_dashboard(): void {
     backdrop.hidden = true;
     document.body.classList.remove('has_open_modal');
+    release_modal_focus_trap();
   }
 
   // Navigation & Close Listeners

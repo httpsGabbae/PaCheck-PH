@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
 $request_data = read_json_request_body();
 $recon_request_id = (int)($request_data['recon_request_id'] ?? 0);
 $decision = trim((string)($request_data['decision'] ?? ''));
@@ -19,7 +20,7 @@ if ($recon_request_id <= 0 || !in_array($decision, ['approve', 'dispute'], true)
     send_json_response(['error' => 'Specify a valid check ID and decision (approve or dispute).'], 422);
 }
 
-$database_connection->beginTransaction();
+$database_connection->exec('BEGIN IMMEDIATE');
 try {
     $lookup_query = $database_connection->prepare("
         SELECT recon_request_id, claimed_by_scout_id, scout_reward_points, request_status
@@ -35,7 +36,7 @@ try {
     $submitted_request = $lookup_query->fetch();
 
     if (!$submitted_request) {
-        $database_connection->rollBack();
+        $database_connection->exec('ROLLBACK');
         send_json_response(['error' => 'Submitted clip not found or already resolved.'], 409);
     }
 
@@ -50,6 +51,11 @@ try {
             ':recon_request_id' => $recon_request_id,
         ]);
 
+        if ($approve_query->rowCount() !== 1) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Submitted clip was already resolved.'], 409);
+        }
+
         $award_summary = award_scout_clip_points_and_streak_bonus(
             $database_connection,
             (int)$submitted_request['claimed_by_scout_id'],
@@ -58,7 +64,7 @@ try {
             $current_manila_time
         );
 
-        $database_connection->commit();
+        $database_connection->exec('COMMIT');
         $bonus_note = $award_summary['streak_bonus_points'] > 0
             ? " (+{$award_summary['streak_bonus_points']} streak bonus!)"
             : '';
@@ -69,8 +75,20 @@ try {
         ]);
     }
 
-    if ((int)$current_user['dispute_count_last_30_days'] >= 3) {
-        $database_connection->rollBack();
+    $thirty_days_ago = date('Y-m-d H:i:s', time() - (30 * 86400));
+    $rolling_dispute_query = $database_connection->prepare("
+        SELECT COUNT(*) FROM recon_requests
+        WHERE requester_user_id = :requester_user_id
+          AND dispute_reason IS NOT NULL
+          AND created_at >= :thirty_days_ago
+    ");
+    $rolling_dispute_query->execute([
+        ':requester_user_id' => $requester_user_id,
+        ':thirty_days_ago' => $thirty_days_ago,
+    ]);
+    $rolling_dispute_count = (int)$rolling_dispute_query->fetchColumn();
+    if ($rolling_dispute_count >= 3) {
+        $database_connection->exec('ROLLBACK');
         send_json_response(['error' => 'Monthly dispute limit (3) reached. Contact support for manual help.'], 429);
     }
 
@@ -89,21 +107,27 @@ try {
         ':recon_request_id' => $recon_request_id,
     ]);
 
-    $increment_disputes = $database_connection->prepare("
+    if ($mark_disputed_query->rowCount() !== 1) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response(['error' => 'Submitted clip was already resolved.'], 409);
+    }
+
+    $sync_disputes = $database_connection->prepare("
         UPDATE user_accounts
-        SET dispute_count_last_30_days = dispute_count_last_30_days + 1
+        SET dispute_count_last_30_days = :rolling_count
         WHERE user_id = :requester_user_id
     ");
-    $increment_disputes->execute([':requester_user_id' => $requester_user_id]);
+    $sync_disputes->execute([
+        ':rolling_count' => $rolling_dispute_count + 1,
+        ':requester_user_id' => $requester_user_id,
+    ]);
 
-    $database_connection->commit();
+    $database_connection->exec('COMMIT');
     send_json_response([
         'status' => 'disputed',
         'message' => 'Flagged for admin review. Scout points are held until verification finishes.',
     ]);
 } catch (Throwable $database_error) {
-    if ($database_connection->inTransaction()) {
-        $database_connection->rollBack();
-    }
+    $database_connection->exec('ROLLBACK');
     send_json_response(['error' => 'Could not save your clip decision.'], 500);
 }

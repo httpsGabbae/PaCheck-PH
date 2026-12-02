@@ -11,10 +11,13 @@ $request_data = read_json_request_body();
 $auth_action = trim((string)($request_data['action'] ?? 'login'));
 
 if ($auth_action === 'logout') {
+    require_valid_csrf_and_origin_for_post(true, isset($_SESSION['authenticated_user_id']));
     $_SESSION = [];
     session_destroy();
     send_json_response(['status' => 'signed_out']);
 }
+
+require_valid_csrf_and_origin_for_post(true, false);
 
 $raw_login_identifier = trim((string)($request_data['mobile_number'] ?? ''));
 $is_fixed_admin_login = ($auth_action === 'login' && strtolower($raw_login_identifier) === 'admin');
@@ -36,6 +39,16 @@ $current_manila_time = date('Y-m-d H:i:s');
 $client_ip_address = get_client_ip_address();
 
 if ($auth_action === 'register') {
+    if (!is_local_development_environment()) {
+        enforce_sqlite_rate_limit(
+            $database_connection,
+            'register_ip:' . $client_ip_address,
+            6,
+            3600,
+            'Too many account registrations from this network. Please try again later.'
+        );
+    }
+
     $display_name = trim((string)($request_data['display_name'] ?? ''));
     if (strlen($display_name) < 2 || strlen($display_name) > 60) {
         send_json_response(['error' => 'Display name must be between 2 and 60 characters.'], 422);
@@ -49,37 +62,43 @@ if ($auth_action === 'register') {
 
     // Phase-1 Zero-Money Beta grants 3 free non-withdrawable Check Passes on signup.
     $starting_beta_passes = 3;
-    $database_connection->beginTransaction();
-    $insert_user_query = $database_connection->prepare("
-        INSERT INTO user_accounts
-            (mobile_number, password_hash, display_name, check_pass_balance, earned_reward_points, last_ip_address, device_fingerprint_hash, created_at)
-        VALUES
-            (:mobile_number, :password_hash, :display_name, :starting_passes, 0, :ip_address, :device_hash, :created_at)
-    ");
-    $insert_user_query->execute([
-        ':mobile_number' => $mobile_number,
-        ':password_hash' => password_hash($raw_password, PASSWORD_DEFAULT),
-        ':display_name' => $display_name,
-        ':starting_passes' => $starting_beta_passes,
-        ':ip_address' => $client_ip_address,
-        ':device_hash' => $device_fingerprint !== '' ? hash('sha256', $device_fingerprint) : null,
-        ':created_at' => $current_manila_time,
-    ]);
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $insert_user_query = $database_connection->prepare("
+            INSERT INTO user_accounts
+                (mobile_number, password_hash, display_name, check_pass_balance, earned_reward_points, last_ip_address, device_fingerprint_hash, created_at)
+            VALUES
+                (:mobile_number, :password_hash, :display_name, :starting_passes, 0, :ip_address, :device_hash, :created_at)
+        ");
+        $insert_user_query->execute([
+            ':mobile_number' => $mobile_number,
+            ':password_hash' => password_hash($raw_password, PASSWORD_DEFAULT),
+            ':display_name' => $display_name,
+            ':starting_passes' => $starting_beta_passes,
+            ':ip_address' => $client_ip_address,
+            ':device_hash' => $device_fingerprint !== '' ? hash('sha256', $device_fingerprint) : null,
+            ':created_at' => $current_manila_time,
+        ]);
 
-    $new_user_id = (int)$database_connection->lastInsertId();
-    $insert_beta_ledger = $database_connection->prepare("
-        INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, created_at)
-        VALUES (:user_id, 'check_pass', 'beta_grant', :amount_delta, :created_at)
-    ");
-    $insert_beta_ledger->execute([
-        ':user_id' => $new_user_id,
-        ':amount_delta' => $starting_beta_passes,
-        ':created_at' => $current_manila_time,
-    ]);
-    $database_connection->commit();
+        $new_user_id = (int)$database_connection->lastInsertId();
+        $insert_beta_ledger = $database_connection->prepare("
+            INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, created_at)
+            VALUES (:user_id, 'check_pass', 'beta_grant', :amount_delta, :created_at)
+        ");
+        $insert_beta_ledger->execute([
+            ':user_id' => $new_user_id,
+            ':amount_delta' => $starting_beta_passes,
+            ':created_at' => $current_manila_time,
+        ]);
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $registration_error) {
+        $database_connection->exec('ROLLBACK');
+        send_json_response(['error' => 'That mobile number is already registered or could not be saved.'], 409);
+    }
 
     session_regenerate_id(true);
     $_SESSION['authenticated_user_id'] = $new_user_id;
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
     send_json_response([
         'status' => 'registered',
@@ -87,7 +106,18 @@ if ($auth_action === 'register') {
         'display_name' => $display_name,
         'check_pass_balance' => $starting_beta_passes,
         'earned_reward_points' => 0,
+        'csrf_token' => $_SESSION['csrf_token'],
     ], 201);
+}
+
+$failed_login_account_bucket = 'login_fail_acct:' . $mobile_number;
+$failed_login_ip_bucket = 'login_fail_ip:' . $client_ip_address;
+if (
+    check_sqlite_rate_limit_exceeded($database_connection, $failed_login_account_bucket, 6, 300)
+    || check_sqlite_rate_limit_exceeded($database_connection, $failed_login_ip_bucket, 20, 300)
+) {
+    header('Retry-After: 60');
+    send_json_response(['error' => 'Too many failed sign-in attempts. Wait a few minutes before trying again.'], 429);
 }
 
 $lookup_user_query = $database_connection->prepare("
@@ -100,6 +130,8 @@ $lookup_user_query->execute([':mobile_number' => $mobile_number]);
 $matched_user = $lookup_user_query->fetch();
 
 if (!$matched_user || !password_verify($raw_password, (string)$matched_user['password_hash'])) {
+    record_sqlite_rate_limit_event($database_connection, $failed_login_account_bucket, 300);
+    record_sqlite_rate_limit_event($database_connection, $failed_login_ip_bucket, 300);
     send_json_response(['error' => 'Incorrect mobile number or password.'], 401);
 }
 if ((int)$matched_user['is_account_suspended'] === 1) {
@@ -120,6 +152,7 @@ $update_login_metadata->execute([
 
 session_regenerate_id(true);
 $_SESSION['authenticated_user_id'] = (int)$matched_user['user_id'];
+$_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
 send_json_response([
     'status' => 'signed_in',
@@ -128,4 +161,5 @@ send_json_response([
     'check_pass_balance' => (int)$matched_user['check_pass_balance'],
     'earned_reward_points' => (int)$matched_user['earned_reward_points'],
     'is_admin' => (int)$matched_user['is_admin'] === 1,
+    'csrf_token' => $_SESSION['csrf_token'],
 ]);

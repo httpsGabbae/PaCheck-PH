@@ -14,15 +14,55 @@ function load_external_api_keys_config(): array
         $file_values = [];
     }
 
+    $app_env_value = strtolower(trim((string)(getenv('PCPH_APP_ENV') ?: ($file_values['app_env'] ?? 'production'))));
+    $admin_initial_password = trim((string)(getenv('PCPH_ADMIN_INITIAL_PASSWORD') ?: ($file_values['admin_initial_password'] ?? '')));
     $gemini_env_key = trim((string)(getenv('PCPH_GEMINI_API_KEY') ?: getenv('SILIP_GEMINI_API_KEY') ?: ''));
     $gemini_env_model = trim((string)(getenv('PCPH_GEMINI_MODEL') ?: getenv('SILIP_GEMINI_MODEL') ?: ''));
-    $mapbox_env_token = trim((string)(getenv('PCPH_MAPBOX_ACCESS_TOKEN') ?: getenv('SILIP_MAPBOX_ACCESS_TOKEN') ?: ''));
+
+    // Default to 100% free OpenStreetMap street map + Nominatim/Photon (no card or Mapbox account required).
+    // Opt into Mapbox only when PCPH_USE_MAPBOX=1 is explicitly enabled.
+    $use_mapbox_env = trim((string)(getenv('PCPH_USE_MAPBOX') ?: ''));
+    $use_mapbox = $use_mapbox_env !== ''
+        ? in_array(strtolower($use_mapbox_env), ['1', 'true', 'yes'], true)
+        : !empty($file_values['use_mapbox']);
+
+    $mapbox_legacy_token = $use_mapbox
+        ? trim((string)(getenv('PCPH_MAPBOX_ACCESS_TOKEN') ?: getenv('SILIP_MAPBOX_ACCESS_TOKEN') ?: ($file_values['mapbox_access_token'] ?? '')))
+        : '';
+    $mapbox_public_token = $use_mapbox
+        ? trim((string)(getenv('PCPH_MAPBOX_PUBLIC_TOKEN') ?: ($file_values['mapbox_public_token'] ?? '')))
+        : '';
+    $mapbox_server_token = $use_mapbox
+        ? trim((string)(getenv('PCPH_MAPBOX_SERVER_TOKEN') ?: ($file_values['mapbox_server_token'] ?? '')))
+        : '';
+    $mapbox_permanent_env = trim((string)(getenv('PCPH_MAPBOX_PERMANENT_GEOCODING') ?: ''));
+    $mapbox_permanent_geocoding = $mapbox_permanent_env !== ''
+        ? in_array(strtolower($mapbox_permanent_env), ['1', 'true', 'yes'], true)
+        : !empty($file_values['mapbox_permanent_geocoding']);
+
+    $raw_trusted_proxies = getenv('PCPH_TRUSTED_PROXY_IPS');
+    if ($raw_trusted_proxies !== false && trim((string)$raw_trusted_proxies) !== '') {
+        $trusted_proxy_ips = array_values(array_filter(array_map('trim', explode(',', (string)$raw_trusted_proxies))));
+    } elseif (is_array($file_values['trusted_proxy_ips'] ?? null)) {
+        $trusted_proxy_ips = array_values(array_filter(array_map('trim', $file_values['trusted_proxy_ips'])));
+    } else {
+        $trusted_proxy_ips = [];
+    }
+
+    $contact_email = trim((string)(getenv('PCPH_CONTACT_EMAIL') ?: ($file_values['contact_email'] ?? 'support@pacheck.ph')));
 
     $cached_config = [
+        'app_env' => $app_env_value !== '' ? $app_env_value : 'production',
+        'admin_initial_password' => $admin_initial_password,
         'gemini_api_key' => $gemini_env_key !== '' ? $gemini_env_key : trim((string)($file_values['gemini_api_key'] ?? '')),
         'gemini_model' => $gemini_env_model !== '' ? $gemini_env_model : trim((string)($file_values['gemini_model'] ?? 'gemini-flash-lite-latest')),
         'gemini_fallback_model' => trim((string)($file_values['gemini_fallback_model'] ?? 'gemini-3.1-flash-lite-preview')),
-        'mapbox_access_token' => $mapbox_env_token !== '' ? $mapbox_env_token : trim((string)($file_values['mapbox_access_token'] ?? '')),
+        'mapbox_access_token' => $mapbox_legacy_token,
+        'mapbox_public_token' => $mapbox_public_token !== '' ? $mapbox_public_token : $mapbox_legacy_token,
+        'mapbox_server_token' => $mapbox_server_token !== '' ? $mapbox_server_token : $mapbox_legacy_token,
+        'mapbox_permanent_geocoding' => $mapbox_permanent_geocoding,
+        'trusted_proxy_ips' => $trusted_proxy_ips,
+        'contact_email' => $contact_email !== '' ? $contact_email : 'support@pacheck.ph',
     ];
 
     return $cached_config;
@@ -63,9 +103,53 @@ function build_coordinate_cell_key(float $latitude, float $longitude): string
 function lookup_cached_restricted_area_verdict(PDO $database_connection, float $latitude, float $longitude): ?array
 {
     ensure_ai_restricted_area_cache_table($database_connection);
-    $cell_key = build_coordinate_cell_key($latitude, $longitude);
     $expiry_cutoff = date('Y-m-d H:i:s', time() - (7 * 86400));
 
+    // First enforce bounding-box containment (with a small ~8m border-snap margin so hairline edge taps never slip through).
+    // Compare directly against REAL columns so SQLite always uses numeric affinity.
+    $border_margin_degrees = 0.00008;
+    $box_containment_query = $database_connection->prepare("
+        SELECT zone_kind, zone_label, reason_text, south_lat, north_lat, west_lng, east_lng, verified_by
+        FROM ai_restricted_area_cache
+        WHERE is_allowed = 0
+          AND south_lat IS NOT NULL
+          AND north_lat IS NOT NULL
+          AND west_lng IS NOT NULL
+          AND east_lng IS NOT NULL
+          AND south_lat <= :lat_plus_margin
+          AND north_lat >= :lat_minus_margin
+          AND west_lng <= :lng_plus_margin
+          AND east_lng >= :lng_minus_margin
+          AND cached_at >= :expiry_cutoff
+        ORDER BY CASE WHEN zone_kind = 'restricted' THEN 0 ELSE 1 END, cached_at DESC
+        LIMIT 1
+    ");
+    $box_containment_query->execute([
+        ':lat_plus_margin' => $latitude + $border_margin_degrees,
+        ':lat_minus_margin' => $latitude - $border_margin_degrees,
+        ':lng_plus_margin' => $longitude + $border_margin_degrees,
+        ':lng_minus_margin' => $longitude - $border_margin_degrees,
+        ':expiry_cutoff' => $expiry_cutoff,
+    ]);
+    $containing_blocked_box = $box_containment_query->fetch();
+    if ($containing_blocked_box) {
+        $zone_kind = ((string)$containing_blocked_box['zone_kind'] === 'private') ? 'private' : 'restricted';
+        return [
+            'allowed' => false,
+            'error' => (string)$containing_blocked_box['reason_text'],
+            'restricted_zone_kind' => $zone_kind,
+            'restricted_zone_label' => (string)$containing_blocked_box['zone_label'],
+            'restricted_zone_bounds' => [
+                (float)$containing_blocked_box['south_lat'],
+                (float)$containing_blocked_box['north_lat'],
+                (float)$containing_blocked_box['west_lng'],
+                (float)$containing_blocked_box['east_lng'],
+            ],
+            'verified_by' => (string)$containing_blocked_box['verified_by'] . '_cached',
+        ];
+    }
+
+    $cell_key = build_coordinate_cell_key($latitude, $longitude);
     $lookup_query = $database_connection->prepare("
         SELECT is_allowed, zone_kind, zone_label, district_label, reason_text,
                south_lat, north_lat, west_lng, east_lng, verified_by
@@ -195,7 +279,8 @@ function list_cached_ai_restricted_zone_boxes(PDO $database_connection): array
 
 function build_bounds_from_radius_meters(float $latitude, float $longitude, int $radius_meters): array
 {
-    $clamped_radius = max(55, min(350, $radius_meters));
+    // Clamp AI-generated point boxes tightly (22m–45m radius) so they cover the site without swallowing adjacent green areas.
+    $clamped_radius = max(22, min(45, $radius_meters));
     $lat_delta = $clamped_radius / 111320.0;
     $cos_lat = max(0.2, cos(deg2rad($latitude)));
     $lng_delta = $clamped_radius / (111320.0 * $cos_lat);
@@ -229,8 +314,8 @@ function fetch_mapbox_place_and_landuse_context(float $latitude, float $longitud
 
     $reverse_handle = curl_init($reverse_url);
     $tilequery_handle = curl_init($tilequery_url);
-    configure_verified_https_curl($reverse_handle, 6);
-    configure_verified_https_curl($tilequery_handle, 6);
+    configure_verified_https_curl($reverse_handle, 4);
+    configure_verified_https_curl($tilequery_handle, 4);
 
     $multi_handle = curl_multi_init();
     curl_multi_add_handle($multi_handle, $reverse_handle);
@@ -291,7 +376,7 @@ function fetch_mapbox_place_and_landuse_context(float $latitude, float $longitud
         $min_lat = (float)$primary_props['bbox'][1];
         $max_lng = (float)$primary_props['bbox'][2];
         $max_lat = (float)$primary_props['bbox'][3];
-        if (($max_lat - $min_lat) <= 0.025 && ($max_lng - $min_lng) <= 0.025) {
+        if (($max_lat - $min_lat) <= 0.0012 && ($max_lng - $min_lng) <= 0.0012) {
             $mapbox_bbox = [$min_lat, $max_lat, $min_lng, $max_lng];
         }
     }
@@ -346,11 +431,20 @@ function fetch_mapbox_place_and_landuse_context(float $latitude, float $longitud
         }
     }
 
+    $tilequery_place_label = '';
+    foreach ($nearby_pois as $poi_entry) {
+        if ((int)($poi_entry['distance_meters'] ?? 999) <= 45 && trim((string)($poi_entry['name'] ?? '')) !== '') {
+            $tilequery_place_label = trim((string)$poi_entry['name']);
+            break;
+        }
+    }
+
     return [
         'source' => 'mapbox',
         'country_code' => $country_code,
         'feature_type' => $feature_type,
         'road_or_place_name' => $road_or_place_name,
+        'tilequery_place_label' => $tilequery_place_label,
         'barangay_name' => $barangay_name,
         'city_or_town_name' => $city_or_town_name !== '' ? $city_or_town_name : 'Philippines',
         'full_address' => $full_address,
@@ -432,7 +526,7 @@ function classify_philippines_spot_with_gemini_api(
             urlencode($gemini_api_key)
         );
         $curl_handle = curl_init($endpoint_url);
-        configure_verified_https_curl($curl_handle, 10);
+        configure_verified_https_curl($curl_handle, 6);
         curl_setopt($curl_handle, CURLOPT_POST, true);
         curl_setopt($curl_handle, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
         curl_setopt($curl_handle, CURLOPT_POSTFIELDS, $request_body);

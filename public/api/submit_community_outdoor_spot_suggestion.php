@@ -8,6 +8,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 
 $current_user = require_authenticated_user($database_connection);
+require_valid_csrf_and_origin_for_post(true, true);
 $request_data = read_json_request_body();
 
 $location_name = trim((string)($request_data['location_name'] ?? ''));
@@ -24,9 +25,10 @@ if ($latitude === null || $longitude === null) {
     send_json_response(['error' => 'Tap the map first so the suggested spot has exact coordinates.'], 422);
 }
 
-$pin_validation = reverse_geocode_and_validate_philippines_pin($latitude, $longitude);
+$pin_validation = reverse_geocode_and_validate_philippines_pin($latitude, $longitude, $database_connection);
 if (empty($pin_validation['allowed'])) {
-    send_json_response(['error' => (string)($pin_validation['error'] ?? 'That location cannot be suggested.')], 403);
+    $error_status = !empty($pin_validation['service_unavailable']) ? 503 : 403;
+    send_json_response(['error' => (string)($pin_validation['error'] ?? 'That location cannot be suggested.')], $error_status);
 }
 
 $note_safety_error = validate_requester_note_safety($location_name . ' ' . $exterior_vantage_note);

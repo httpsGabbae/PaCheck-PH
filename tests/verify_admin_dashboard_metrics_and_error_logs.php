@@ -10,19 +10,31 @@ $admin_cookie = sys_get_temp_dir() . '/pcph_dash_admin_' . bin2hex(random_bytes(
 
 function call_api(string $url, string $method, string $cookie_path, ?array $payload = null): array
 {
+    static $csrf_tokens_by_cookie = [];
     $curl = curl_init($url);
     curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
     curl_setopt($curl, CURLOPT_CUSTOMREQUEST, $method);
     curl_setopt($curl, CURLOPT_COOKIEJAR, $cookie_path);
     curl_setopt($curl, CURLOPT_COOKIEFILE, $cookie_path);
+    $headers = [];
+    if ($method === 'POST' && !empty($csrf_tokens_by_cookie[$cookie_path])) {
+        $headers[] = 'X-PCPH-CSRF-Token: ' . $csrf_tokens_by_cookie[$cookie_path];
+    }
     if ($payload !== null) {
-        curl_setopt($curl, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
+        $headers[] = 'Content-Type: application/json';
         curl_setopt($curl, CURLOPT_POSTFIELDS, json_encode($payload));
+    }
+    if (!empty($headers)) {
+        curl_setopt($curl, CURLOPT_HTTPHEADER, $headers);
     }
     $body = (string)curl_exec($curl);
     $status = (int)curl_getinfo($curl, CURLINFO_HTTP_CODE);
     curl_close($curl);
-    return ['status' => $status, 'json' => json_decode($body, true)];
+    $decoded = json_decode($body, true);
+    if (is_array($decoded) && !empty($decoded['csrf_token']) && is_string($decoded['csrf_token'])) {
+        $csrf_tokens_by_cookie[$cookie_path] = $decoded['csrf_token'];
+    }
+    return ['status' => $status, 'json' => $decoded];
 }
 
 function assert_pass(bool $condition, string $label): void

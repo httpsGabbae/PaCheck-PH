@@ -3,6 +3,19 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_user.php';
 
+$api_keys_config = load_external_api_keys_config();
+$public_mapbox_token = (string)($api_keys_config['mapbox_public_token'] ?? '');
+$current_session_user_id = isset($_SESSION['authenticated_user_id']) ? (int)$_SESSION['authenticated_user_id'] : 0;
+
+// Unauthenticated landing visitors receive only the public browser map token—never open requests, notes, or scout counts.
+if ($current_session_user_id <= 0) {
+    send_json_response([
+        'points_of_interest' => [],
+        'restricted_zones' => [],
+        'mapbox_access_token' => $public_mapbox_token,
+    ]);
+}
+
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
 $locations_query = $database_connection->query("
@@ -105,7 +118,6 @@ foreach ($approved_locations as $location_row) {
     ];
 }
 
-$api_keys_config = load_external_api_keys_config();
 $combined_restricted_zones = array_merge(
     get_known_restricted_zone_boxes(),
     list_cached_ai_restricted_zone_boxes($database_connection)
@@ -114,5 +126,5 @@ $combined_restricted_zones = array_merge(
 send_json_response([
     'points_of_interest' => $enriched_locations,
     'restricted_zones' => $combined_restricted_zones,
-    'mapbox_access_token' => (string)($api_keys_config['mapbox_access_token'] ?? ''),
+    'mapbox_access_token' => $public_mapbox_token,
 ]);

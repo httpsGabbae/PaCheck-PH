@@ -1,4 +1,5 @@
 private_storage/external_api_keys_config.php
+private_storage/.last_maintenance_epoch
 private_storage/*.sqlite
 private_storage/*.sqlite-*
 private_storage/blurred_recon_videos/*
