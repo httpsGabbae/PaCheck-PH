@@ -2,19 +2,18 @@ import type * as LeafletNamespace from 'leaflet';
 
 declare const L: typeof LeafletNamespace;
 
-export interface PhilippineLiveSpotPin {
+export interface PhilippineCityPin {
   city_label: string;
-  sample_verdict: string;
   latitude: number;
   longitude: number;
 }
 
-const PHILIPPINE_HERO_SPOTS: PhilippineLiveSpotPin[] = [
-  { city_label: 'Baguio', sample_verdict: 'Session Rd · Clear', latitude: 16.4023, longitude: 120.596 },
-  { city_label: 'Metro Manila', sample_verdict: 'EDSA Ortigas · Short queue', latitude: 14.5875, longitude: 121.0567 },
-  { city_label: 'Iloilo', sample_verdict: 'Diversion Rd · Dry', latitude: 10.7202, longitude: 122.5621 },
-  { city_label: 'Cebu', sample_verdict: 'IT Park · Moderate line', latitude: 10.3304, longitude: 123.9064 },
-  { city_label: 'Davao', sample_verdict: 'Roxas Ave · Light traffic', latitude: 7.0731, longitude: 125.6128 },
+const PHILIPPINE_HERO_CITIES: PhilippineCityPin[] = [
+  { city_label: 'Baguio', latitude: 16.4023, longitude: 120.596 },
+  { city_label: 'Metro Manila', latitude: 14.5875, longitude: 121.0567 },
+  { city_label: 'Iloilo', latitude: 10.7202, longitude: 122.5621 },
+  { city_label: 'Cebu', latitude: 10.3304, longitude: 123.9064 },
+  { city_label: 'Davao', latitude: 7.0731, longitude: 125.6128 },
 ];
 
 // Ocean mask colors matching Mapbox and free OpenStreetMap street tiles in Light/Dark modes
@@ -179,8 +178,8 @@ export function initialize_interactive_philippines_landing_map(
     }
   }
 
-  // Real geographic pulsing emerald city pins across the Philippines
-  PHILIPPINE_HERO_SPOTS.forEach((spot) => {
+  // Clickable city markers across the Philippines (no fake status labels)
+  PHILIPPINE_HERO_CITIES.forEach((city_pin) => {
     const pulse_icon = L.divIcon({
       className: 'hero_real_map_pin_wrapper',
       html: '<span class="hero_real_pin_ripple"></span><span class="hero_real_pin_core"></span>',
@@ -188,9 +187,9 @@ export function initialize_interactive_philippines_landing_map(
       iconAnchor: [10, 10],
     });
 
-    const marker = L.marker([spot.latitude, spot.longitude], { icon: pulse_icon }).addTo(landing_map);
+    const marker = L.marker([city_pin.latitude, city_pin.longitude], { icon: pulse_icon }).addTo(landing_map);
     marker.bindTooltip(
-      `<strong>${spot.city_label}</strong><br>${spot.sample_verdict}<br><span style="opacity:0.75">Tap to sign in and check live</span>`,
+      `<strong>${city_pin.city_label}</strong><br><span style="opacity:0.78">Sign in to check</span>`,
       {
         direction: 'top',
         offset: [0, -10],

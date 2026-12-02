@@ -173,8 +173,8 @@ function set_auth_modal_mode(mode) {
         ? 'Create your PaCheck PH account'
         : 'Sign in to PaCheck PH';
     get_element('auth_modal_subheading').textContent = is_register
-        ? 'Start with 3 free beta Check Passes to verify any public Philippine street.'
-        : 'Enter your Philippine mobile number to access the live street map.';
+        ? 'New pilot accounts start with 3 free Check Passes.'
+        : 'Enter your Philippine mobile number to open the map.';
     get_element('register_name_group').hidden = !is_register;
     get_element('register_confirm_password_group').hidden = !is_register;
     get_element('register_terms_consent_row').hidden = !is_register;

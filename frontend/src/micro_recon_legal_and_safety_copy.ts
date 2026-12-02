@@ -6,39 +6,39 @@ export interface LegalDocumentSection {
 
 export const LEGAL_AND_SAFETY_DOCUMENTS: Record<'how_it_works' | 'terms' | 'privacy', LegalDocumentSection> = {
   how_it_works: {
-    title: 'How PaCheck PH (PCPH) works safely',
+    title: 'Safety guide',
     summary:
-      'PaCheck PH connects commuters who want a fresh 3-second view of a public outdoor spot with nearby people already standing within 200 meters.',
+      'PaCheck PH is in pilot testing. It connects people who want a quick 3-second look at a public street with another user who is already nearby.',
     bullet_points: [
-      'Choose an approved public outdoor spot on the map (station entrances, sidewalks, flood corners) and pick one of six structured check tags.',
-      'Spend 1 Check Pass. If no nearby scout claims the spot within 15 minutes, your pass is returned automatically.',
-      'A nearby scout records a live, muted 3-second clip directly from their camera (gallery uploads are disabled).',
-      'Our server strips all audio, checks for safety, blurs bystander faces, and deletes the raw file immediately before you watch.',
-      'Approve the clip to award the scout 15 points (redeemable for Globe/Smart/DITO prepaid load or merchant eGCs). Clips auto-delete after 24 hours.',
+      'Pick a public outdoor spot on the map (such as a road, sidewalk, or station entrance) and select what you want checked: queue, flood, open status, crowd, traffic, or weather.',
+      'Each request uses 1 Check Pass. If nobody nearby claims it within 15 minutes, the pass returns automatically.',
+      'A nearby Scout within about 200 to 300 meters films a live, silent 3-second clip directly from their phone camera. Gallery uploads are blocked.',
+      'Before the clip is shown, audio is removed, detected faces are blurred, and the raw upload is deleted right away.',
+      'Approve the clip once you have watched it, or flag it if it looks wrong or unsafe. Every clip is deleted automatically after 24 hours.',
     ],
   },
   terms: {
-    title: 'Terms of use & two-bucket reward rules',
+    title: 'Pilot terms',
     summary:
-      'By creating an account on PaCheck PH (PCPH), you agree to strict outdoor-only filming rules and our separation between requester Check Passes and scout reward points.',
+      'By creating an account during the PaCheck PH pilot, you agree to keep all filming strictly outdoors in public areas and to follow these pilot rules.',
     bullet_points: [
-      'Check Passes (Requester bucket): Closed-loop digital service vouchers usable solely inside PaCheck PH. Passes are non-refundable to cash, non-transferable, and can never be withdrawn.',
-      'Scout Reward Points (Contributor bucket): Cannot be purchased with cash. Points are earned strictly by completing verified 3-second checks and redeemed for prepaid mobile load or third-party merchant e-gift certificates.',
-      'Independent contributors: Scouts choose when and whether to claim a spot. There are no shifts, quotas, uniforms, or employment relationship.',
-      'Outdoor public spots only: Never enter private premises, film inside malls/banks/schools/homes, or argue with security guards. Use "Guard asked me to stop" anytime for a zero-penalty cancel.',
-      'Safety hours & weather pauses: Requests close automatically during curfew hours (default 10:00 PM to 5:00 AM PHT) and during active typhoon warnings.',
+      'Pilot Check Passes: Passes are used only inside PaCheck PH to request street clips. They have no cash value, cannot be transferred, and cannot be withdrawn.',
+      'Pilot Scout Points: Points are earned inside the app when your 3-second clips are approved. They cannot be bought or withdrawn as cash.',
+      'Voluntary participation: Scouts decide if and when to accept a nearby request. There are no schedules, quotas, uniforms, or employment terms.',
+      'Public outdoor areas only: Never enter private property or film inside homes, subdivisions, malls, banks, hospitals, schools, or restricted sites. If a security guard asks you to stop, tap "Guard asked me to stop" to cancel with no penalty.',
+      'Curfew and bad weather pauses: Requests pause automatically during late-night curfew hours (10:00 PM to 5:00 AM PHT by default) and during typhoon or severe weather pauses.',
     ],
   },
   privacy: {
-    title: 'Data privacy & anti-wiretapping notice (RA 10173 & RA 4200)',
+    title: 'Privacy notice (RA 10173 & RA 4200)',
     summary:
-      'PaCheck PH is engineered for data minimization so everyday visual checks protect bystanders and scouts.',
+      'PaCheck PH limits what gets recorded and stored so quick street checks respect bystanders and contributors.',
     bullet_points: [
-      'Zero audio recording (RA 4200): Microphone access is never requested, and our server strips all audio streams from every uploaded video.',
-      'Automated face blurring & portrait blocking (RA 10173): Server-side computer vision blurs detected faces on every frame and rejects close-up shots of individual people.',
-      'Automated explicit-content blocking: Uploaded clips are screened for explicit content before storage; violations trigger immediate deletion and account suspension.',
-      '24-hour hard deletion: Raw uploads are deleted seconds after processing, and blurred clips are permanently deleted 24 hours after capture.',
-      'Scout location privacy: Requesters only see how many scouts are within 300 meters of a public spot—never an individual scout’s exact GPS coordinates or mobile number.',
+      'No sound recording (RA 4200): The app never asks for microphone access, and any audio track is removed before a clip is saved.',
+      'Face blurring and close-up blocking (RA 10173): Detected faces are blurred before the clip is shown, and close-up shots of individual people are rejected. Because automated blurring can miss faces at awkward angles or in poor lighting, Scouts must film wide outdoor scenes and never target individuals.',
+      'Safety screening: Uploaded clips are screened for explicit content before storage. Violations result in immediate removal and account suspension.',
+      '24-hour automatic deletion: Raw uploads are removed right after processing, and blurred clips are deleted 24 hours after capture.',
+      'Location privacy: Requesters only see how many Scouts are nearby (within roughly 300 meters), never a Scout’s exact GPS position or mobile number.',
     ],
   },
 };
