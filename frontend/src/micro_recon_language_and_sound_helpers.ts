@@ -19,6 +19,7 @@ export interface UiCopyDictionary {
   tab_rewards: string;
   tab_account: string;
   tab_admin: string;
+  tab_menu: string;
   where_am_i: string;
   step_pick_spot: string;
   step_what_to_see: string;
@@ -35,6 +36,13 @@ export interface UiCopyDictionary {
   legend_requestable_label: string;
   legend_restricted_label: string;
   legend_private_label: string;
+  popup_what_to_see: string;
+  popup_note_placeholder: string;
+  popup_open_panel: string;
+  popup_directions: string;
+  popup_suggest_spot: string;
+  popup_checking_safety: string;
+  popup_pass_disclosure: string;
   tag_labels: Record<ReconTag, string>;
 }
 
@@ -45,8 +53,9 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     tab_rewards: 'Rewards',
     tab_account: 'Account',
     tab_admin: 'Admin',
+    tab_menu: 'Menu',
     where_am_i: 'Where am I',
-    step_pick_spot: '1. Tap any green available area on the map',
+    step_pick_spot: '1. Tap any clear public road or area on the map',
     step_what_to_see: '2. What do you want to see?',
     step_note_label: '3. Specific part to film (optional, max 120 chars)',
     request_button: 'Request 3s clip · 1 pass',
@@ -58,9 +67,16 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     sign_out: 'Sign out',
     search_placeholder: 'Search any PH town, barangay, street, or bridge...',
     zones_button_label: 'Zones',
-    legend_requestable_label: 'Available',
+    legend_requestable_label: 'Clear · Available',
     legend_restricted_label: 'Restricted',
     legend_private_label: 'Private',
+    popup_what_to_see: 'What do you want to see?',
+    popup_note_placeholder: 'Optional note (e.g. entrance line or flood gutter)',
+    popup_open_panel: 'Panel',
+    popup_directions: 'Directions',
+    popup_suggest_spot: 'Suggest spot',
+    popup_checking_safety: 'Checking public street safety...',
+    popup_pass_disclosure: '1 pass · auto-refunds in 15m if unclaimed · Muted, faces blurred, outdoor-only, 24h delete',
     tag_labels: {
       queue_length: 'Queue',
       street_flood_level: 'Flood',
@@ -76,8 +92,9 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     tab_rewards: 'Premyo',
     tab_account: 'Account',
     tab_admin: 'Admin',
+    tab_menu: 'Menu',
     where_am_i: 'Nasaan ako',
-    step_pick_spot: '1. I-tap ang berdeng kalye o lugar sa mapa',
+    step_pick_spot: '1. I-tap ang malinaw na pampublikong kalye sa mapa',
     step_what_to_see: '2. Ano ang gusto mong ipa-check?',
     step_note_label: '3. Specific na parte (optional, max 120 chars)',
     request_button: 'Humiling ng 3s clip · 1 pass',
@@ -89,9 +106,16 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     sign_out: 'Mag-logout',
     search_placeholder: 'Maghanap ng bayan, barangay, kalye, o tulay sa PH...',
     zones_button_label: 'Mga sona',
-    legend_requestable_label: 'Pwede',
+    legend_requestable_label: 'Malinaw · Pwede',
     legend_restricted_label: 'Bawal',
     legend_private_label: 'Pribado',
+    popup_what_to_see: 'Ano ang gusto mong ipa-check?',
+    popup_note_placeholder: 'Optional na note (hal. pila sa entrance o baha)',
+    popup_open_panel: 'Panel',
+    popup_directions: 'Direksyon',
+    popup_suggest_spot: 'I-suggest',
+    popup_checking_safety: 'Sinusuri ang kaligtasan ng kalye...',
+    popup_pass_disclosure: '1 pass · balik-pass sa 15m kung walang kumuha · Walang tunog, blurred mukha, outdoor lang, 24h delete',
     tag_labels: {
       queue_length: 'Pila',
       street_flood_level: 'Baha',
@@ -118,6 +142,26 @@ export function load_sound_alerts_enabled(): boolean {
 
 export function save_sound_alerts_enabled(is_enabled: boolean): void {
   window.localStorage.setItem('pcph_sound_alerts_muted', is_enabled ? '0' : '1');
+}
+
+export function load_browser_notifications_enabled(): boolean {
+  return window.localStorage.getItem('pcph_browser_notifications_enabled') === '1';
+}
+
+export function save_browser_notifications_enabled(is_enabled: boolean): void {
+  window.localStorage.setItem('pcph_browser_notifications_enabled', is_enabled ? '1' : '0');
+}
+
+export function save_session_active_hint(is_authenticated: boolean): void {
+  try {
+    if (is_authenticated) {
+      window.localStorage.setItem('pcph_session_active_hint', '1');
+    } else {
+      window.localStorage.removeItem('pcph_session_active_hint');
+    }
+  } catch {
+    // Ignore storage write errors in restricted browsing contexts.
+  }
 }
 
 export function load_saved_theme_mode(): VisualThemeMode {

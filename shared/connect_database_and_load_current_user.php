@@ -105,6 +105,58 @@ function ensure_recon_processing_column_exists(PDO $database_connection): void
     $has_checked_column = true;
 }
 
+function ensure_heat_presence_column_exists(PDO $database_connection): void
+{
+    static $has_checked_heat_column = false;
+    if ($has_checked_heat_column) {
+        return;
+    }
+    $user_columns = array_column($database_connection->query('PRAGMA table_info(user_accounts)')->fetchAll(), 'name');
+    if (!in_array('share_coarse_heat_presence', $user_columns, true)) {
+        $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN share_coarse_heat_presence INTEGER NOT NULL DEFAULT 1');
+    }
+    $has_checked_heat_column = true;
+}
+
+function build_k_anonymous_scout_heat_zones(array $online_scout_rows, int $minimum_scouts_per_cell = 3): array
+{
+    $cell_scouts_by_key = [];
+    foreach ($online_scout_rows as $scout_row) {
+        $latitude = isset($scout_row['last_known_latitude']) ? (float)$scout_row['last_known_latitude'] : null;
+        $longitude = isset($scout_row['last_known_longitude']) ? (float)$scout_row['last_known_longitude'] : null;
+        $scout_id = (int)($scout_row['user_id'] ?? 0);
+        if ($latitude === null || $longitude === null || $scout_id <= 0) {
+            continue;
+        }
+        // Snap onto a coarse 0.01-degree (~1.1 km) grid so exact Scout GPS is never revealed.
+        $cell_lat_index = (int)floor($latitude * 100.0);
+        $cell_lng_index = (int)floor($longitude * 100.0);
+        $cell_key = $cell_lat_index . ':' . $cell_lng_index;
+        $cell_scouts_by_key[$cell_key][$scout_id] = true;
+    }
+
+    $heat_zone_cells = [];
+    foreach ($cell_scouts_by_key as $cell_key => $distinct_scout_ids) {
+        $distinct_scout_count = count($distinct_scout_ids);
+        // Strict RA 10173 k-anonymity floor: suppress every cell with fewer than k distinct active Scouts.
+        if ($distinct_scout_count < $minimum_scouts_per_cell) {
+            continue;
+        }
+        [$lat_idx_str, $lng_idx_str] = explode(':', $cell_key);
+        $center_latitude = round(((int)$lat_idx_str + 0.5) / 100.0, 4);
+        $center_longitude = round(((int)$lng_idx_str + 0.5) / 100.0, 4);
+        $heat_zone_cells[] = [
+            'cell_id' => $cell_key,
+            'center_latitude' => $center_latitude,
+            'center_longitude' => $center_longitude,
+            'radius_meters' => 650,
+            'activity_level' => $distinct_scout_count >= 6 ? 'busy' : 'active',
+        ];
+    }
+
+    return $heat_zone_cells;
+}
+
 function ensure_rate_limit_table_exists(PDO $database_connection): void
 {
     static $has_checked_rate_table = false;
@@ -342,6 +394,7 @@ function read_json_request_body(): array
 
 function require_authenticated_user(PDO $database_connection): array
 {
+    ensure_heat_presence_column_exists($database_connection);
     $logged_in_user_id = $_SESSION['authenticated_user_id'] ?? null;
     if (!is_int($logged_in_user_id) && !ctype_digit((string)$logged_in_user_id)) {
         send_json_response(['error' => 'Sign in with your mobile number first.'], 401);
@@ -350,7 +403,7 @@ function require_authenticated_user(PDO $database_connection): array
     $lookup_user_query = $database_connection->prepare("
         SELECT user_id, mobile_number, display_name, check_pass_balance, earned_reward_points,
                scout_approved_streak_count, total_approved_clips,
-               is_scout_on_duty, last_known_latitude, last_known_longitude, last_location_updated_at,
+               is_scout_on_duty, share_coarse_heat_presence, last_known_latitude, last_known_longitude, last_location_updated_at,
                last_ip_address, device_fingerprint_hash, dispute_count_last_30_days,
                is_account_suspended, is_admin, created_at
         FROM user_accounts
@@ -1049,15 +1102,38 @@ function run_lightweight_expiry_maintenance(
     string $blurred_videos_directory,
     bool $force_run = false
 ): void {
-    // Throttle background write maintenance to once every 15 seconds so read polls stay fast and lock-free.
+    // Throttle background write maintenance to once every 20 seconds using a non-blocking lock
+    // so concurrent 8-second polls (POIs + Account) never run maintenance twice or fight for SQLite write locks.
     $maintenance_stamp_path = dirname($blurred_videos_directory) . '/.last_maintenance_epoch';
-    if (!$force_run && is_file($maintenance_stamp_path)) {
-        $last_run_epoch = (int)@filemtime($maintenance_stamp_path);
-        if ($last_run_epoch > 0 && (time() - $last_run_epoch) < 15) {
+    $lock_file_handle = null;
+    if (!$force_run) {
+        clearstatcache(true, $maintenance_stamp_path);
+        if (is_file($maintenance_stamp_path)) {
+            $last_run_epoch = (int)@filemtime($maintenance_stamp_path);
+            if ($last_run_epoch > 0 && (time() - $last_run_epoch) < 20) {
+                return;
+            }
+        }
+        $lock_file_handle = @fopen($maintenance_stamp_path, 'c+');
+        if ($lock_file_handle === false) {
             return;
         }
+        if (!@flock($lock_file_handle, LOCK_EX | LOCK_NB)) {
+            @fclose($lock_file_handle);
+            return;
+        }
+        clearstatcache(true, $maintenance_stamp_path);
+        $locked_epoch = (int)@filemtime($maintenance_stamp_path);
+        if ($locked_epoch > 0 && (time() - $locked_epoch) < 20 && filesize($maintenance_stamp_path) > 0) {
+            @flock($lock_file_handle, LOCK_UN);
+            @fclose($lock_file_handle);
+            return;
+        }
+        @ftruncate($lock_file_handle, 0);
+        @fwrite($lock_file_handle, (string)time());
+        @fflush($lock_file_handle);
     }
-    @touch($maintenance_stamp_path);
+    try {
 
     ensure_recon_processing_column_exists($database_connection);
     $current_manila_time = date('Y-m-d H:i:s');
@@ -1222,5 +1298,11 @@ function run_lightweight_expiry_maintenance(
             UPDATE recon_requests SET blurred_video_filename = NULL WHERE recon_request_id = :recon_request_id
         ");
         $clear_filename_query->execute([':recon_request_id' => $expired_video_row['recon_request_id']]);
+    }
+    } finally {
+        if (is_resource($lock_file_handle)) {
+            @flock($lock_file_handle, LOCK_UN);
+            @fclose($lock_file_handle);
+        }
     }
 }

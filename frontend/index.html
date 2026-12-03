@@ -3,10 +3,30 @@
 
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="referrer" content="origin">
   <meta name="theme-color" content="#FFFFFF" id="meta_theme_color">
   <title>PaCheck PH</title>
+  <script>
+    (function () {
+      try {
+        var savedTheme = window.localStorage.getItem('pcph_visual_theme_mode');
+        if (savedTheme === 'dark') {
+          document.documentElement.dataset.theme = 'dark';
+          var themeMeta = document.getElementById('meta_theme_color');
+          if (themeMeta) {
+            themeMeta.setAttribute('content', '#111513');
+          }
+        }
+        var hasSharedSightingQuery = window.location.search.indexOf('sighting=') !== -1;
+        if (!hasSharedSightingQuery && window.localStorage.getItem('pcph_session_active_hint') === '1') {
+          document.documentElement.classList.add('is_restoring_app_session');
+        }
+      } catch (bootError) {
+        // Ignore storage errors in restricted private browsing modes.
+      }
+    })();
+  </script>
   <link rel="icon" type="image/png" href="/web_assets/pacheck_ph_favicon_icon.png">
   <link rel="apple-touch-icon" href="/web_assets/pacheck_ph_favicon_icon.png">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -44,12 +64,14 @@
 
         <div class="landing_top_right_brand">
           <a href="#landing_hero_section" class="brand_logo_link" aria-label="PaCheck PH Home">
-            <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
-              class="brand_logo_img brand_logo_full_light" width="107" height="34">
-            <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH"
-              class="brand_logo_img brand_logo_full_dark" width="107" height="34">
-            <img src="/web_assets/pacheck_ph_pin_mark.png" alt="PaCheck PH"
-              class="brand_logo_img brand_logo_pin_compact" width="28" height="34">
+            <picture>
+              <source media="(max-width: 600px)" srcset="/web_assets/pacheck_ph_pin_mark.png">
+              <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
+                class="brand_logo_img brand_logo_theme_reactive"
+                data-logo-light="/web_assets/pacheck_ph_logo_light_surface.png"
+                data-logo-dark="/web_assets/pacheck_ph_logo_dark_surface.png"
+                width="107" height="34" decoding="async">
+            </picture>
           </a>
           <button type="button" class="icon_glass_button" id="landing_theme_toggle_button"
             title="Switch Light / Dark theme" aria-label="Switch Light or Dark theme">
@@ -92,6 +114,10 @@
             <a href="#landing_how_it_works" class="secondary_glass_button hero_secondary_link">
               How it works
             </a>
+          </div>
+          <div class="guest_sightings_strip" id="landing_guest_sightings_bar" hidden role="status" aria-live="polite">
+            <span class="meta_dot_live" aria-hidden="true"></span>
+            <span id="landing_guest_sightings_label">Live anonymized sightings on the map — tap any pin to preview</span>
           </div>
         </div>
 
@@ -342,7 +368,7 @@
         <div class="landing_footer_brand">
           <div class="landing_brand_mark">
             <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH" class="footer_brand_logo_img"
-              width="126" height="40">
+              width="126" height="40" loading="lazy" decoding="async">
           </div>
           <p class="landing_footer_copy">
             Pilot web app for quick, silent 3-second checks of public streets in the Philippines.
@@ -386,7 +412,7 @@
     <div id="metro_manila_leaflet_map" class="full_bleed_map is_street_layer"
       aria-label="Philippines live public spots map"></div>
 
-    <!-- Unified Floating Glass Nav Bar (Top on Desktop, Bottom Dock on Mobile) -->
+    <!-- Unified Floating Glass Nav Bar (Top bar on Desktop & compact Top Search Bar on Mobile) -->
     <header id="floating_glass_nav_bar" class="floating_glass_nav_bar" aria-label="Primary navigation">
       <button type="button" class="glass_icon_button hamburger_trigger_button" id="open_settings_drawer_button"
         aria-label="Open settings menu" aria-controls="settings_glass_drawer" aria-expanded="false">
@@ -399,12 +425,14 @@
       </button>
 
       <div class="nav_brand_lockup">
-        <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
-          class="nav_brand_logo_img brand_logo_full_light" width="94" height="30">
-        <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH"
-          class="nav_brand_logo_img brand_logo_full_dark" width="94" height="30">
-        <img src="/web_assets/pacheck_ph_pin_mark.png" alt="PaCheck PH"
-          class="nav_brand_logo_img brand_logo_pin_compact" width="24" height="30">
+        <picture>
+          <source media="(max-width: 860px)" srcset="/web_assets/pacheck_ph_pin_mark.png">
+          <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
+            class="nav_brand_logo_img brand_logo_theme_reactive"
+            data-logo-light="/web_assets/pacheck_ph_logo_light_surface.png"
+            data-logo-dark="/web_assets/pacheck_ph_logo_dark_surface.png"
+            width="94" height="30" decoding="async">
+        </picture>
       </div>
 
       <!-- Mobile Search Icon Toggle -->
@@ -443,7 +471,8 @@
           <span class="admin_nav_pill_label">Dashboard</span>
         </button>
 
-        <div class="account_pill_group" id="account_status_cluster" aria-label="Account balances">
+        <button type="button" class="account_pill_group" id="account_status_cluster"
+          aria-label="Account balances — tap to open Rewards and Passes">
           <span class="balance_metric" title="Requester Check Passes (closed-loop, non-withdrawable)">
             <svg class="balance_icon_svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
               stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -461,7 +490,7 @@
             <strong id="header_points_balance">0</strong>
             <span class="metric_unit" id="header_points_unit_label">pts</span>
           </span>
-        </div>
+        </button>
 
         <button type="button" class="glass_pill_toggle_button" id="toggle_workspace_panel_button"
           aria-label="Toggle workspace panel" aria-expanded="true">
@@ -478,25 +507,64 @@
     <!-- Quiet Safety Banner (shown only during curfew or typhoon pause) -->
     <div class="floating_safety_pill" id="safety_alert_ribbon" hidden role="status"></div>
 
-    <!-- Floating Scout Route Navigation Card -->
+    <!-- Google-Maps-Style Floating Directions Card (100% Free Keyless Valhalla OSM Routing + Turn-by-Turn Steps) -->
     <div class="floating_route_card" id="scout_route_card" hidden role="region" aria-label="Directions to spot">
       <div class="row_between">
-        <strong class="row_title" id="scout_route_title">Route to spot</strong>
-        <button type="button" class="quiet_text_button" id="clear_scout_route_button">Clear</button>
+        <div class="route_title_with_pin">
+          <span class="route_pin_badge is_destination" aria-hidden="true">B</span>
+          <strong class="row_title route_card_heading" id="scout_route_title">Directions</strong>
+        </div>
+        <button type="button" class="quiet_text_button" id="clear_scout_route_button" aria-label="Close directions">Close</button>
       </div>
-      <p class="secondary_text" id="scout_route_summary">Calculating route...</p>
-      <p class="whisper_note" id="scout_route_next_step"></p>
-      <div class="inline_group wrap_group">
+
+      <div class="route_origin_search_row">
+        <span class="route_pin_badge is_origin" aria-hidden="true">A</span>
+        <div class="route_origin_input_wrap" id="route_origin_search_shell">
+          <input type="search" id="route_origin_search_input" class="route_origin_search_input" maxlength="120"
+            placeholder="Your GPS (or type start place...)" aria-label="Starting place in the Philippines">
+          <div class="search_results_dropdown route_origin_dropdown" id="route_origin_results_dropdown" hidden></div>
+        </div>
+        <button type="button" class="secondary_outline_button route_compact_btn" id="retry_route_gps_button"
+          title="Use my current GPS">GPS</button>
+        <button type="button" class="secondary_outline_button route_compact_btn" id="pick_route_origin_button"
+          title="Tap map to pick starting point">Map</button>
+      </div>
+
+      <div class="route_controls_row">
+        <div class="mini_segmented_switch route_mode_switch" role="group" aria-label="Travel mode">
+          <button type="button" class="mini_seg_btn is_active" data-route-mode="walking" aria-pressed="true">Walk</button>
+          <button type="button" class="mini_seg_btn" data-route-mode="driving" aria-pressed="false">Drive</button>
+          <button type="button" class="mini_seg_btn" data-route-mode="motorcycle" aria-pressed="false">Moto</button>
+        </div>
+        <span class="route_eta_headline" id="scout_route_summary">Checking your location...</span>
+      </div>
+
+      <p class="whisper_note route_next_step_line" id="scout_route_next_step"></p>
+
+      <details class="route_steps_disclosure" id="route_turn_steps_disclosure" hidden>
+        <summary class="route_steps_summary" id="route_turn_steps_summary">Turn-by-turn steps</summary>
+        <ol class="route_turn_steps_list" id="route_turn_steps_list"></ol>
+      </details>
+
+      <div class="route_external_links_row">
         <a id="scout_route_google_maps_link" class="primary_accent_button compact_pill_button route_link_button"
           href="#" target="_blank" rel="noopener noreferrer">
-          Open in Google Maps
+          Google Maps
+        </a>
+        <a id="scout_route_transit_link" class="secondary_outline_button route_link_button"
+          href="#" target="_blank" rel="noopener noreferrer">
+          Commute
+        </a>
+        <a id="scout_route_waze_link" class="secondary_outline_button route_link_button"
+          href="#" target="_blank" rel="noopener noreferrer">
+          Waze
         </a>
       </div>
     </div>
 
-    <!-- Floating Map Controls (Bottom-left on Desktop, Top-floating on Mobile) -->
+    <!-- Floating Map Controls (Bottom-left on Desktop, Compact Top Strip on Mobile) -->
     <div class="floating_map_tools">
-      <div class="inline_group wrap_group">
+      <div class="inline_group wrap_group map_tools_primary_row">
         <button type="button" class="locate_me_button" id="locate_me_button" title="Show where I am on the map"
           aria-label="Show where I am">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -521,10 +589,22 @@
           <span id="mobile_zones_toggle_label">Zones</span>
         </button>
 
+        <button type="button" class="mobile_quick_scout_pill" id="mobile_quick_scout_duty_button"
+          aria-pressed="false" title="Toggle Scout On-Duty Radar">
+          <span class="duty_toggle_dot" aria-hidden="true"></span>
+          <span id="mobile_quick_scout_duty_label">Scout</span>
+        </button>
+
+        <button type="button" class="mobile_starred_quick_button" id="mobile_starred_quick_button" hidden
+          aria-expanded="false" aria-controls="mobile_starred_quick_popover" title="Jump to starred spots">
+          <span aria-hidden="true">★</span>
+          <span id="mobile_starred_quick_count">0</span>
+        </button>
+
         <div class="restricted_legend_pill" id="restricted_legend_pill"
-          title="Green marks available public areas; orange marks private areas; red marks high-risk restricted areas">
+          title="Unshaded clear areas are available public spots; orange marks private areas; red marks high-risk restricted areas">
           <span class="requestable_legend_swatch" aria-hidden="true"></span>
-          <span id="legend_requestable_label">Available</span>
+          <span id="legend_requestable_label">Clear · Available</span>
           <span class="metric_divider" aria-hidden="true"></span>
           <span class="private_legend_swatch" aria-hidden="true"></span>
           <span id="legend_private_label">Private</span>
@@ -533,9 +613,83 @@
           <span id="legend_restricted_label">Restricted</span>
         </div>
       </div>
+      <div class="mobile_starred_quick_popover" id="mobile_starred_quick_popover" hidden role="region"
+        aria-label="Starred spots"></div>
       <div class="floating_district_bar" id="district_chip_strip" role="group" aria-label="Filter spots by district">
       </div>
     </div>
+
+    <!-- Mobile Floating Live Status Bar (Ready clip / Active Scout claim / Waiting request when panel is closed) -->
+    <div class="mobile_quick_status_bar" id="mobile_quick_status_bar" hidden role="status" aria-live="polite"></div>
+
+    <!-- Mobile 1-Tap Bottom Tab Dock (Direct access to Check, Earn, Rewards, Admin, and Menu) -->
+    <nav class="mobile_bottom_tab_dock" id="mobile_bottom_tab_dock" aria-label="Mobile workspace navigation">
+      <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="requester"
+        aria-controls="right_side_panel" aria-expanded="false">
+        <span class="mobile_dock_icon_wrap">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+          <span class="mobile_dock_badge" id="mobile_dock_check_badge" hidden>0</span>
+        </span>
+        <span class="mobile_dock_tab_label" id="mobile_dock_check_label">Check</span>
+      </button>
+
+      <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="scout"
+        aria-controls="right_side_panel" aria-expanded="false">
+        <span class="mobile_dock_icon_wrap">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M23 7l-7 5 7 5V7z"></path>
+            <rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>
+          </svg>
+          <span class="mobile_dock_badge" id="mobile_dock_scout_badge" hidden>0</span>
+          <span class="mobile_dock_live_dot" id="mobile_dock_scout_live_dot" hidden aria-hidden="true"></span>
+        </span>
+        <span class="mobile_dock_tab_label" id="mobile_dock_earn_label">Earn</span>
+      </button>
+
+      <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="rewards"
+        aria-controls="right_side_panel" aria-expanded="false">
+        <span class="mobile_dock_icon_wrap">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
+          </svg>
+        </span>
+        <span class="mobile_dock_tab_label" id="mobile_dock_rewards_label">Rewards</span>
+      </button>
+
+      <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="admin"
+        id="mobile_dock_admin_button" hidden aria-controls="right_side_panel" aria-expanded="false">
+        <span class="mobile_dock_icon_wrap">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+            <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+          </svg>
+          <span class="mobile_dock_badge is_alert" id="mobile_dock_admin_badge" hidden>0</span>
+        </span>
+        <span class="mobile_dock_tab_label" id="mobile_dock_admin_label">Admin</span>
+      </button>
+
+      <button type="button" class="mobile_dock_tab_button" id="mobile_dock_menu_button"
+        aria-controls="settings_glass_drawer" aria-expanded="false">
+        <span class="mobile_dock_icon_wrap">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </span>
+        <span class="mobile_dock_tab_label" id="mobile_dock_menu_label">Menu</span>
+      </button>
+    </nav>
 
     <!-- Main Collapsible Workspace Sheet (Right panel on Desktop, 3-Snap Draggable Bottom Sheet on Mobile) -->
     <aside class="floating_sheet_panel" id="right_side_panel" data-sheet-snap="half" aria-label="PaCheck PH workspace">
@@ -544,7 +698,7 @@
         <span class="sheet_grab_handle" aria-hidden="true"></span>
       </button>
 
-      <div class="sheet_top_controls">
+      <div class="sheet_top_controls" id="workspace_sheet_header">
         <div class="segmented_control_track" id="primary_mode_tabs" role="tablist" aria-label="Workspace mode">
           <div class="segmented_active_thumb" id="segmented_active_thumb" aria-hidden="true"></div>
           <button type="button" class="segmented_tab_button is_active" role="tab" aria-selected="true"
@@ -723,6 +877,26 @@
               <span class="quiet_label">Scout points</span>
               <strong class="big_stat_number" id="rewards_points_stat">0</strong>
               <span class="whisper_note">Redeem for load or eGCs</span>
+            </div>
+          </div>
+
+          <div class="points_conversion_card" id="convert_points_to_pass_card">
+            <div class="row_between wrap_group">
+              <strong class="row_title">Convert Scout Points → Check Passes</strong>
+              <span class="status_badge is_live">25 pts = 1 pass</span>
+            </div>
+            <p class="whisper_note">
+              Closed-loop in-app conversion only · Non-withdrawable · Up to 4 passes/day.
+            </p>
+            <div class="inline_group wrap_group">
+              <button type="button" class="secondary_outline_button" id="convert_1_pass_button"
+                data-convert-points-passes="1">
+                Convert 1 Pass (25 pts)
+              </button>
+              <button type="button" class="secondary_outline_button" id="convert_2_passes_button"
+                data-convert-points-passes="2">
+                Convert 2 Passes (50 pts)
+              </button>
             </div>
           </div>
 
@@ -1065,6 +1239,28 @@
                   </div>
                   <button type="button" role="switch" aria-checked="true" aria-label="Toggle sound and vibrate pings"
                     class="tactile_toggle_switch is_on" id="settings_toggle_sound_button">
+                    <span class="tactile_toggle_thumb" aria-hidden="true"></span>
+                  </button>
+                </div>
+
+                <div class="settings_list_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Browser &amp; PWA alerts</strong>
+                    <p class="settings_row_hint" id="settings_notifications_hint">Get notified when a requested clip arrives or a nearby Scout task opens (iOS requires Add to Home Screen).</p>
+                  </div>
+                  <button type="button" role="switch" aria-checked="false" aria-label="Toggle browser and PWA alerts"
+                    class="tactile_toggle_switch" id="settings_toggle_notifications_button">
+                    <span class="tactile_toggle_thumb" aria-hidden="true"></span>
+                  </button>
+                </div>
+
+                <div class="settings_list_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Coarse Scout Heat Zones</strong>
+                    <p class="settings_row_hint">Allow anonymized ~1 km activity halos when On Duty (shown only when 3+ Scouts are active in an area; exact GPS is never shared).</p>
+                  </div>
+                  <button type="button" role="switch" aria-checked="true" aria-label="Toggle coarse Scout Heat Zone presence"
+                    class="tactile_toggle_switch is_on" id="settings_toggle_heat_presence_button">
                     <span class="tactile_toggle_thumb" aria-hidden="true"></span>
                   </button>
                 </div>
@@ -1536,9 +1732,10 @@
       <div class="row_between">
         <div class="landing_brand_mark">
           <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
-            class="modal_brand_logo_img brand_logo_full_light" width="100" height="32">
-          <img src="/web_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH"
-            class="modal_brand_logo_img brand_logo_full_dark" width="100" height="32">
+            class="modal_brand_logo_img brand_logo_theme_reactive"
+            data-logo-light="/web_assets/pacheck_ph_logo_light_surface.png"
+            data-logo-dark="/web_assets/pacheck_ph_logo_dark_surface.png"
+            width="100" height="32" loading="lazy" decoding="async">
         </div>
         <button type="button" class="quiet_text_button" id="close_auth_modal_button" aria-label="Close sign in dialog">
           Close
@@ -1670,7 +1867,12 @@
         <button type="button" class="quiet_text_button" id="close_video_review_button">Close</button>
       </div>
 
-      <p class="whisper_note" id="video_review_ai_summary">Audio removed, faces blurred, auto-deletes in 24h</p>
+      <div class="row_between wrap_group">
+        <p class="whisper_note" id="video_review_ai_summary">Audio removed, faces blurred, auto-deletes in 24h</p>
+        <button type="button" class="secondary_outline_button" id="share_reviewed_clip_link_button">
+          Share 24h link
+        </button>
+      </div>
 
       <div class="video_stage">
         <video id="blurred_review_video_player" controls playsinline muted loop></video>
@@ -1688,6 +1890,34 @@
           <button type="button" class="accent_outline_button" id="submit_clip_dispute_button">Report</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- SHARED 24-HOUR SIGHTING PREVIEW MODAL (Strict RA 10173 metadata-only public link) -->
+  <div class="dialog_backdrop" id="shared_sighting_overlay" hidden>
+    <div class="dialog_card" role="dialog" aria-modal="true" aria-labelledby="shared_sighting_heading">
+      <div class="row_between">
+        <span class="status_badge is_live" id="shared_sighting_age_badge">24h Sighting</span>
+        <button type="button" class="quiet_text_button" id="close_shared_sighting_button">Close</button>
+      </div>
+      <h2 class="dialog_title" id="shared_sighting_heading">Public Street Sighting</h2>
+      <p class="secondary_text" id="shared_sighting_district_text"></p>
+      <div class="shared_sighting_meta_grid">
+        <div class="shared_sighting_meta_box">
+          <span class="quiet_label">Category</span>
+          <strong id="shared_sighting_tag_value">-</strong>
+        </div>
+        <div class="shared_sighting_meta_box">
+          <span class="quiet_label">Scout verdict</span>
+          <strong id="shared_sighting_verdict_value">-</strong>
+        </div>
+      </div>
+      <p class="whisper_note" id="shared_sighting_expiry_note">
+        Anonymized public sighting preview (RA 10173). Blurred 3-second clips stay login-gated and auto-delete after 24 hours.
+      </p>
+      <button type="button" class="primary_accent_button full_button" id="shared_sighting_primary_cta">
+        Sign in to check or request
+      </button>
     </div>
   </div>
 

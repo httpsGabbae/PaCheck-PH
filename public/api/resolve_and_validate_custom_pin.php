@@ -53,6 +53,43 @@ if (empty($validation['allowed'])) {
     ], 403);
 }
 
+// Check for a fresh approved/submitted sighting (<15 min) within 45 meters so requesters can avoid duplicate passes.
+$fresh_sighting = null;
+$fresh_cutoff_time = date('Y-m-d H:i:s', time() - 900);
+$recent_spot_clips_query = $database_connection->prepare("
+    SELECT r.recon_request_id, r.recon_tag, r.scout_quick_verdict, r.submitted_at, r.ai_match_status,
+           p.location_name, p.latitude, p.longitude
+    FROM recon_requests r
+    JOIN approved_points_of_interest p ON p.point_of_interest_id = r.point_of_interest_id
+    WHERE r.request_status IN ('submitted', 'approved')
+      AND r.submitted_at >= :fresh_cutoff
+    ORDER BY r.recon_request_id DESC
+    LIMIT 25
+");
+$recent_spot_clips_query->execute([':fresh_cutoff' => $fresh_cutoff_time]);
+foreach ($recent_spot_clips_query->fetchAll() as $recent_row) {
+    $spot_distance_meters = calculate_distance_in_meters(
+        $latitude,
+        $longitude,
+        (float)$recent_row['latitude'],
+        (float)$recent_row['longitude']
+    );
+    if ($spot_distance_meters <= 45.0) {
+        $submitted_epoch = strtotime((string)$recent_row['submitted_at']) ?: time();
+        $minutes_ago = max(1, (int)round((time() - $submitted_epoch) / 60));
+        $fresh_sighting = [
+            'recon_request_id' => (int)$recent_row['recon_request_id'],
+            'location_name' => (string)$recent_row['location_name'],
+            'recon_tag' => (string)$recent_row['recon_tag'],
+            'scout_quick_verdict' => (string)($recent_row['scout_quick_verdict'] ?? 'Clip verified'),
+            'submitted_at' => (string)$recent_row['submitted_at'],
+            'minutes_ago' => $minutes_ago,
+            'ai_match_status' => $recent_row['ai_match_status'],
+        ];
+        break;
+    }
+}
+
 send_json_response([
     'allowed' => true,
     'latitude' => round($latitude, 6),
@@ -62,4 +99,5 @@ send_json_response([
     'exterior_vantage_note' => $validation['exterior_vantage_note'],
     'verified_by' => $validation['verified_by'] ?? 'verified',
     'ai_reason' => $validation['ai_reason'] ?? '',
+    'fresh_sighting' => $fresh_sighting,
 ]);

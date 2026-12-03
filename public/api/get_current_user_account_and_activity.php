@@ -23,8 +23,12 @@ $voucher_catalog_query = $database_connection->query("
 $available_egc_catalog = $voucher_catalog_query->fetchAll();
 
 $csrf_token = get_or_create_session_csrf_token();
+$session_user_id = $_SESSION['authenticated_user_id'] ?? null;
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
 
-if (!isset($_SESSION['authenticated_user_id'])) {
+if ($session_user_id === null) {
     send_json_response([
         'authenticated' => false,
         'csrf_token' => $csrf_token,
@@ -160,6 +164,7 @@ send_json_response([
         'scout_approved_streak_count' => (int)$current_user['scout_approved_streak_count'],
         'total_approved_clips' => (int)$current_user['total_approved_clips'],
         'is_scout_on_duty' => (int)$current_user['is_scout_on_duty'] === 1,
+        'share_coarse_heat_presence' => (int)($current_user['share_coarse_heat_presence'] ?? 1) === 1,
         'is_admin' => (int)$current_user['is_admin'] === 1,
         'created_at' => $current_user['created_at'],
     ],

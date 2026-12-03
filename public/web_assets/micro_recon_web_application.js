@@ -1,3241 +1,383 @@
-import { initialize_admin_dashboard_controller, } from './admin_dashboard_overview_and_logs_panel.js';
-import { initialize_interactive_philippines_landing_map, is_coordinate_inside_philippines_archipelago, PHILIPPINES_ARCHIPELAGO_WINDOW_RING, PHILIPPINES_VIEWPORT_BOUNDS_PAIR, WORLD_OUTER_RING, } from './interactive_philippines_landing_map.js';
-import { claim_open_recon_request, create_live_recon_request, fetch_approved_points_of_interest, fetch_current_account_and_activity, poll_nearby_open_recon_requests, redeem_scout_points_for_reward, report_unsafe_or_guard_cancellation, resolve_and_validate_custom_pin, run_admin_operation, submit_authentication_request, submit_clip_approval_or_dispute, submit_community_outdoor_spot_suggestion, submit_gcash_pass_bundle_topup, update_user_profile_or_password, } from './micro_recon_api_client.js';
-import { load_saved_language, load_saved_map_layer, load_saved_theme_mode, load_sound_alerts_enabled, load_starred_spot_ids, play_gentle_notification_ping, save_map_layer, save_sound_alerts_enabled, save_theme_mode, save_ui_language, SCOUT_QUICK_VERDICT_OPTIONS, toggle_starred_spot_id, UI_COPY_BY_LANGUAGE, } from './micro_recon_language_and_sound_helpers.js';
-import { LEGAL_AND_SAFETY_DOCUMENTS } from './micro_recon_legal_and_safety_copy.js';
-import { LiveCameraCaptureStudio } from './micro_recon_live_camera_studio.js';
-import { activate_modal_focus_trap, initialize_mobile_bottom_sheet_controller, release_modal_focus_trap, } from './mobile_bottom_sheet_and_modal_focus_controller.js';
-const IS_LOCAL_DEVELOPMENT_HOST = ['localhost', '127.0.0.1'].includes(window.location.hostname);
-const PALETTE_WHITE = '#FFFFFF';
-const PALETTE_OBSIDIAN = '#111513';
-const PALETTE_EMERALD = '#068457';
-const PALETTE_ZONE_PRIVATE_ORANGE = '#D97706';
-const PALETTE_ZONE_RESTRICTED_RED = '#C81E1E';
-const LEDGER_LABELS = {
-    pass_purchase: 'Check Pass bundle top-up',
-    beta_grant: 'Beta Check Pass grant',
-    request_hold: 'Live clip request',
-    request_refund: 'Pass returned',
-    scout_clip_reward: 'Clip approved',
-    scout_streak_bonus: '3-Clip Streak Bonus',
-    voucher_redemption: 'Reward redeemed',
-    redemption_refund: 'Redemption refunded',
-};
-const PREPAID_LOAD_OPTIONS = [
-    { label: 'Globe / TM 30 PHP Load', point_cost: 30 },
-    { label: 'Smart / TNT 30 PHP Load', point_cost: 30 },
-    { label: 'DITO 30 PHP Load', point_cost: 30 },
-    { label: 'Globe / TM 50 PHP Load', point_cost: 50 },
-    { label: 'Smart / TNT 50 PHP Load', point_cost: 50 },
-];
-const application_state = {
-    active_tab: 'requester',
-    theme_mode: load_saved_theme_mode(),
-    map_layer: load_saved_map_layer(),
-    mapbox_access_token: '',
-    language: load_saved_language(),
-    sound_alerts_enabled: load_sound_alerts_enabled(),
-    is_workspace_panel_visible: true,
-    starred_spot_ids: load_starred_spot_ids(),
-    authenticated: false,
-    user: null,
-    safety_status: null,
-    points_of_interest: [],
-    restricted_zones: [],
-    selected_district: 'All',
-    search_query: '',
-    selected_poi_id: null,
-    custom_pinned_location: null,
-    is_verifying_custom_pin: false,
-    selected_recon_tag: 'queue_length',
-    selected_reward_subtab: 'load',
-    available_egc_catalog: [],
-    requester_requests: [],
-    scout_assignments: [],
-    nearby_open_requests: [],
-    own_nearby_request_count: 0,
-    reward_redemptions: [],
-    pass_topup_requests: [],
-    account_ledger_entries: [],
-    admin_queues: null,
-    is_scout_on_duty: false,
-    auth_mode: 'login',
-    active_camera_request_id: null,
-    selected_scout_verdict: '',
-    active_review_request_id: null,
-    known_nearby_task_ids: new Set(),
-    known_submitted_clip_ids: new Set(),
-};
-let scout_radar_timer_id = null;
-let requester_auto_refresh_timer_id = null;
-let place_search_debounce_id = null;
-let landing_map_controller = null;
-let admin_dashboard_controller = null;
-let mobile_sheet_controller = null;
-let latest_custom_pin_sequence = 0;
-let active_pin_abort_controller = null;
-let is_refreshing_application_data = false;
-let is_scout_radar_polling = false;
-let last_applied_language = null;
-let cached_browser_gps_fix = null;
-const spot_markers_by_poi_id = new Map();
-function get_copy() {
-    return UI_COPY_BY_LANGUAGE[application_state.language];
-}
-function get_tag_label(tag) {
-    return get_copy().tag_labels[tag] ?? tag;
-}
-function get_or_create_browser_fingerprint() {
-    const existing = window.localStorage.getItem('pcph_device_fingerprint');
-    if (existing) {
-        return existing;
-    }
-    const created = `dev_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-    window.localStorage.setItem('pcph_device_fingerprint', created);
-    return created;
-}
-function escape_html(raw_value) {
-    return String(raw_value ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;')
-        .replace(/'/g, '&#39;');
-}
-function get_element(element_id) {
-    const found_element = document.getElementById(element_id);
-    if (!found_element) {
-        throw new Error(`Missing required DOM element: ${element_id}`);
-    }
-    return found_element;
-}
-function show_sonner_toast(message_text, is_error = false) {
-    const toast_stack = get_element('sonner_toast_stack');
-    const toast_item = document.createElement('div');
-    toast_item.className = is_error ? 'sonner_toast_item is_error' : 'sonner_toast_item';
-    toast_item.innerHTML = `<span class="sonner_toast_dot" aria-hidden="true"></span><span>${escape_html(message_text)}</span>`;
-    toast_stack.appendChild(toast_item);
-    while (toast_stack.children.length > 3) {
-        toast_stack.removeChild(toast_stack.firstChild);
-    }
-    window.setTimeout(() => {
-        toast_item.classList.add('is_exiting');
-        window.setTimeout(() => toast_item.remove(), 250);
-    }, 4200);
-}
-function format_remaining_minutes(expiry_manila_string) {
-    if (!expiry_manila_string) {
-        return '';
-    }
-    const iso_manila = expiry_manila_string.replace(' ', 'T') + '+08:00';
-    const remaining_ms = new Date(iso_manila).getTime() - Date.now();
-    if (Number.isNaN(remaining_ms) || remaining_ms <= 0) {
-        return 'Expiring';
-    }
-    return `${Math.ceil(remaining_ms / 60000)}m left`;
-}
-function format_minutes_ago(past_manila_string) {
-    const iso_manila = past_manila_string.replace(' ', 'T') + '+08:00';
-    const elapsed_minutes = Math.max(1, Math.round((Date.now() - new Date(iso_manila).getTime()) / 60000));
-    return `${elapsed_minutes}m ago`;
-}
-function apply_visual_theme(theme_mode) {
-    application_state.theme_mode = theme_mode;
-    save_theme_mode(theme_mode);
-    document.documentElement.dataset.theme = theme_mode;
-    const meta_theme = document.getElementById('meta_theme_color');
-    if (meta_theme) {
-        meta_theme.content = theme_mode === 'dark' ? PALETTE_OBSIDIAN : PALETTE_WHITE;
-    }
-    document.querySelectorAll('[data-theme-choice]').forEach((theme_button) => {
-        theme_button.classList.toggle('is_active', theme_button.dataset.themeChoice === theme_mode);
-    });
-    landing_map_controller?.refresh_theme_colors();
-    if (application_state.map_layer === 'street') {
-        set_active_map_layer('street', false);
-    }
-    refresh_whole_area_zone_appearance();
-}
-const FIXED_ADMIN_LOGIN_CREDENTIAL = 'admin';
-function sanitize_auth_mobile_or_admin_input(raw_input_value, is_register_mode) {
-    const normalized_lowercase = raw_input_value.trim().toLowerCase();
-    if (!is_register_mode &&
-        normalized_lowercase !== '' &&
-        FIXED_ADMIN_LOGIN_CREDENTIAL.startsWith(normalized_lowercase)) {
-        return normalized_lowercase;
-    }
-    return raw_input_value.replace(/\D+/g, '').slice(0, 11);
-}
-function set_auth_modal_mode(mode) {
-    application_state.auth_mode = mode;
-    const is_register = mode === 'register';
-    get_element('auth_modal_heading').textContent = is_register
-        ? 'Create your PaCheck PH account'
-        : 'Sign in to PaCheck PH';
-    get_element('auth_modal_subheading').textContent = is_register
-        ? 'New pilot accounts start with 3 free Check Passes.'
-        : 'Enter your Philippine mobile number to open the map.';
-    get_element('register_name_group').hidden = !is_register;
-    get_element('register_confirm_password_group').hidden = !is_register;
-    get_element('register_terms_consent_row').hidden = !is_register;
-    get_element('auth_forgot_password_help').hidden = is_register;
-    const display_name_input = get_element('auth_display_name_input');
-    const confirm_password_input = get_element('auth_confirm_password_input');
-    const auth_mobile_input = get_element('auth_mobile_input');
-    display_name_input.required = is_register;
-    confirm_password_input.required = is_register;
-    auth_mobile_input.inputMode = is_register ? 'numeric' : 'text';
-    auth_mobile_input.value = sanitize_auth_mobile_or_admin_input(auth_mobile_input.value, is_register);
-    get_element('auth_password_input').autocomplete = is_register
-        ? 'new-password'
-        : 'current-password';
-    get_element('auth_submit_button').textContent = is_register
-        ? 'Create account (3 free passes)'
-        : 'Sign in';
-    get_element('auth_toggle_mode_button').textContent = is_register
-        ? 'Back to Sign in'
-        : 'Create account';
-}
-function open_auth_modal(initial_mode) {
-    set_auth_modal_error('');
-    set_auth_modal_mode(initial_mode);
-    const auth_overlay = get_element('auth_modal_overlay');
-    auth_overlay.hidden = false;
-    document.body.classList.add('has_open_modal');
-    const first_input = initial_mode === 'register'
-        ? get_element('auth_display_name_input')
-        : get_element('auth_mobile_input');
-    activate_modal_focus_trap(auth_overlay, first_input);
-}
-function close_auth_modal() {
-    const auth_overlay = get_element('auth_modal_overlay');
-    if (auth_overlay.hidden) {
-        return;
-    }
-    auth_overlay.hidden = true;
-    document.body.classList.remove('has_open_modal');
-    release_modal_focus_trap();
-}
-function set_settings_drawer_open(is_open) {
-    const backdrop = get_element('settings_drawer_backdrop');
-    const trigger = get_element('open_settings_drawer_button');
-    backdrop.hidden = !is_open;
-    trigger.setAttribute('aria-expanded', String(is_open));
-    if (is_open) {
-        document.body.classList.remove('is_mobile_search_open');
-        get_element('mobile_search_toggle_button').setAttribute('aria-expanded', 'false');
-        activate_modal_focus_trap(get_element('settings_glass_drawer'), get_element('close_settings_drawer_button'));
-    }
-    else {
-        release_modal_focus_trap();
-    }
-}
-function set_auth_modal_error(error_message) {
-    const error_banner = document.getElementById('auth_modal_error_banner');
-    if (!error_banner) {
-        return;
-    }
-    const clean_message = error_message.trim();
-    error_banner.textContent = clean_message;
-    error_banner.hidden = clean_message === '';
-}
-let last_synced_authenticated_mode = null;
-let last_restricted_zones_signature = '';
-let latest_place_search_sequence = 0;
-function sync_authenticated_view_mode() {
-    if (last_synced_authenticated_mode === application_state.authenticated) {
-        return;
-    }
-    last_synced_authenticated_mode = application_state.authenticated;
-    const landing_shell = get_element('landing_page_shell');
-    const app_workspace = get_element('main_app_workspace');
-    if (application_state.authenticated) {
-        landing_shell.hidden = true;
-        app_workspace.hidden = false;
-        close_auth_modal();
-        document.body.classList.remove('view_mode_landing');
-        document.body.classList.add('view_mode_app');
-        const sync_map_viewport = () => {
-            leaflet_map.invalidateSize({ animate: false, pan: false });
-            leaflet_map.setView(leaflet_map.getCenter(), leaflet_map.getZoom(), { animate: false });
-            position_segmented_thumb();
-        };
-        window.requestAnimationFrame(() => {
-            window.requestAnimationFrame(sync_map_viewport);
-        });
-        window.setTimeout(sync_map_viewport, 140);
-        window.setTimeout(sync_map_viewport, 380);
-        return;
-    }
-    landing_shell.hidden = false;
-    app_workspace.hidden = true;
-    set_settings_drawer_open(false);
-    admin_dashboard_controller?.close_dashboard();
-    document.body.classList.remove('view_mode_app', 'is_mobile_search_open');
-    document.body.classList.add('view_mode_landing');
-    landing_map_controller?.invalidate_layout();
-}
-function apply_language_copy() {
-    last_applied_language = application_state.language;
-    const copy = get_copy();
-    get_element('spot_search_input').placeholder = copy.search_placeholder;
-    get_element('locate_me_label').textContent = copy.where_am_i;
-    get_element('tab_label_check').textContent = copy.tab_check;
-    get_element('tab_label_earn').textContent = copy.tab_earn;
-    get_element('tab_label_rewards').textContent = copy.tab_rewards;
-    get_element('admin_mode_tab_button').textContent = copy.tab_admin;
-    get_element('label_step_pick_spot').textContent = copy.step_pick_spot;
-    get_element('label_step_what_to_see').textContent = copy.step_what_to_see;
-    get_element('label_step_note').textContent = copy.step_note_label;
-    get_element('create_recon_request_button').textContent = copy.request_button;
-    get_element('scout_radar_heading').textContent = copy.scout_radar_title;
-    get_element('toggle_scout_duty_label').textContent = application_state.is_scout_on_duty
-        ? copy.scout_on_duty
-        : copy.scout_off_duty;
-    get_element('camera_guard_cancel_button').textContent = copy.guard_blocked_btn;
-    const sign_out_label = document.getElementById('settings_sign_out_label');
-    if (sign_out_label) {
-        sign_out_label.textContent = copy.sign_out;
-    }
-    const zones_toggle_label = document.getElementById('mobile_zones_toggle_label');
-    if (zones_toggle_label) {
-        zones_toggle_label.textContent = copy.zones_button_label;
-    }
-    const legend_requestable_label = document.getElementById('legend_requestable_label');
-    if (legend_requestable_label) {
-        legend_requestable_label.textContent = copy.legend_requestable_label;
-    }
-    const legend_restricted_label = document.getElementById('legend_restricted_label');
-    if (legend_restricted_label) {
-        legend_restricted_label.textContent = copy.legend_restricted_label;
-    }
-    const legend_private_label = document.getElementById('legend_private_label');
-    if (legend_private_label) {
-        legend_private_label.textContent = copy.legend_private_label;
-    }
-    document.querySelectorAll('#drawer_panel_requester .choice_pill[data-tag]').forEach((tag_button) => {
-        const tag = tag_button.dataset.tag;
-        const label_span = tag_button.querySelector('.choice_pill_label');
-        if (label_span) {
-            label_span.textContent = get_tag_label(tag);
-        }
-        else {
-            tag_button.textContent = get_tag_label(tag);
-        }
-    });
-    window.requestAnimationFrame(position_segmented_thumb);
-}
-function position_segmented_thumb() {
-    const active_tab = document.querySelector('#primary_mode_tabs .segmented_tab_button.is_active');
-    const thumb = get_element('segmented_active_thumb');
-    if (!active_tab || active_tab.offsetWidth === 0) {
-        return;
-    }
-    thumb.style.width = `${active_tab.offsetWidth}px`;
-    thumb.style.transform = `translateX(${active_tab.offsetLeft - 4}px)`;
-}
-function set_workspace_panel_visibility(is_visible) {
-    application_state.is_workspace_panel_visible = is_visible;
-    document.body.classList.toggle('is_panel_hidden', !is_visible);
-    if (is_visible && window.innerWidth <= 860) {
-        document.body.classList.remove('is_mobile_search_open');
-        get_element('mobile_search_toggle_button').setAttribute('aria-expanded', 'false');
-        get_element('search_results_dropdown').hidden = true;
-    }
-    const toggle_button = get_element('toggle_workspace_panel_button');
-    const toggle_label = get_element('toggle_workspace_panel_label');
-    toggle_button.setAttribute('aria-expanded', String(is_visible));
-    toggle_label.textContent = is_visible ? 'Hide' : 'Panel';
-    if (is_visible) {
-        window.requestAnimationFrame(position_segmented_thumb);
-    }
-}
-function switch_active_workspace_tab(target_tab) {
-    application_state.active_tab = target_tab;
-    document.querySelectorAll('#primary_mode_tabs .segmented_tab_button').forEach((tab_button) => {
-        const is_current = tab_button.dataset.tab === target_tab;
-        tab_button.classList.toggle('is_active', is_current);
-        tab_button.setAttribute('aria-selected', String(is_current));
-    });
-    ['requester', 'scout', 'rewards', 'admin'].forEach((panel_key) => {
-        get_element(`drawer_panel_${panel_key}`).hidden = panel_key !== target_tab;
-    });
-    if (target_tab === 'scout') {
-        clear_custom_pin_visuals();
-        if (application_state.is_scout_on_duty) {
-            void run_scout_radar_poll();
-        }
-    }
-    render_map_and_spot_dropdown();
-    set_workspace_panel_visibility(true);
-    if (window.innerWidth <= 860 && mobile_sheet_controller?.get_snap_state() === 'peek') {
-        mobile_sheet_controller.set_snap_state('half');
-    }
-    position_segmented_thumb();
-}
-function switch_reward_subtab(target) {
-    application_state.selected_reward_subtab = target;
-    document.querySelectorAll('[data-reward-subtab]').forEach((subtab_button) => {
-        subtab_button.classList.toggle('is_active', subtab_button.dataset.rewardSubtab === target);
-    });
-    ['load', 'egc', 'topup', 'history'].forEach((key) => {
-        get_element(`reward_subpanel_${key}`).hidden = key !== target;
-    });
-    get_element('reward_mobile_wrapper').hidden = target !== 'load' && target !== 'egc';
-}
-const leaflet_map = L.map('metro_manila_leaflet_map', {
-    zoomControl: true,
-    minZoom: 6,
-    maxZoom: 19,
-    maxBounds: L.latLngBounds(PHILIPPINES_VIEWPORT_BOUNDS_PAIR[0], PHILIPPINES_VIEWPORT_BOUNDS_PAIR[1]),
-    maxBoundsViscosity: 0.95,
-}).setView([14.6042, 121.015], 12);
-const MAPBOX_REQUIRED_ATTRIBUTION = '&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener noreferrer">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> · <a href="https://www.mapbox.com/map-feedback/" target="_blank" rel="noopener noreferrer">Improve this map</a>';
-let light_street_tile_layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
-}).addTo(leaflet_map);
-let dark_street_tile_layer = light_street_tile_layer;
-let satellite_tile_layer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
-    maxZoom: 19,
-    attribution: '&copy; Esri World Imagery',
-});
-let has_upgraded_to_mapbox_tiles = false;
-function upgrade_map_tiles_to_mapbox_if_configured(mapbox_token) {
-    const clean_token = mapbox_token.trim();
-    if (clean_token === '' || has_upgraded_to_mapbox_tiles) {
-        return;
-    }
-    has_upgraded_to_mapbox_tiles = true;
-    application_state.mapbox_access_token = clean_token;
-    const was_satellite = application_state.map_layer === 'satellite';
-    if (leaflet_map.hasLayer(light_street_tile_layer)) {
-        leaflet_map.removeLayer(light_street_tile_layer);
-    }
-    if (leaflet_map.hasLayer(dark_street_tile_layer)) {
-        leaflet_map.removeLayer(dark_street_tile_layer);
-    }
-    if (leaflet_map.hasLayer(satellite_tile_layer)) {
-        leaflet_map.removeLayer(satellite_tile_layer);
-    }
-    light_street_tile_layer = L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(clean_token)}`, {
-        maxZoom: 19,
-        tileSize: 512,
-        zoomOffset: -1,
-        attribution: MAPBOX_REQUIRED_ATTRIBUTION,
-    });
-    dark_street_tile_layer = L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(clean_token)}`, {
-        maxZoom: 19,
-        tileSize: 512,
-        zoomOffset: -1,
-        attribution: MAPBOX_REQUIRED_ATTRIBUTION,
-    });
-    satellite_tile_layer = L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(clean_token)}`, {
-        maxZoom: 19,
-        tileSize: 512,
-        zoomOffset: -1,
-        attribution: '&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener noreferrer">Mapbox</a> &copy; Maxar · <a href="https://www.mapbox.com/map-feedback/" target="_blank" rel="noopener noreferrer">Improve this map</a>',
-    });
-    set_active_map_layer(was_satellite ? 'satellite' : 'street', false);
-}
-// Mutually-exclusive whole-area zone panes:
-// Inside zoneFillCompositePane (opacity 0.22–0.28), opaque Orange (Private) and Red (Restricted) fills
-// completely replace the Green (Available) base wash underneath so zero green bleeds into unavailable zones.
-const zone_fill_composite_pane = leaflet_map.createPane('zoneFillCompositePane');
-zone_fill_composite_pane.style.zIndex = '340';
-zone_fill_composite_pane.style.opacity = '0.22';
-zone_fill_composite_pane.style.isolation = 'isolate';
-const zone_base_green_pane = leaflet_map.createPane('zoneBaseGreenPane', zone_fill_composite_pane);
-zone_base_green_pane.style.zIndex = '1';
-zone_base_green_pane.style.pointerEvents = 'none';
-const zone_vector_mask_pane = leaflet_map.createPane('zoneVectorMaskPane', zone_fill_composite_pane);
-zone_vector_mask_pane.style.zIndex = '2';
-const zone_box_fill_pane = leaflet_map.createPane('zoneBoxFillPane', zone_fill_composite_pane);
-zone_box_fill_pane.style.zIndex = '3';
-zone_box_fill_pane.style.pointerEvents = 'none';
-const zone_border_and_click_pane = leaflet_map.createPane('zoneBorderAndClickPane');
-zone_border_and_click_pane.style.zIndex = '380';
-// Keep clickable spot and open-request pins above every zone layer and non-interactive geofence circle.
-const spot_pins_pane = leaflet_map.createPane('spotPinsPane');
-spot_pins_pane.style.zIndex = '460';
-// Inverse maritime mask hides all foreign countries (Taiwan, China, Vietnam, Malaysia/Borneo, Indonesia)
-// while keeping the full Philippine archipelago accessible to every user.
-const philippines_workspace_mask_pane = leaflet_map.createPane('philippinesWorkspaceMaskPane');
-philippines_workspace_mask_pane.style.zIndex = '370';
-philippines_workspace_mask_pane.style.pointerEvents = 'none';
-const foreign_countries_workspace_mask = L.polygon([WORLD_OUTER_RING, PHILIPPINES_ARCHIPELAGO_WINDOW_RING], {
-    pane: 'philippinesWorkspaceMaskPane',
-    stroke: false,
-    fill: true,
-    fillColor: '#7ecff6',
-    fillOpacity: 1,
-    interactive: false,
-}).addTo(leaflet_map);
-// Whole-Philippines available base polygon inside zoneBaseGreenPane (masked out cleanly by water, private, and restricted areas).
-L.polygon(PHILIPPINES_ARCHIPELAGO_WINDOW_RING, {
-    pane: 'zoneBaseGreenPane',
-    stroke: false,
-    fill: true,
-    fillColor: PALETTE_EMERALD,
-    fillOpacity: 1,
-    interactive: false,
-}).addTo(leaflet_map);
-const restricted_zone_fill_layer_group = L.layerGroup().addTo(leaflet_map);
-const restricted_zone_layer_group = L.layerGroup().addTo(leaflet_map);
-const marker_layer_group = L.layerGroup().addTo(leaflet_map);
-let active_geofence_circle = null;
-let custom_pin_marker = null;
-let dynamic_restricted_fill_box = null;
-let dynamic_restricted_box = null;
-let user_location_marker = null;
-let user_accuracy_circle = null;
-let scout_radar_ring = null;
-let active_route_polyline = null;
-function get_water_mask_fill_color() {
-    if (application_state.map_layer === 'satellite') {
-        return '#0d263d';
-    }
-    if (!has_upgraded_to_mapbox_tiles) {
-        return application_state.theme_mode === 'dark' ? '#1e2429' : '#b7d4df';
-    }
-    return application_state.theme_mode === 'dark' ? '#1f1f1f' : '#7ecff6';
-}
-function refresh_whole_area_zone_appearance() {
-    if (application_state.map_layer === 'satellite') {
-        zone_fill_composite_pane.style.opacity = '0.24';
-    }
-    else if (application_state.theme_mode === 'dark') {
-        zone_fill_composite_pane.style.opacity = '0.28';
-    }
-    else {
-        zone_fill_composite_pane.style.opacity = '0.22';
-    }
-    foreign_countries_workspace_mask.setStyle({
-        fillColor: get_water_mask_fill_color(),
-    });
-    const redrawable_vector_layer = whole_map_zone_vector_layer;
-    redrawable_vector_layer?.redraw?.();
-}
-function calculate_straight_distance_meters(lat_one, lng_one, lat_two, lng_two) {
-    const earth_radius = 6371000;
-    const delta_lat = ((lat_two - lat_one) * Math.PI) / 180;
-    const delta_lng = ((lng_two - lng_one) * Math.PI) / 180;
-    const haversine = Math.sin(delta_lat / 2) * Math.sin(delta_lat / 2) +
-        Math.cos((lat_one * Math.PI) / 180) *
-            Math.cos((lat_two * Math.PI) / 180) *
-            Math.sin(delta_lng / 2) *
-            Math.sin(delta_lng / 2);
-    return earth_radius * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
-}
-function update_user_location_on_map(gps_fix, should_center = false) {
-    if (user_location_marker) {
-        leaflet_map.removeLayer(user_location_marker);
-        user_location_marker = null;
-    }
-    if (user_accuracy_circle) {
-        leaflet_map.removeLayer(user_accuracy_circle);
-        user_accuracy_circle = null;
-    }
-    if (scout_radar_ring) {
-        leaflet_map.removeLayer(scout_radar_ring);
-        scout_radar_ring = null;
-    }
-    if (!gps_fix) {
-        return;
-    }
-    // Users outside the Philippines can still view and request on the PH map without panning away to foreign countries.
-    if (!is_coordinate_inside_philippines_archipelago(gps_fix.latitude, gps_fix.longitude)) {
-        if (should_center) {
-            show_sonner_toast('Your GPS is outside the Philippines — staying on the Philippine map.');
-        }
-        return;
-    }
-    user_accuracy_circle = L.circle([gps_fix.latitude, gps_fix.longitude], {
-        radius: Math.max(18, Math.min(gps_fix.accuracy_meters, 200)),
-        color: PALETTE_EMERALD,
-        weight: 1.5,
-        fillColor: PALETTE_EMERALD,
-        fillOpacity: 0.12,
-        interactive: false,
-    }).addTo(leaflet_map);
-    const location_dot_icon = L.divIcon({
-        className: 'you_are_here_marker',
-        html: '<span class="you_are_here_pulse"></span><span class="you_are_here_core"></span>',
-        iconSize: [18, 18],
-        iconAnchor: [9, 9],
-    });
-    user_location_marker = L.marker([gps_fix.latitude, gps_fix.longitude], {
-        icon: location_dot_icon,
-        zIndexOffset: 900,
-        interactive: false,
-    }).addTo(leaflet_map);
-    if (application_state.is_scout_on_duty) {
-        scout_radar_ring = L.circle([gps_fix.latitude, gps_fix.longitude], {
-            radius: 500,
-            color: PALETTE_EMERALD,
-            weight: 1.5,
-            dashArray: '5 5',
-            fillColor: PALETTE_EMERALD,
-            fillOpacity: 0.06,
-            interactive: false,
-        }).addTo(leaflet_map);
-    }
-    if (should_center) {
-        leaflet_map.setView([gps_fix.latitude, gps_fix.longitude], Math.max(leaflet_map.getZoom(), 15));
-    }
-}
-function clear_scout_route_on_map() {
-    if (active_route_polyline) {
-        leaflet_map.removeLayer(active_route_polyline);
-        active_route_polyline = null;
-    }
-    get_element('scout_route_card').hidden = true;
-}
-async function show_scout_directions_to_spot(destination_lat, destination_lng, destination_name) {
-    clear_scout_route_on_map();
-    let origin_fix;
-    try {
-        origin_fix = await get_fresh_gps_fix();
-        update_user_location_on_map(origin_fix, false);
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Enable GPS to see directions.', true);
-        return;
-    }
-    const route_card = get_element('scout_route_card');
-    const route_title = get_element('scout_route_title');
-    const route_summary = get_element('scout_route_summary');
-    const route_next_step = get_element('scout_route_next_step');
-    const google_maps_link = get_element('scout_route_google_maps_link');
-    route_title.textContent = `Directions to ${destination_name}`;
-    route_summary.textContent = 'Finding walking route...';
-    route_next_step.textContent = '';
-    google_maps_link.href = `https://www.google.com/maps/dir/?api=1&origin=${origin_fix.latitude},${origin_fix.longitude}&destination=${destination_lat},${destination_lng}&travelmode=walking`;
-    route_card.hidden = false;
-    const fallback_meters = Math.round(calculate_straight_distance_meters(origin_fix.latitude, origin_fix.longitude, destination_lat, destination_lng));
-    const fallback_minutes = Math.max(1, Math.round(fallback_meters / 80));
-    try {
-        const osrm_url = `https://router.project-osrm.org/route/v1/foot/${origin_fix.longitude},${origin_fix.latitude};` +
-            `${destination_lng},${destination_lat}?overview=full&geometries=geojson&steps=true`;
-        const response = await fetch(osrm_url);
-        if (!response.ok) {
-            throw new Error('OSRM unavailable');
-        }
-        const route_json = (await response.json());
-        const best_route = route_json.routes?.[0];
-        if (!best_route || !best_route.geometry?.coordinates?.length) {
-            throw new Error('No walking path');
-        }
-        const lat_lng_path = best_route.geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-        active_route_polyline = L.polyline(lat_lng_path, {
-            color: PALETTE_EMERALD,
-            weight: 4.5,
-            opacity: 0.92,
-            lineCap: 'round',
-            lineJoin: 'round',
-        }).addTo(leaflet_map);
-        const route_meters = Math.round(best_route.distance);
-        const route_minutes = Math.max(1, Math.round(best_route.duration / 60));
-        const distance_label = route_meters >= 1000 ? `${(route_meters / 1000).toFixed(1)} km` : `${route_meters}m`;
-        route_summary.textContent = `${distance_label}, about ${route_minutes} min walk`;
-        const first_step = best_route.legs?.[0]?.steps?.[0];
-        const road_name = first_step?.name ? ` along ${first_step.name}` : '';
-        const turn_dir = first_step?.maneuver?.modifier ? ` ${first_step.maneuver.modifier}` : '';
-        route_next_step.textContent = `Head${turn_dir}${road_name} toward the pin.`;
-        leaflet_map.fitBounds(active_route_polyline.getBounds(), { padding: [70, 70], maxZoom: 17 });
-    }
-    catch {
-        active_route_polyline = L.polyline([
-            [origin_fix.latitude, origin_fix.longitude],
-            [destination_lat, destination_lng],
-        ], {
-            color: PALETTE_EMERALD,
-            weight: 3.5,
-            dashArray: '8 6',
-            opacity: 0.88,
-        }).addTo(leaflet_map);
-        const distance_label = fallback_meters >= 1000 ? `${(fallback_meters / 1000).toFixed(1)} km` : `${fallback_meters}m`;
-        route_summary.textContent = `${distance_label} straight line, about ${fallback_minutes} min walk`;
-        route_next_step.textContent = 'Follow the dashed emerald guide line or tap Open in Google Maps.';
-        leaflet_map.fitBounds(active_route_polyline.getBounds(), { padding: [70, 70], maxZoom: 17 });
-    }
-}
-function set_active_map_layer(layer_mode, should_persist = false) {
-    application_state.map_layer = layer_mode;
-    if (should_persist) {
-        save_map_layer(layer_mode);
-    }
-    const map_element = get_element('metro_manila_leaflet_map');
-    const active_street_layer = application_state.theme_mode === 'dark' ? dark_street_tile_layer : light_street_tile_layer;
-    const inactive_street_layer = application_state.theme_mode === 'dark' ? light_street_tile_layer : dark_street_tile_layer;
-    if (layer_mode === 'satellite') {
-        if (leaflet_map.hasLayer(light_street_tile_layer)) {
-            leaflet_map.removeLayer(light_street_tile_layer);
-        }
-        if (leaflet_map.hasLayer(dark_street_tile_layer)) {
-            leaflet_map.removeLayer(dark_street_tile_layer);
-        }
-        if (!leaflet_map.hasLayer(satellite_tile_layer)) {
-            satellite_tile_layer.addTo(leaflet_map);
-        }
-        map_element.classList.remove('is_street_layer', 'is_osm_fallback');
-        map_element.classList.add('is_satellite_mode');
-    }
-    else {
-        if (leaflet_map.hasLayer(satellite_tile_layer)) {
-            leaflet_map.removeLayer(satellite_tile_layer);
-        }
-        if (inactive_street_layer !== active_street_layer && leaflet_map.hasLayer(inactive_street_layer)) {
-            leaflet_map.removeLayer(inactive_street_layer);
-        }
-        if (!leaflet_map.hasLayer(active_street_layer)) {
-            active_street_layer.addTo(leaflet_map);
-        }
-        map_element.classList.remove('is_satellite_mode');
-        map_element.classList.add('is_street_layer');
-        map_element.classList.toggle('is_osm_fallback', !has_upgraded_to_mapbox_tiles);
-    }
-    document.querySelectorAll('[data-map-layer]').forEach((layer_button) => {
-        layer_button.classList.toggle('is_active', layer_button.dataset.mapLayer === layer_mode);
-    });
-    document.querySelectorAll('[data-settings-map-layer]').forEach((settings_button) => {
-        settings_button.classList.toggle('is_active', settings_button.dataset.settingsMapLayer === layer_mode);
-    });
-    refresh_whole_area_zone_appearance();
-}
-function clear_dynamic_restricted_box() {
-    if (dynamic_restricted_fill_box) {
-        leaflet_map.removeLayer(dynamic_restricted_fill_box);
-        dynamic_restricted_fill_box = null;
-    }
-    if (dynamic_restricted_box) {
-        leaflet_map.removeLayer(dynamic_restricted_box);
-        dynamic_restricted_box = null;
-    }
-}
-function clear_selection_for_blocked_zone() {
-    clear_custom_pin_visuals();
-    application_state.selected_poi_id = null;
-    application_state.is_verifying_custom_pin = false;
-    if (active_geofence_circle) {
-        leaflet_map.removeLayer(active_geofence_circle);
-        active_geofence_circle = null;
-    }
-    get_element('spot_dropdown_select').value = '';
-    render_selected_spot_details();
-}
-const ZONE_BORDER_SNAP_MARGIN_DEGREES = 0.00008;
-function find_blocking_zone_for_coordinate(latitude, longitude) {
-    let matched_private_zone = null;
-    for (const zone of application_state.restricted_zones) {
-        const [south, north, west, east] = zone.bounds;
-        if (latitude >= south - ZONE_BORDER_SNAP_MARGIN_DEGREES &&
-            latitude <= north + ZONE_BORDER_SNAP_MARGIN_DEGREES &&
-            longitude >= west - ZONE_BORDER_SNAP_MARGIN_DEGREES &&
-            longitude <= east + ZONE_BORDER_SNAP_MARGIN_DEGREES) {
-            if (zone.zone_kind === 'restricted') {
-                return zone;
-            }
-            matched_private_zone = zone;
-        }
-    }
-    return matched_private_zone;
-}
-function open_blocked_zone_popup_at_point(latitude, longitude, zone_kind, zone_label, reason_text) {
-    const is_private = zone_kind === 'private';
-    L.popup({ maxWidth: 280 })
-        .setLatLng([latitude, longitude])
-        .setContent(`<div class="map_popup_card">
+import{A as me,a as c,b as pe,c as rn,d as ln,e as Mt,f as _n,g as kt,h as Ke,i as cn,j as un,k as dn,l as Ht,m as xt,n as pn,o as U,q as Ye,r as mn,s as gn,t as hn,u as fn,v as bn,w as vn,x as yn,y as wn,z as j}from"./chunks/chunk-URFPCIY3.js";var wa=[{city_label:"Baguio",latitude:16.4023,longitude:120.596},{city_label:"Metro Manila",latitude:14.5875,longitude:121.0567},{city_label:"Iloilo",latitude:10.7202,longitude:122.5621},{city_label:"Cebu",latitude:10.3304,longitude:123.9064},{city_label:"Davao",latitude:7.0731,longitude:125.6128}],Ln="#dbdbdc",La="#1f1f1f",Ea="#b7d4df",Ta="#1e2429",qt=[[85,-180],[85,180],[-85,180],[-85,-180]],ke=[[21.25,119.65],[21.25,122.85],[19.2,123.8],[15.8,124.6],[12.7,126.1],[9.2,127],[6.6,126.9],[5.75,126.3],[5.05,125.1],[4.5,120.4],[4.52,119],[6.05,118.55],[7.32,117.55],[7.52,116.72],[8.45,116.82],[10.45,118.15],[12.35,119.35],[14.25,119.5],[16.55,119.45],[18.8,119.7]],St=[[4.45,116.2],[21.35,127.4]];function se(e,t){let a=!1,i=ke.length;for(let s=0,r=i-1;s<i;r=s++){let[d,l]=ke[s],[m,_]=ke[r];if(d>e!=m>e){let y=(_-l)*(e-d)/(m-d)+l;t<y&&(a=!a)}}return a}c(se,"is_coordinate_inside_philippines_archipelago");function Je(e){return e.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}c(Je,"escape_landing_html");function En(e){let t=document.getElementById("landing_ph_real_map");if(!t)return{set_mapbox_token:c(()=>{},"set_mapbox_token"),refresh_theme_colors:c(()=>{},"refresh_theme_colors"),invalidate_layout:c(()=>{},"invalidate_layout"),render_guest_live_sightings:c(()=>{},"render_guest_live_sightings")};let a=window.matchMedia("(prefers-reduced-motion: reduce)").matches,i=window.matchMedia("(pointer: coarse)").matches,s=window.innerWidth<=860,r=12.45,d=122.1,l=s?5.85:6.45,m=L.latLngBounds([4.5,115.8],[21.3,127.8]),_=L.map(t,{preferCanvas:!0,center:[r,d],zoom:l,minZoom:5.5,maxZoom:14,zoomSnap:.25,zoomControl:!1,scrollWheelZoom:!1,doubleClickZoom:!0,attributionControl:!0,maxBounds:m,maxBoundsViscosity:.9}),v=_.createPane("philippines_only_mask_pane");v.style.zIndex="350",v.style.pointerEvents="none";let y=L.polygon([qt,ke],{pane:"philippines_only_mask_pane",stroke:!1,fillColor:Ln,fillOpacity:1,interactive:!1}).addTo(_),h=L.layerGroup().addTo(_),T="",M="",q=null;function S(){let k=document.documentElement.dataset.theme==="dark",$=M==="";if(t?.classList.toggle("is_osm_fallback",$),y.setStyle({fillColor:$?k?Ta:Ea:k?La:Ln}),q&&(_.removeLayer(q),q=null),$)q=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:18,updateWhenIdle:!0,updateWhenZooming:!1,keepBuffer:1,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'}).addTo(_);else{let p=k?"mapbox/dark-v11":"mapbox/light-v11";q=L.tileLayer(`https://api.mapbox.com/styles/v1/${p}/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(M)}`,{maxZoom:18,tileSize:512,zoomOffset:-1,updateWhenIdle:!0,updateWhenZooming:!1,keepBuffer:1,attribution:'&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener noreferrer">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> \xB7 <a href="https://www.mapbox.com/map-feedback/" target="_blank" rel="noopener noreferrer">Improve this map</a>'}).addTo(_)}}c(S,"apply_real_map_tile_layer"),wa.forEach(k=>{let $=L.divIcon({className:"hero_real_map_pin_wrapper",html:'<span class="hero_real_pin_ripple"></span><span class="hero_real_pin_core"></span>',iconSize:[20,20],iconAnchor:[10,10]}),p=L.marker([k.latitude,k.longitude],{icon:$}).addTo(_);i||p.bindTooltip(`<strong>${k.city_label}</strong><br><span style="opacity:0.78">Sign in to check</span>`,{direction:"top",offset:[0,-10],className:"hero_real_map_tooltip"}),p.on("click",()=>e())});function _e(k){let $=k.map(p=>`${p.sighting_id}:${p.minutes_ago}:${p.scout_quick_verdict}`).join("|");$!==T&&(T=$,h.clearLayers(),k.forEach(p=>{let b=L.circleMarker([p.approx_latitude,p.approx_longitude],{radius:8,color:"#FFFFFF",weight:2,fillColor:"#068457",fillOpacity:.96}),H=p.minutes_ago<60?`Checked ${Math.max(1,p.minutes_ago)}m ago`:`Checked ${Math.round(p.minutes_ago/60)}h ago`;b.bindPopup(`<div class="map_popup_card">
+          <div class="map_popup_header_block">
+            <span class="status_badge is_live">${Je(H)}</span>
+            <h3 class="map_popup_title" style="margin-top:4px;">${Je(p.location_name)}</h3>
+            <p class="map_popup_subtitle">${Je(p.district_label)} \xB7 ${Je(p.scout_quick_verdict)}</p>
+          </div>
+          <p class="whisper_note">Anonymized public sighting preview (RA 10173). Sign in to request live checks or earn as a Scout.</p>
+          <button type="button" class="primary_accent_button full_button map_popup_submit_btn" data-open-auth-mode="login">
+            Sign in to check or earn
+          </button>
+        </div>`,{maxWidth:280,minWidth:220,closeButton:!0}),b.addTo(h)}))}c(_e,"render_guest_live_sightings");let x=!1,O=!0,z=null,oe=0,G=0;function I(){if(a||window.innerWidth<=860||!O)return!1;let k=document.getElementById("landing_page_shell");return!(k&&k.hidden)}c(I,"is_drift_allowed_now");function ce(){x=!0,z!==null&&(window.clearTimeout(z),z=null)}c(ce,"pause_ambient_drift");function ue(){z!==null&&window.clearTimeout(z),z=window.setTimeout(()=>{x=!1},5500)}c(ue,"schedule_resume_drift"),_.on("dragstart zoomstart",ce),_.on("dragend zoomend",ue);let A=null;function Ee(){A!==null&&(window.cancelAnimationFrame(A),A=null),G=0}c(Ee,"stop_ambient_drift");function de(){!I()||A!==null||(G=0,A=window.requestAnimationFrame(Te))}c(de,"start_ambient_drift_if_visible");function Te(k){if(A=null,!I()){G=0;return}if(G>0&&!x){let $=Math.min(.05,(k-G)/1e3);oe+=$*.22;let p=Math.cos(oe)*.22,b=Math.sin(oe*.7)*.12;_.panBy([p,b],{animate:!1,noMoveStart:!0})}G=k,A=window.requestAnimationFrame(Te)}c(Te,"animate_gentle_flat_map_drift");let Me=document.getElementById("landing_hero_section");return Me&&typeof IntersectionObserver<"u"&&new IntersectionObserver($=>{O=$.some(p=>p.isIntersecting),O?de():Ee()},{threshold:.05}).observe(Me),window.addEventListener("resize",()=>{window.innerWidth<=860?Ee():de()}),S(),de(),{set_mapbox_token:c(k=>{let $=k.trim();$===""||$===M||(M=$,S())},"set_mapbox_token"),refresh_theme_colors:c(()=>{S()},"refresh_theme_colors"),invalidate_layout:c(()=>{window.requestAnimationFrame(()=>{_.invalidateSize({animate:!1}),de()})},"invalidate_layout"),render_guest_live_sightings:_e}}c(En,"initialize_interactive_philippines_landing_map");function $t(e){return!Number.isFinite(e)||e<=1500?"walking":"driving"}c($t,"choose_default_travel_mode");function Tn(e,t,a){let i=`${e.latitude.toFixed(6)},${e.longitude.toFixed(6)}`,s=a&&Number.isFinite(a.latitude)&&Number.isFinite(a.longitude)?`&origin=${a.latitude.toFixed(6)},${a.longitude.toFixed(6)}`:"",d=`https://www.google.com/maps/dir/?api=1${s}&destination=${i}&travelmode=${t==="walking"?"walking":"driving"}`,l=`https://www.google.com/maps/dir/?api=1${s}&destination=${i}&travelmode=transit`,m=`https://waze.com/ul?ll=${encodeURIComponent(i)}&navigate=yes`;return{google_maps_url:d,google_transit_url:l,waze_url:m}}c(Tn,"build_external_navigation_urls");function Ct(e){let t=Math.max(0,Math.round(e));return t>=1e3?`${(t/1e3).toFixed(1)} km`:`${t}m`}c(Ct,"format_short_distance_meters");function Pt(e,t,a,i=!1){let s=Math.max(1,Math.round(t/60)),r=Ct(Math.max(1,e)),d=a==="driving"?"drive":a==="motorcycle"?"ride":"walk",l=s>=60?`${Math.floor(s/60)}h ${s%60}m ${d}`:`${s} min ${d}`;return i?`${r} straight line \xB7 ~${l}`:`${l} \xB7 ${r}`}c(Pt,"format_route_distance_and_duration");var Mn={queue_length:["Short (<10)","Moderate","Long (30+)"],street_flood_level:["Dry","Gutter deep","Knee+ / Flooded"],store_open_status:["Open","Closed"],crowd_density:["Light","Busy","Packed"],road_traffic:["Light traffic","Moderate traffic","Heavy traffic"],weather_power:["Clear","Raining","Dark / Outage"]},kn={en:{tab_check:"Check",tab_earn:"Earn",tab_rewards:"Rewards",tab_account:"Account",tab_admin:"Admin",tab_menu:"Menu",where_am_i:"Where am I",step_pick_spot:"1. Tap any clear public road or area on the map",step_what_to_see:"2. What do you want to see?",step_note_label:"3. Specific part to film (optional, max 120 chars)",request_button:"Request 3s clip \xB7 1 pass",scout_radar_title:"Scout radar",scout_off_duty:"Off duty",scout_on_duty:"On duty",guard_blocked_btn:"Guard asked me to stop (zero penalty)",sign_in:"Sign in",sign_out:"Sign out",search_placeholder:"Search any PH town, barangay, street, or bridge...",zones_button_label:"Zones",legend_requestable_label:"Clear \xB7 Available",legend_restricted_label:"Restricted",legend_private_label:"Private",popup_what_to_see:"What do you want to see?",popup_note_placeholder:"Optional note (e.g. entrance line or flood gutter)",popup_open_panel:"Panel",popup_directions:"Directions",popup_suggest_spot:"Suggest spot",popup_checking_safety:"Checking public street safety...",popup_pass_disclosure:"1 pass \xB7 auto-refunds in 15m if unclaimed \xB7 Muted, faces blurred, outdoor-only, 24h delete",tag_labels:{queue_length:"Queue",street_flood_level:"Flood",store_open_status:"Open?",crowd_density:"Crowd",road_traffic:"Traffic",weather_power:"Weather"}},taglish:{tab_check:"PaCheck",tab_earn:"Kumita",tab_rewards:"Premyo",tab_account:"Account",tab_admin:"Admin",tab_menu:"Menu",where_am_i:"Nasaan ako",step_pick_spot:"1. I-tap ang malinaw na pampublikong kalye sa mapa",step_what_to_see:"2. Ano ang gusto mong ipa-check?",step_note_label:"3. Specific na parte (optional, max 120 chars)",request_button:"Humiling ng 3s clip \xB7 1 pass",scout_radar_title:"Scout radar",scout_off_duty:"Off duty",scout_on_duty:"On duty",guard_blocked_btn:"Pinigilan ng guard (walang bawas)",sign_in:"Mag-sign in",sign_out:"Mag-logout",search_placeholder:"Maghanap ng bayan, barangay, kalye, o tulay sa PH...",zones_button_label:"Mga sona",legend_requestable_label:"Malinaw \xB7 Pwede",legend_restricted_label:"Bawal",legend_private_label:"Pribado",popup_what_to_see:"Ano ang gusto mong ipa-check?",popup_note_placeholder:"Optional na note (hal. pila sa entrance o baha)",popup_open_panel:"Panel",popup_directions:"Direksyon",popup_suggest_spot:"I-suggest",popup_checking_safety:"Sinusuri ang kaligtasan ng kalye...",popup_pass_disclosure:"1 pass \xB7 balik-pass sa 15m kung walang kumuha \xB7 Walang tunog, blurred mukha, outdoor lang, 24h delete",tag_labels:{queue_length:"Pila",street_flood_level:"Baha",store_open_status:"Bukas?",crowd_density:"Tao",road_traffic:"Trapik",weather_power:"Panahon"}}};function Hn(){return window.localStorage.getItem("pcph_ui_language")==="taglish"?"taglish":"en"}c(Hn,"load_saved_language");function xn(e){window.localStorage.setItem("pcph_ui_language",e)}c(xn,"save_ui_language");function It(){return window.localStorage.getItem("pcph_sound_alerts_muted")!=="1"}c(It,"load_sound_alerts_enabled");function qn(e){window.localStorage.setItem("pcph_sound_alerts_muted",e?"0":"1")}c(qn,"save_sound_alerts_enabled");function Sn(){return window.localStorage.getItem("pcph_browser_notifications_enabled")==="1"}c(Sn,"load_browser_notifications_enabled");function Qe(e){window.localStorage.setItem("pcph_browser_notifications_enabled",e?"1":"0")}c(Qe,"save_browser_notifications_enabled");function Xe(e){try{e?window.localStorage.setItem("pcph_session_active_hint","1"):window.localStorage.removeItem("pcph_session_active_hint")}catch{}}c(Xe,"save_session_active_hint");function $n(){return window.localStorage.getItem("pcph_visual_theme_mode")==="dark"?"dark":"light"}c($n,"load_saved_theme_mode");function Cn(e){window.localStorage.setItem("pcph_visual_theme_mode",e)}c(Cn,"save_theme_mode");function Pn(){return window.localStorage.getItem("pcph_preferred_map_layer")==="satellite"?"satellite":"street"}c(Pn,"load_saved_map_layer");function In(e){window.localStorage.setItem("pcph_preferred_map_layer",e)}c(In,"save_map_layer");function et(e=740){if(It())try{typeof navigator.vibrate=="function"&&navigator.vibrate([100,50,100]);let t=window.AudioContext||window.webkitAudioContext;if(!t)return;let a=new t,i=a.createOscillator(),s=a.createGain();i.type="sine",i.frequency.setValueAtTime(e,a.currentTime),i.frequency.exponentialRampToValueAtTime(e*1.25,a.currentTime+.14),s.gain.setValueAtTime(.001,a.currentTime),s.gain.exponentialRampToValueAtTime(.11,a.currentTime+.02),s.gain.exponentialRampToValueAtTime(1e-4,a.currentTime+.24),i.connect(s),s.connect(a.destination),i.start(),i.stop(a.currentTime+.25)}catch{}}c(et,"play_gentle_notification_ping");function Bt(){try{let e=window.localStorage.getItem("pcph_starred_spot_ids"),t=e?JSON.parse(e):[];return Array.isArray(t)?t.filter(a=>typeof a=="number"):[]}catch{return[]}}c(Bt,"load_starred_spot_ids");function Bn(e){let t=Bt(),a=t.includes(e)?t.filter(i=>i!==e):[e,...t].slice(0,5);return window.localStorage.setItem("pcph_starred_spot_ids",JSON.stringify(a)),a}c(Bn,"toggle_starred_spot_id");var An={how_it_works:{title:"Safety guide",summary:"PaCheck PH is in pilot testing. It connects people who want a quick 3-second look at a public street with another user who is already nearby.",bullet_points:["Pick a public outdoor spot on the map (such as a road, sidewalk, or station entrance) and select what you want checked: queue, flood, open status, crowd, traffic, or weather.","Each request uses 1 Check Pass. If nobody nearby claims it within 15 minutes, the pass returns automatically.","A nearby Scout within about 200 to 300 meters films a live, silent 3-second clip directly from their phone camera. Gallery uploads are blocked.","Before the clip is shown, audio is removed, detected faces are blurred, and the raw upload is deleted right away.","Approve the clip once you have watched it, or flag it if it looks wrong or unsafe. Every clip is deleted automatically after 24 hours."]},terms:{title:"Pilot terms",summary:"By creating an account during the PaCheck PH pilot, you agree to keep all filming strictly outdoors in public areas and to follow these pilot rules.",bullet_points:["Pilot Check Passes: Passes are used only inside PaCheck PH to request street clips. They have no cash value, cannot be transferred, and cannot be withdrawn.","Pilot Scout Points: Points are earned inside the app when your 3-second clips are approved. They cannot be bought or withdrawn as cash.","Voluntary participation: Scouts decide if and when to accept a nearby request. There are no schedules, quotas, uniforms, or employment terms.",'Public outdoor areas only: Never enter private property or film inside homes, subdivisions, malls, banks, hospitals, schools, or restricted sites. If a security guard asks you to stop, tap "Guard asked me to stop" to cancel with no penalty.',"Curfew and bad weather pauses: Requests pause automatically during late-night curfew hours (10:00 PM to 5:00 AM PHT by default) and during typhoon or severe weather pauses."]},privacy:{title:"Privacy notice (RA 10173 & RA 4200)",summary:"PaCheck PH limits what gets recorded and stored so quick street checks respect bystanders and contributors.",bullet_points:["No sound recording (RA 4200): The app never asks for microphone access, and any audio track is removed before a clip is saved.","Face blurring and close-up blocking (RA 10173): Detected faces are blurred before the clip is shown, and close-up shots of individual people are rejected. Because automated blurring can miss faces at awkward angles or in poor lighting, Scouts must film wide outdoor scenes and never target individuals.","Safety screening: Uploaded clips are screened for explicit content before storage. Violations result in immediate removal and account suspension.","24-hour automatic deletion: Raw uploads are removed right after processing, and blurred clips are deleted 24 hours after capture.","Location privacy: Requesters only see how many Scouts are nearby (within roughly 300 meters), never a Scout\u2019s exact GPS position or mobile number."]}};var At=class At{constructor(t,a){pe(this,"active_media_stream",null);pe(this,"lighting_check_interval_id",null);pe(this,"sampling_canvas");pe(this,"sampling_context");pe(this,"preview_video_element");pe(this,"callbacks");this.preview_video_element=t,this.callbacks=a,this.sampling_canvas=document.createElement("canvas"),this.sampling_canvas.width=96,this.sampling_canvas.height=72,this.sampling_context=this.sampling_canvas.getContext("2d",{willReadFrequently:!0})}async open_live_camera_preview(){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error("Live camera requires a modern browser over HTTPS or localhost.");let t=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:640},height:{ideal:480},frameRate:{ideal:15,max:15}},audio:!1});this.active_media_stream=t,this.preview_video_element.srcObject=t,await this.preview_video_element.play().catch(()=>{}),this.start_realtime_brightness_monitor()}stop_and_release_camera(){this.lighting_check_interval_id!==null&&(window.clearInterval(this.lighting_check_interval_id),this.lighting_check_interval_id=null),this.active_media_stream!==null&&(this.active_media_stream.getTracks().forEach(t=>t.stop()),this.active_media_stream=null),this.preview_video_element.srcObject=null}start_realtime_brightness_monitor(){this.lighting_check_interval_id!==null&&window.clearInterval(this.lighting_check_interval_id),this.lighting_check_interval_id=window.setInterval(()=>{if(!this.sampling_context||this.preview_video_element.readyState<2)return;this.sampling_context.drawImage(this.preview_video_element,0,0,this.sampling_canvas.width,this.sampling_canvas.height);let t=this.sampling_context.getImageData(0,0,this.sampling_canvas.width,this.sampling_canvas.height).data,a=0,i=t.length/4;for(let r=0;r<t.length;r+=4)a+=.299*t[r]+.587*t[r+1]+.114*t[r+2];a/Math.max(1,i)<26?this.callbacks.on_lighting_status_change("Too dark or lens covered \u2014 step into better light before recording.",!0):this.callbacks.on_lighting_status_change("Lighting looks clear. Pan gently across the public spot during the 3-second capture.",!1)},600)}async record_and_upload_live_clip(t,a=""){if(!this.active_media_stream)throw new Error("Camera is not open yet.");this.callbacks.on_progress_change(5,"Requesting 60-second capture token...");let i=await un(t),r=["video/mp4","video/webm;codecs=vp8","video/webm"].find(x=>typeof MediaRecorder<"u"&&MediaRecorder.isTypeSupported(x))??"",d=r?new MediaRecorder(this.active_media_stream,{mimeType:r}):new MediaRecorder(this.active_media_stream),l=[];d.ondataavailable=x=>{x.data&&x.data.size>0&&l.push(x.data)};let m=null,_=0,v=c(x=>{if(typeof x.alpha!="number")return;m===null&&(m=x.alpha);let O=Math.round(Math.abs(x.alpha-m));O>_&&(_=O)},"handle_device_orientation");window.addEventListener("deviceorientation",v);let y=3500,h=Date.now(),T=window.setInterval(()=>{let x=Date.now()-h,O=Math.min(1,x/y),z=Math.max(0,(y-x)/1e3).toFixed(1);this.callbacks.on_progress_change(Math.round(10+O*60),`Recording muted clip... ${z}s left`)},100),M=await new Promise(x=>{d.onstop=()=>{x(new Blob(l,{type:r||"video/webm"}))},d.start(250),window.setTimeout(()=>{d.state!=="inactive"&&d.stop()},y)});if(window.clearInterval(T),window.removeEventListener("deviceorientation",v),M.size<=1024)throw new Error("Recorded clip was empty. Allow camera access and hold steady for 3 seconds.");this.callbacks.on_progress_change(78,"Uploading to privacy gate (blurring faces & stripping audio)...");let q=await this.callbacks.get_fresh_gps_fix(),S=new FormData;S.append("recon_request_id",String(t)),S.append("recording_session_token",i.recording_session_token),S.append("scout_latitude",String(q.latitude)),S.append("scout_longitude",String(q.longitude)),S.append("gps_accuracy_meters",String(q.accuracy_meters)),S.append("device_orientation_delta_degrees",String(_)),a.trim()!==""&&S.append("scout_quick_verdict",a.trim()),S.append("live_video",M,"live_capture.webm");let _e=await dn(S);return this.callbacks.on_progress_change(100,"Verified & submitted."),_e}};c(At,"LiveCameraCaptureStudio");var tt=At;var it=["localhost","127.0.0.1"].includes(window.location.hostname),Zn=window.matchMedia("(pointer: coarse)").matches,bt="#FFFFFF",Ma="#111513",B="#068457",Oe="#D97706",xe="#C81E1E",ka={pass_purchase:"Check Pass bundle top-up",beta_grant:"Beta Check Pass grant",request_hold:"Live clip request",request_refund:"Pass returned",scout_clip_reward:"Clip approved",scout_streak_bonus:"3-Clip Streak Bonus",voucher_redemption:"Reward redeemed",redemption_refund:"Redemption refunded"},Ha=[{label:"Globe / TM 30 PHP Load",point_cost:30},{label:"Smart / TNT 30 PHP Load",point_cost:30},{label:"DITO 30 PHP Load",point_cost:30},{label:"Globe / TM 50 PHP Load",point_cost:50},{label:"Smart / TNT 50 PHP Load",point_cost:50}],o={active_tab:"requester",theme_mode:$n(),map_layer:Pn(),mapbox_access_token:"",language:Hn(),sound_alerts_enabled:It(),browser_notifications_enabled:Sn(),is_workspace_panel_visible:!0,starred_spot_ids:Bt(),authenticated:!1,user:null,safety_status:null,points_of_interest:[],restricted_zones:[],guest_live_sightings:[],active_scout_heat_zones:[],selected_district:"All",search_query:"",selected_poi_id:null,custom_pinned_location:null,is_verifying_custom_pin:!1,selected_recon_tag:"queue_length",selected_reward_subtab:"load",available_egc_catalog:[],requester_requests:[],scout_assignments:[],nearby_open_requests:[],own_nearby_request_count:0,reward_redemptions:[],pass_topup_requests:[],account_ledger_entries:[],admin_queues:null,is_scout_on_duty:!1,auth_mode:"login",active_camera_request_id:null,selected_scout_verdict:"",active_review_request_id:null,known_nearby_task_ids:new Set,known_submitted_clip_ids:new Set},rt=null,De=null,Nt=null,he=null,N=null,nt=null,we=null,lt=null,Rt=0,Dt=null,Ot=!1,zt=!1,Wt=null,V=null,mt=new Map,qe=new Set,R={},Kt=null;function te(){return kn[o.language]}c(te,"get_copy");function J(e){return te().tag_labels[e]??e}c(J,"get_tag_label");function xa(){let e=window.localStorage.getItem("pcph_device_fingerprint");if(e)return e;let t=`dev_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;return window.localStorage.setItem("pcph_device_fingerprint",t),t}c(xa,"get_or_create_browser_fingerprint");function u(e){return String(e??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}c(u,"escape_html");function n(e){let t=document.getElementById(e);if(!t)throw new Error(`Missing required DOM element: ${e}`);return t}c(n,"get_element");function f(e,t=!1){let a=n("sonner_toast_stack"),i=document.createElement("div");for(i.className=t?"sonner_toast_item is_error":"sonner_toast_item",i.innerHTML=`<span class="sonner_toast_dot" aria-hidden="true"></span><span>${u(e)}</span>`,a.appendChild(i);a.children.length>3;)a.removeChild(a.firstChild);window.setTimeout(()=>{i.classList.add("is_exiting"),window.setTimeout(()=>i.remove(),250)},4200)}c(f,"show_sonner_toast");function Fe(e){if(!e)return"";let t=e.replace(" ","T")+"+08:00",a=new Date(t).getTime()-Date.now();return Number.isNaN(a)||a<=0?"Expiring":`${Math.ceil(a/6e4)}m left`}c(Fe,"format_remaining_minutes");function Kn(e){let t=e.replace(" ","T")+"+08:00";return`${Math.max(1,Math.round((Date.now()-new Date(t).getTime())/6e4))}m ago`}c(Kn,"format_minutes_ago");function qa(e){document.querySelectorAll("img.brand_logo_theme_reactive").forEach(t=>{let a=e==="dark"?t.dataset.logoDark:t.dataset.logoLight;a&&t.getAttribute("src")!==a&&t.setAttribute("src",a)})}c(qa,"sync_theme_reactive_brand_logos");function Yt(e){o.theme_mode=e,Cn(e),document.documentElement.dataset.theme=e;let t=document.getElementById("meta_theme_color");t&&(t.content=e==="dark"?Ma:bt),qa(e),document.querySelectorAll("[data-theme-choice]").forEach(a=>{a.classList.toggle("is_active",a.dataset.themeChoice===e)}),he?.refresh_theme_colors(),g&&o.map_layer==="street"&&Ae("street",!1),oa()}c(Yt,"apply_visual_theme");var Sa="admin";function Yn(e,t){let a=e.trim().toLowerCase();return!t&&a!==""&&Sa.startsWith(a)?a:e.replace(/\D+/g,"").slice(0,11)}c(Yn,"sanitize_auth_mobile_or_admin_input");function Jn(e){o.auth_mode=e;let t=e==="register";n("auth_modal_heading").textContent=t?"Create your PaCheck PH account":"Sign in to PaCheck PH",n("auth_modal_subheading").textContent=t?"New pilot accounts start with 3 free Check Passes.":"Enter your Philippine mobile number to open the map.",n("register_name_group").hidden=!t,n("register_confirm_password_group").hidden=!t,n("register_terms_consent_row").hidden=!t,n("auth_forgot_password_help").hidden=t;let a=n("auth_display_name_input"),i=n("auth_confirm_password_input"),s=n("auth_mobile_input");a.required=t,i.required=t,s.inputMode=t?"numeric":"text",s.value=Yn(s.value,t),n("auth_password_input").autocomplete=t?"new-password":"current-password",n("auth_submit_button").textContent=t?"Create account (3 free passes)":"Sign in",n("auth_toggle_mode_button").textContent=t?"Back to Sign in":"Create account"}c(Jn,"set_auth_modal_mode");function Le(e){X(""),Jn(e);let t=n("auth_modal_overlay");t.hidden=!1,document.body.classList.add("has_open_modal");let a=n(e==="register"?"auth_display_name_input":"auth_mobile_input");j(t,a)}c(Le,"open_auth_modal");function Ve(){let e=n("auth_modal_overlay");e.hidden||(e.hidden=!0,document.body.classList.remove("has_open_modal"),me())}c(Ve,"close_auth_modal");function re(e){let t=n("settings_drawer_backdrop"),a=n("open_settings_drawer_button"),i=document.getElementById("mobile_dock_menu_button");t.hidden=!e,a.setAttribute("aria-expanded",String(e)),i?.setAttribute("aria-expanded",String(e)),i?.classList.toggle("is_active",e),e?(document.body.classList.remove("is_mobile_search_open"),n("mobile_search_toggle_button").setAttribute("aria-expanded","false"),j(n("settings_glass_drawer"),n("close_settings_drawer_button"))):me()}c(re,"set_settings_drawer_open");function X(e){let t=document.getElementById("auth_modal_error_banner");if(!t)return;let a=e.trim();t.textContent=a,t.hidden=a===""}c(X,"set_auth_modal_error");var Nn=null,Rn="",Ut=0;async function vt(){return o.user?.is_admin?N||(nt||(nt=import("./chunks/admin_dashboard_overview_and_logs_panel-UJRN2ZQD.js").then(e=>(N=e.initialize_admin_dashboard_controller({get_current_user_id:c(()=>o.user?.user_id??null,"get_current_user_id"),show_toast:f,refresh_main_app_state:E}),N.set_admin_access_visible(!!o.user?.is_admin),N)).catch(()=>(nt=null,null))),nt):null}c(vt,"ensure_admin_dashboard_controller_loaded");function Qn(){return he||(he=En(()=>Le("login")),o.mapbox_access_token!==""&&he.set_mapbox_token(o.mapbox_access_token)),he}c(Qn,"ensure_landing_map_initialized");function $a(){Xe(o.authenticated);let e=document.documentElement.classList.contains("is_restoring_app_session");if(document.documentElement.classList.remove("is_restoring_app_session"),Nn===o.authenticated)return;Nn=o.authenticated;let t=n("landing_page_shell"),a=n("main_app_workspace");if(o.authenticated){t.hidden=!0,a.hidden=!1,Ve(),document.body.classList.remove("view_mode_landing"),document.body.classList.add("view_mode_app");let s=wt();Oa(),o.user?.is_admin&&vt();let r=c(()=>{s.invalidateSize({animate:!1,pan:!1}),s.setView(s.getCenter(),s.getZoom(),{animate:!1}),we?.sync_viewport_layout(),Pe()},"sync_map_viewport");window.requestAnimationFrame(()=>{window.requestAnimationFrame(r)}),window.setTimeout(r,140),window.setTimeout(r,380);return}t.hidden=!1,a.hidden=!0,re(!1),N?.close_dashboard(),document.body.classList.remove("view_mode_app","is_mobile_search_open"),document.body.classList.add("view_mode_landing");let i=Qn();i.invalidate_layout(),i.render_guest_live_sightings(o.guest_live_sightings),e&&f("Session expired \u2014 please sign in again.")}c($a,"sync_authenticated_view_mode");function Xn(){Wt=o.language;let e=te();n("spot_search_input").placeholder=e.search_placeholder,n("locate_me_label").textContent=e.where_am_i,n("tab_label_check").textContent=e.tab_check,n("tab_label_earn").textContent=e.tab_earn,n("tab_label_rewards").textContent=e.tab_rewards,n("admin_mode_tab_button").textContent=e.tab_admin,n("mobile_dock_check_label").textContent=e.tab_check,n("mobile_dock_earn_label").textContent=e.tab_earn,n("mobile_dock_rewards_label").textContent=e.tab_rewards,n("mobile_dock_admin_label").textContent=e.tab_admin,n("mobile_dock_menu_label").textContent=e.tab_menu,n("label_step_pick_spot").textContent=e.step_pick_spot,n("label_step_what_to_see").textContent=e.step_what_to_see,n("label_step_note").textContent=e.step_note_label,n("create_recon_request_button").textContent=e.request_button,n("scout_radar_heading").textContent=e.scout_radar_title,n("toggle_scout_duty_label").textContent=o.is_scout_on_duty?e.scout_on_duty:e.scout_off_duty,n("mobile_quick_scout_duty_label").textContent=o.is_scout_on_duty?e.scout_on_duty:"Scout",n("camera_guard_cancel_button").textContent=e.guard_blocked_btn;let t=document.getElementById("settings_sign_out_label");t&&(t.textContent=e.sign_out);let a=document.getElementById("mobile_zones_toggle_label");a&&(a.textContent=e.zones_button_label);let i=document.getElementById("legend_requestable_label");i&&(i.textContent=e.legend_requestable_label);let s=document.getElementById("legend_restricted_label");s&&(s.textContent=e.legend_restricted_label);let r=document.getElementById("legend_private_label");r&&(r.textContent=e.legend_private_label),document.querySelectorAll("#drawer_panel_requester .choice_pill[data-tag]").forEach(d=>{let l=d.dataset.tag,m=d.querySelector(".choice_pill_label");m?m.textContent=J(l):d.textContent=J(l)}),window.requestAnimationFrame(Pe)}c(Xn,"apply_language_copy");function Pe(){let e=document.querySelector("#primary_mode_tabs .segmented_tab_button.is_active"),t=n("segmented_active_thumb");!e||e.offsetWidth===0||(t.style.width=`${e.offsetWidth}px`,t.style.transform=`translateX(${e.offsetLeft-4}px)`)}c(Pe,"position_segmented_thumb");function le(e){o.is_workspace_panel_visible=e,document.body.classList.toggle("is_panel_hidden",!e),e&&window.innerWidth<=860&&(document.body.classList.remove("is_mobile_search_open"),n("mobile_search_toggle_button").setAttribute("aria-expanded","false"),n("search_results_dropdown").hidden=!0,n("mobile_starred_quick_popover").hidden=!0,n("mobile_starred_quick_button").setAttribute("aria-expanded","false"));let t=n("toggle_workspace_panel_button"),a=n("toggle_workspace_panel_label");t.setAttribute("aria-expanded",String(e)),a.textContent=e?"Hide":"Panel",Se(),e&&window.requestAnimationFrame(Pe)}c(le,"set_workspace_panel_visibility");function ea(e){o.selected_recon_tag=e,document.querySelectorAll("#drawer_panel_requester .choice_pill[data-tag]").forEach(t=>{let a=t.dataset.tag===e;t.classList.toggle("is_selected",a),t.setAttribute("aria-pressed",String(a))}),document.querySelectorAll("[data-popup-tag]").forEach(t=>{let a=t.dataset.popupTag===e;t.classList.toggle("is_selected",a),t.setAttribute("aria-pressed",String(a))})}c(ea,"set_selected_recon_tag");function Se(){let e=!!(o.authenticated&&o.user?.is_admin);n("mobile_dock_admin_button").hidden=!e,document.querySelectorAll("[data-mobile-dock-tab]").forEach(h=>{let T=h.dataset.mobileDockTab,M=o.is_workspace_panel_visible&&o.active_tab===T;h.classList.toggle("is_active",M),h.setAttribute("aria-expanded",String(M))});let t=o.requester_requests.filter(h=>h.request_status==="submitted"&&Number(h.has_playable_video)===1),a=o.requester_requests.filter(h=>h.request_status==="open"||h.request_status==="claimed"),i=n("mobile_dock_check_badge"),s=t.length>0?t.length:a.length;i.textContent=String(s),i.hidden=s===0,i.classList.toggle("is_ready",t.length>0);let r=o.scout_assignments.filter(h=>h.request_status==="claimed"),d=n("mobile_dock_scout_badge"),l=r.length+o.nearby_open_requests.length;d.textContent=String(l),d.hidden=l===0,d.classList.toggle("is_ready",r.length>0),n("mobile_dock_scout_live_dot").hidden=!o.is_scout_on_duty||l>0;let m=n("mobile_quick_scout_duty_button");m.classList.toggle("is_on_duty",o.is_scout_on_duty),m.setAttribute("aria-pressed",String(o.is_scout_on_duty)),n("mobile_quick_scout_duty_label").textContent=o.is_scout_on_duty?te().scout_on_duty:"Scout";let _=n("mobile_dock_admin_badge"),v=(o.admin_queues?.disputed_clips.length??0)+(o.admin_queues?.pending_pass_topups?.length??0)+(o.admin_queues?.pending_spot_suggestions?.length??0)+(o.admin_queues?.pending_load_redemptions.length??0);_.textContent=String(v),_.hidden=!e||v===0;let y=n("mobile_quick_status_bar");if(!o.authenticated||o.is_workspace_panel_visible){y.hidden=!0,y.innerHTML="";return}if(t.length>0){let h=t[0],T=h.ai_match_summary?u(h.ai_match_summary):"";y.innerHTML=`
+      <div class="mobile_status_bar_copy">
+        <span class="meta_dot_live" aria-hidden="true"></span>
+        <span class="mobile_status_bar_text">Clip ready: <strong>${u(h.location_name)}</strong></span>
+      </div>
+      <button type="button" class="primary_accent_button mobile_status_bar_btn"
+        data-watch-clip-id="${h.recon_request_id}"
+        data-watch-clip-status="${h.request_status}"
+        data-watch-clip-title="${u(h.location_name)}"
+        data-watch-ai-summary="${T}"
+        data-watch-verdict="${u(h.scout_quick_verdict??"")}">
+        Watch clip
+      </button>
+    `,y.hidden=!1;return}if(r.length>0){let h=r[0];y.innerHTML=`
+      <div class="mobile_status_bar_copy">
+        <span class="meta_dot_live" aria-hidden="true"></span>
+        <span class="mobile_status_bar_text">Claimed: <strong>${u(h.location_name)}</strong> (${u(Fe(h.claim_expires_at))})</span>
+      </div>
+      <div class="inline_group">
+        <button type="button" class="secondary_outline_button mobile_status_bar_btn"
+          data-route-lat="${h.latitude}"
+          data-route-lng="${h.longitude}"
+          data-route-name="${u(h.location_name)}">
+          Route
+        </button>
+        <button type="button" class="primary_accent_button mobile_status_bar_btn"
+          data-open-camera-id="${h.recon_request_id}"
+          data-camera-tag="${h.recon_tag}"
+          data-camera-vantage="${u(h.exterior_vantage_note)}"
+          data-camera-note="${u(h.requester_note??"")}">
+          Camera
+        </button>
+      </div>
+    `,y.hidden=!1;return}if(a.length>0){let h=a[0],T=h.request_status==="claimed"?"Scout filming":"Waiting";y.innerHTML=`
+      <div class="mobile_status_bar_copy">
+        <span class="meta_dot_idle" aria-hidden="true"></span>
+        <span class="mobile_status_bar_text">${T}: <strong>${u(h.location_name)}</strong> (${u(Fe(h.request_expires_at))})</span>
+      </div>
+      <button type="button" class="secondary_outline_button mobile_status_bar_btn" data-popup-open-panel="requester">
+        View
+      </button>
+    `,y.hidden=!1;return}y.hidden=!0,y.innerHTML=""}c(Se,"sync_mobile_dock_and_quick_bars");function Ca(e){qe.has(e)&&(qe.delete(e),e==="requester"?an(!0):e==="scout"?Ce(!0):e==="rewards"?pa(!0):e==="admin"&&ga(!0))}c(Ca,"flush_dirty_workspace_tab");function ee(e){o.active_tab=e,document.querySelectorAll("#primary_mode_tabs .segmented_tab_button").forEach(t=>{let a=t.dataset.tab===e;t.classList.toggle("is_active",a),t.setAttribute("aria-selected",String(a))}),["requester","scout","rewards","admin"].forEach(t=>{n(`drawer_panel_${t}`).hidden=t!==e}),Ca(e),e==="scout"&&(ae(),o.is_scout_on_duty&&je()),ie(),le(!0),window.innerWidth<=860&&we?.get_snap_state()==="peek"&&we.set_snap_state("half"),Pe()}c(ee,"switch_active_workspace_tab");function yt(e){o.selected_reward_subtab=e,document.querySelectorAll("[data-reward-subtab]").forEach(t=>{t.classList.toggle("is_active",t.dataset.rewardSubtab===e)}),["load","egc","topup","history"].forEach(t=>{n(`reward_subpanel_${t}`).hidden=t!==e}),n("reward_mobile_wrapper").hidden=e!=="load"&&e!=="egc"}c(yt,"switch_reward_subtab");var Dn='&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener noreferrer">Mapbox</a> &copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> \xB7 <a href="https://www.mapbox.com/map-feedback/" target="_blank" rel="noopener noreferrer">Improve this map</a>',ze={maxZoom:19,updateWhenIdle:!0,updateWhenZooming:!1,keepBuffer:1},g=null,W=null,Z=null,K=null,ta=null,_t=null,ct=null,jt=null,gt=!1,C=null,P=null,fe=null,at=null,ot=null,Y=null,be=null;function wt(){if(g)return g;let e=L.map("metro_manila_leaflet_map",{preferCanvas:!0,zoomControl:!0,minZoom:6,maxZoom:19,maxBounds:L.latLngBounds(St[0],St[1]),maxBoundsViscosity:.95}).setView([14.6042,121.015],12);W=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{...ze,attribution:'&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors'}),Z=W,K=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{...ze,attribution:"&copy; Esri World Imagery"});let t=e.createPane("scoutHeatZonePane");t.style.zIndex="335",t.style.pointerEvents="none";let a=e.createPane("zoneVectorMaskPane");a.style.zIndex="340";let i=e.createPane("philippinesWorkspaceMaskPane");i.style.zIndex="370",i.style.pointerEvents="none";let s=e.createPane("zoneBorderAndClickPane");s.style.zIndex="380";let r=e.createPane("spotPinsPane");return r.style.zIndex="460",ta=L.polygon([qt,ke],{pane:"philippinesWorkspaceMaskPane",stroke:!1,fill:!0,fillColor:aa(),fillOpacity:1,interactive:!1}).addTo(e),_t=L.layerGroup().addTo(e),ct=L.layerGroup().addTo(e),jt=L.layerGroup().addTo(e),g=e,e.on("popupopen",d=>{let l=d.popup.getElement();l&&L.DomEvent.disableScrollPropagation(l)}),e.on("click",Da),o.mapbox_access_token!==""?na(o.mapbox_access_token):Ae(o.map_layer,!1),e}c(wt,"ensure_workspace_leaflet_map_initialized");function na(e){let t=e.trim();if(t===""||(o.mapbox_access_token=t,!g||gt))return;gt=!0;let a=o.map_layer==="satellite";W&&g.hasLayer(W)&&g.removeLayer(W),Z&&g.hasLayer(Z)&&g.removeLayer(Z),K&&g.hasLayer(K)&&g.removeLayer(K),W=L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(t)}`,{...ze,tileSize:512,zoomOffset:-1,attribution:Dn}),Z=L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(t)}`,{...ze,tileSize:512,zoomOffset:-1,attribution:Dn}),K=L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=${encodeURIComponent(t)}`,{...ze,tileSize:512,zoomOffset:-1,attribution:'&copy; <a href="https://www.mapbox.com/about/maps/" target="_blank" rel="noopener noreferrer">Mapbox</a> &copy; Maxar \xB7 <a href="https://www.mapbox.com/map-feedback/" target="_blank" rel="noopener noreferrer">Improve this map</a>'}),Ae(a?"satellite":"street",!1)}c(na,"upgrade_map_tiles_to_mapbox_if_configured");function aa(){return o.map_layer==="satellite"?"#0d263d":gt?o.theme_mode==="dark"?"#1f1f1f":"#7ecff6":o.theme_mode==="dark"?"#1e2429":"#b7d4df"}c(aa,"get_water_mask_fill_color");function oa(){g&&ta?.setStyle({fillColor:aa()})}c(oa,"refresh_whole_area_zone_appearance");function We(e,t,a,i){let r=(a-e)*Math.PI/180,d=(i-t)*Math.PI/180,l=Math.sin(r/2)*Math.sin(r/2)+Math.cos(e*Math.PI/180)*Math.cos(a*Math.PI/180)*Math.sin(d/2)*Math.sin(d/2);return 6371e3*2*Math.atan2(Math.sqrt(l),Math.sqrt(1-l))}c(We,"calculate_straight_distance_meters");function ne(e,t=!1){if(!g||(at&&(g.removeLayer(at),at=null),ot&&(g.removeLayer(ot),ot=null),Y&&(g.removeLayer(Y),Y=null),!e))return;if(!se(e.latitude,e.longitude)){t&&f("Your GPS is outside the Philippines \u2014 staying on the Philippine map.");return}ot=L.circle([e.latitude,e.longitude],{radius:Math.max(18,Math.min(e.accuracy_meters,200)),color:B,weight:1.5,fillColor:B,fillOpacity:.12,interactive:!1}).addTo(g);let a=L.divIcon({className:"you_are_here_marker",html:'<span class="you_are_here_pulse"></span><span class="you_are_here_core"></span>',iconSize:[18,18],iconAnchor:[9,9]});at=L.marker([e.latitude,e.longitude],{icon:a,zIndexOffset:900,interactive:!1}).addTo(g),o.is_scout_on_duty&&(Y=L.circle([e.latitude,e.longitude],{radius:500,color:B,weight:1.5,dashArray:"5 5",fillColor:B,fillOpacity:.06,interactive:!1}).addTo(g)),t&&g.setView([e.latitude,e.longitude],Math.max(g.getZoom(),15))}c(ne,"update_user_location_on_map");var w=null,ut=null,dt=null,Ge=null,Ie=!1,ve=0,Gt=null,sa=0;function Vt(e,t){return L.divIcon({className:"route_map_endpoint_wrapper",html:`<span class="route_map_endpoint_pin ${t?"is_origin":"is_destination"}">${e}</span>`,iconSize:[24,24],iconAnchor:[12,12]})}c(Vt,"create_route_endpoint_icon");function Jt(){g&&(ut&&(g.removeLayer(ut),ut=null),be&&(g.removeLayer(be),be=null),dt&&(g.removeLayer(dt),dt=null),Ge&&(g.removeLayer(Ge),Ge=null))}c(Jt,"clear_route_map_layers_only");function Qt(){if(!w)return;let e=w.travel_mode;document.querySelectorAll("[data-route-mode]").forEach(s=>{let r=s.dataset.routeMode===e;s.classList.toggle("is_active",r),s.setAttribute("aria-pressed",String(r))});let t=w.origin_lat!==null&&w.origin_lng!==null?{latitude:w.origin_lat,longitude:w.origin_lng}:null,a=Tn({latitude:w.destination_lat,longitude:w.destination_lng},e,t),i=n("scout_route_google_maps_link");i.href=a.google_maps_url,i.textContent=e==="driving"?"Google Maps (Drive)":e==="motorcycle"?"Google Maps (Moto)":"Google Maps",n("scout_route_transit_link").href=a.google_transit_url,n("scout_route_waze_link").href=a.waze_url}c(Qt,"sync_route_mode_and_external_links");function Be(e){Ie=e,document.body.classList.toggle("is_picking_route_origin",e);let t=n("pick_route_origin_button");t.classList.toggle("is_active",e),t.textContent=e?"Cancel":"Map",e&&(g?.closePopup(),n("route_origin_results_dropdown").hidden=!0,n("scout_route_next_step").textContent="Tap anywhere on the Philippine map to drop Start pin A.")}c(Be,"set_picking_route_origin_mode");function ge(e){let t=n("route_turn_steps_disclosure"),a=n("route_turn_steps_summary"),i=n("route_turn_steps_list");if(e.length===0){t.hidden=!0,t.open=!1,i.innerHTML="";return}a.textContent=`Turn-by-turn steps (${e.length})`,i.innerHTML=e.map((s,r)=>{let d=s.distance_meters>0?Ct(s.distance_meters):"Arrive";return`
+        <li>
+          <button type="button" class="route_turn_step_btn"
+            data-route-step-lat="${s.latitude}"
+            data-route-step-lng="${s.longitude}">
+            <span>${r+1}. ${u(s.instruction)}</span>
+            <span class="route_turn_step_dist">${u(d)}</span>
+          </button>
+        </li>
+      `}).join(""),t.hidden=!1}c(ge,"render_route_turn_steps");function Xt(){ve+=1,w=null,Be(!1),Jt(),ge([]),n("route_origin_search_input").value="",n("route_origin_results_dropdown").hidden=!0,n("scout_route_card").hidden=!0}c(Xt,"clear_scout_route_on_map");function On(){return window.innerWidth<=860?{paddingTopLeft:[28,290],paddingBottomRight:[28,108],maxZoom:17}:{paddingTopLeft:[460,108],paddingBottomRight:[o.is_workspace_panel_visible?428:48,60],maxZoom:17}}c(On,"get_route_map_fit_bounds_options");async function en(){let e=w;if(!e||e.origin_lat===null||e.origin_lng===null||!g)return;let t=g,a=++ve,i=e.origin_lat,s=e.origin_lng,r=n("scout_route_summary"),d=n("scout_route_next_step");Qt(),r.textContent=e.travel_mode==="driving"?"Routing drive...":e.travel_mode==="motorcycle"?"Routing moto...":"Routing walk...",d.textContent="",ge([]),Jt(),dt=L.marker([i,s],{pane:"spotPinsPane",icon:Vt("A",!0),interactive:!1}).addTo(t),Ge=L.marker([e.destination_lat,e.destination_lng],{pane:"spotPinsPane",icon:Vt("B",!1),interactive:!1}).addTo(t);let l=Math.round(We(i,s,e.destination_lat,e.destination_lng)),m=Math.max(60,Math.round(l/(e.travel_mode==="walking"?1.3:e.travel_mode==="motorcycle"?8:6.5)));try{let _=await bn({origin_latitude:i,origin_longitude:s,destination_latitude:e.destination_lat,destination_longitude:e.destination_lng,travel_mode:e.travel_mode});if(a!==ve||!w)return;let v=_.route_available&&_.geometry_lat_lng.length>=2;v&&(ut=L.polyline(_.geometry_lat_lng,{color:bt,weight:8,opacity:.85,lineCap:"round",lineJoin:"round"}).addTo(t)),be=L.polyline(_.geometry_lat_lng,{color:B,weight:v?4.8:3.5,dashArray:v?void 0:"8 6",opacity:v?.96:.88,lineCap:"round",lineJoin:"round"}).addTo(t),r.textContent=Pt(_.distance_meters,_.duration_seconds,_.travel_mode,!v),v?(d.textContent=_.first_step_instruction!==""?`Next: ${_.first_step_instruction}`:"Follow the emerald road route or tap Google Maps / Waze for voice turn-by-turn.",ge(_.turn_by_turn_steps??[])):_.fallback_reason==="route_exceeds_free_distance_limit"?(d.textContent="Trip is over 150 km \u2014 tap Google Maps, Commute, or Waze for long-distance routing.",ge([])):(d.textContent="Free road router is busy \u2014 tap Google Maps, Commute, or Waze for turn-by-turn.",ge([])),t.fitBounds(be.getBounds(),On())}catch{if(a!==ve||!w)return;be=L.polyline([[i,s],[e.destination_lat,e.destination_lng]],{color:B,weight:3.5,dashArray:"8 6",opacity:.88}).addTo(t),r.textContent=Pt(l,m,e.travel_mode,!0),d.textContent="Could not reach the road router right now \u2014 open Google Maps, Commute, or Waze.",ge([]),t.fitBounds(be.getBounds(),On())}}c(en,"calculate_and_render_active_route");function Lt(e,t,a="Picked map start"){if(w){if(!se(e,t)){f("Pick a starting point inside the Philippines.",!0);return}if(Be(!1),w.origin_lat=e,w.origin_lng=t,w.origin_label=a,w.origin_source=a==="Picked map start"?"manual_map":"manual_search",n("route_origin_search_input").value=a,n("route_origin_results_dropdown").hidden=!0,!w.has_user_picked_mode){let i=We(e,t,w.destination_lat,w.destination_lng);w.travel_mode=$t(i)}en()}}c(Lt,"apply_manual_route_origin");async function Pa(e,t){let a=n("route_origin_results_dropdown"),i=e.trim();if(i.length<2){a.hidden=!0,a.innerHTML="";return}try{let s=`https://photon.komoot.io/api/?q=${encodeURIComponent(i)}&bbox=116.5,4.5,127.0,21.5&limit=5`,r=await fetch(s);if(t!==sa||!r.ok)return;let l=(await r.json()).features??[];a.innerHTML=l.map(m=>{let _=m.geometry?.coordinates;if(!_||_.length<2)return"";let[v,y]=_;if(!se(y,v))return"";let h=m.properties??{},T=h.name||h.street||h.district||"Philippines Location",M=[h.district,h.city||h.county,h.state].filter(Boolean);return`
+          <button type="button" class="search_result_row"
+            data-route-origin-lat="${y}"
+            data-route-origin-lng="${v}"
+            data-route-origin-label="${u(T)}">
+            <strong>${u(T)}</strong>
+            <span>${u(M.join(", ")||"Philippines")}</span>
+          </button>
+        `}).join(""),a.hidden=a.innerHTML.trim()===""}catch{a.hidden=!0}}c(Pa,"search_route_origin_places");async function ia(e=!1){if(!w)return;let t=++ve,a=n("scout_route_summary"),i=n("scout_route_next_step");a.textContent="Checking GPS...",i.textContent="Type a start place above, tap Map to pick start A, or open Google Maps / Waze.";try{let s=await Ne(e);if(t!==ve||!w)return;if(ne(s,!1),!se(s.latitude,s.longitude)){a.textContent="GPS outside PH",i.textContent="Type any Philippine starting place above or tap Map to pick Start pin A.";return}if(w.origin_lat=s.latitude,w.origin_lng=s.longitude,w.origin_label=s.is_simulated?"Simulated GPS":"Your GPS location",w.origin_source="gps",n("route_origin_search_input").value=w.origin_label,!w.has_user_picked_mode){let r=We(s.latitude,s.longitude,w.destination_lat,w.destination_lng);w.travel_mode=$t(r)}await en()}catch(s){if(t!==ve||!w)return;a.textContent="Set Start A";let r=s instanceof Error?s.message:"Browser GPS unavailable.";i.textContent=`${r} Type a start place above, tap Map, or open Google Maps / Waze.`}}c(ia,"resolve_gps_and_build_active_route");async function zn(e,t,a){Jt(),Be(!1),ge([]),window.innerWidth<=860&&o.is_workspace_panel_visible&&le(!1),w={destination_lat:e,destination_lng:t,destination_name:a,origin_lat:null,origin_lng:null,origin_label:"",origin_source:null,travel_mode:"walking",has_user_picked_mode:!1};let i=wt();Ge=L.marker([e,t],{pane:"spotPinsPane",icon:Vt("B",!1),interactive:!1}).addTo(i),n("scout_route_title").textContent=a,n("route_origin_search_input").value="",n("route_origin_results_dropdown").hidden=!0,Qt(),n("scout_route_card").hidden=!1,await ia(!1)}c(zn,"show_scout_directions_to_spot");function Ae(e,t=!1){if(o.map_layer=e,t&&In(e),document.querySelectorAll("[data-map-layer]").forEach(r=>{r.classList.toggle("is_active",r.dataset.mapLayer===e)}),document.querySelectorAll("[data-settings-map-layer]").forEach(r=>{r.classList.toggle("is_active",r.dataset.settingsMapLayer===e)}),!g||!W||!Z||!K)return;let a=n("metro_manila_leaflet_map"),i=o.theme_mode==="dark"?Z:W,s=o.theme_mode==="dark"?W:Z;e==="satellite"?(g.hasLayer(W)&&g.removeLayer(W),g.hasLayer(Z)&&g.removeLayer(Z),g.hasLayer(K)||K.addTo(g),a.classList.remove("is_street_layer","is_osm_fallback"),a.classList.add("is_satellite_mode")):(g.hasLayer(K)&&g.removeLayer(K),s!==i&&g.hasLayer(s)&&g.removeLayer(s),g.hasLayer(i)||i.addTo(g),a.classList.remove("is_satellite_mode"),a.classList.add("is_street_layer"),a.classList.toggle("is_osm_fallback",!gt)),oa()}c(Ae,"set_active_map_layer");function ra(){fe&&g&&(g.removeLayer(fe),fe=null)}c(ra,"clear_dynamic_restricted_box");function Ue(){ae(),o.selected_poi_id=null,o.is_verifying_custom_pin=!1,C&&g&&(g.removeLayer(C),C=null),n("spot_dropdown_select").value="",D()}c(Ue,"clear_selection_for_blocked_zone");var st=8e-5;function Ia(e,t){let a=null;for(let i of o.restricted_zones){let[s,r,d,l]=i.bounds;if(e>=s-st&&e<=r+st&&t>=d-st&&t<=l+st){if(i.zone_kind==="restricted")return i;a=i}}return a}c(Ia,"find_blocking_zone_for_coordinate");function tn(){let e=vn(window.innerWidth,o.is_workspace_panel_visible);return{maxWidth:e.max_width_pixels,minWidth:e.min_width_pixels,closeButton:!0,autoPan:!0,autoPanPaddingTopLeft:L.point(e.padding_top_left[0],e.padding_top_left[1]),autoPanPaddingBottomRight:L.point(e.padding_bottom_right[0],e.padding_bottom_right[1])}}c(tn,"create_responsive_leaflet_popup_options");var Ba=["queue_length","street_flood_level","store_open_status","crowd_density","road_traffic","weather_power"];function la(e){let t=te(),a=n("requester_note_input").value,i=o.user?.check_pass_balance??0,s=typeof e.point_of_interest_id=="number"&&o.starred_spot_ids.includes(e.point_of_interest_id),r=Ba.map(_=>{let v=o.selected_recon_tag===_;return`
+      <button type="button" class="map_popup_tag_btn ${v?"is_selected":""}"
+        data-popup-tag="${_}" aria-pressed="${String(v)}">
+        ${u(J(_))}
+      </button>
+    `}).join(""),d=e.has_fresh_sighting?"Request fresh angle \xB7 1 pass":t.request_button,l=i<=0?`<button type="button" class="primary_accent_button full_button map_popup_submit_btn" data-popup-buy-passes="true">
+           0 passes left \xB7 Buy passes
+         </button>`:`<button type="button" class="primary_accent_button full_button map_popup_submit_btn" data-popup-submit-request="true">
+           ${u(d)}
+         </button>`,m=typeof e.point_of_interest_id=="number"?`<button type="button" class="map_popup_action_btn" data-toggle-star-id="${e.point_of_interest_id}" data-popup-star-button="true">
+           ${s?"\u2605 Starred":"\u2606 Star"}
+         </button>`:e.allow_suggest_spot?`<button type="button" class="map_popup_action_btn" data-popup-suggest-spot="true">
+           ${u(t.popup_suggest_spot)}
+         </button>`:"";return`
+    <div class="map_popup_request_section">
+      <span class="map_popup_section_label">${u(t.popup_what_to_see)}</span>
+      <div class="map_popup_tag_grid" role="group" aria-label="Request information type">
+        ${r}
+      </div>
+      <input type="text" class="map_popup_note_input" data-popup-note-input="true" maxlength="120"
+        value="${u(a)}" placeholder="${u(t.popup_note_placeholder)}"
+        aria-label="Optional filming note">
+      ${l}
+      <p class="map_popup_disclosure_note">${u(t.popup_pass_disclosure)}</p>
+      <div class="map_popup_secondary_actions">
+        <button type="button" class="map_popup_action_btn" data-popup-open-panel="requester">
+          ${u(t.popup_open_panel)}
+        </button>
+        <button type="button" class="map_popup_action_btn"
+          data-route-lat="${e.latitude}"
+          data-route-lng="${e.longitude}"
+          data-route-name="${u(e.location_name)}">
+          ${u(t.popup_directions)}
+        </button>
+        ${m}
+      </div>
+    </div>
+  `}c(la,"build_quick_request_popup_controls_html");function Aa(){let e=te();return`
+    <div class="map_popup_card">
+      <div class="pin_skeleton_shimmer" role="status" aria-live="polite">
+        <span class="status_badge">Verifying location</span>
+        <p class="secondary_text" style="margin-top:4px;">${u(e.popup_checking_safety)}</p>
+        <div class="pin_skeleton_bar"></div>
+        <div class="pin_skeleton_bar is_short"></div>
+      </div>
+      <button type="button" class="primary_accent_button full_button map_popup_submit_btn" disabled>
+        ${u(e.request_button)}
+      </button>
+    </div>
+  `}c(Aa,"build_custom_pin_loading_popup_html");function Gn(e){let t=e.verified_by?.includes("gemini")?'<span class="status_badge is_accent">AI Verified</span>':e.verified_by?.includes("nominatim")||e.verified_by?.includes("mapbox")?'<span class="status_badge">Street verified</span>':'<span class="status_badge is_live">Public spot</span>',a=e.fresh_sighting,i=a?`<div class="fresh_sighting_callout">
+         <strong>Checked ${Math.max(1,a.minutes_ago)}m ago \xB7 ${u(a.scout_quick_verdict)}</strong>
+         <span>${u(J(a.recon_tag))} near ${u(a.location_name)} \u2014 save a pass unless you need a fresh angle.</span>
+       </div>`:"";return`
+    <div class="map_popup_card">
+      <div class="map_popup_header_block">
+        <div class="map_popup_badge_row">${t}</div>
+        <h3 class="map_popup_title">${u(e.location_name)}</h3>
+        <p class="map_popup_subtitle">${u(e.district_label)}</p>
+      </div>
+      ${i}
+      ${la({latitude:e.latitude,longitude:e.longitude,location_name:e.location_name,allow_suggest_spot:!0,has_fresh_sighting:!!a})}
+    </div>
+  `}c(Gn,"build_custom_pin_popup_html");function $e(e,t,a,i,s){if(!g)return;let r=a==="private";L.popup(tn()).setLatLng([e,t]).setContent(`<div class="map_popup_card">
         <div>
-          <span class="status_badge ${is_private ? 'is_private_zone' : 'is_danger'}">${is_private ? 'Private Location' : 'Restricted Area (High Risk)'}</span>
-          <h3 class="map_popup_title" style="margin-top:6px;">${escape_html(zone_label)}</h3>
-          <p class="map_popup_subtitle">${escape_html(reason_text)}</p>
+          <span class="status_badge ${r?"is_private_zone":"is_danger"}">${r?"Private Location":"Restricted Area (High Risk)"}</span>
+          <h3 class="map_popup_title" style="margin-top:6px;">${u(i)}</h3>
+          <p class="map_popup_subtitle">${u(s)}</p>
         </div>
-        <p class="whisper_note">${is_private
-        ? 'Private residential areas cannot be requested. Tap a green public road or commercial area instead.'
-        : 'Requests are blocked inside high-risk restricted zones. Tap a green public street outside this area.'}</p>
-      </div>`)
-        .openOn(leaflet_map);
-}
-function render_restricted_zone_boxes() {
-    const next_signature = application_state.restricted_zones
-        .map((zone) => `${zone.zone_kind}:${zone.label}:${zone.bounds.join(',')}`)
-        .join('|');
-    if (next_signature === last_restricted_zones_signature) {
-        return;
-    }
-    last_restricted_zones_signature = next_signature;
-    restricted_zone_fill_layer_group.clearLayers();
-    restricted_zone_layer_group.clearLayers();
-    // Render Private (Orange) boxes first and High-Risk Restricted (Red) boxes second so Red always wins overlaps.
-    const ordered_zones = [...application_state.restricted_zones].sort((first_zone, second_zone) => {
-        const first_rank = first_zone.zone_kind === 'private' ? 0 : 1;
-        const second_rank = second_zone.zone_kind === 'private' ? 0 : 1;
-        return first_rank - second_rank;
-    });
-    ordered_zones.forEach((zone) => {
-        const [south, north, west, east] = zone.bounds;
-        const is_private = zone.zone_kind === 'private';
-        const zone_color = is_private ? PALETTE_ZONE_PRIVATE_ORANGE : PALETTE_ZONE_RESTRICTED_RED;
-        const rectangle_bounds = [
-            [south, west],
-            [north, east],
-        ];
-        // 1. Opaque replacement fill inside zoneBoxFillPane completely erases Green underneath.
-        L.rectangle(rectangle_bounds, {
-            pane: 'zoneBoxFillPane',
-            stroke: false,
-            fill: true,
-            fillColor: zone_color,
-            fillOpacity: 1,
-            interactive: false,
-        }).addTo(restricted_zone_fill_layer_group);
-        // 2. Slim crisp border + click-blocking hit layer on zoneBorderAndClickPane above all fills.
-        const zone_box = L.rectangle(rectangle_bounds, {
-            pane: 'zoneBorderAndClickPane',
-            color: zone_color,
-            weight: is_private ? 0.85 : 0.95,
-            opacity: is_private ? 0.82 : 0.9,
-            dashArray: is_private ? '4 4' : undefined,
-            fill: true,
-            fillColor: zone_color,
-            fillOpacity: is_private ? 0.04 : 0.08,
-        });
-        zone_box.bindTooltip(`${is_private ? 'Private (Orange)' : 'High-Risk Restricted (Red)'}: ${escape_html(zone.label)}`, {
-            sticky: true,
-            direction: 'top',
-        });
-        zone_box.on('click', (event) => {
-            L.DomEvent.stopPropagation(event);
-            clear_selection_for_blocked_zone();
-            open_blocked_zone_popup_at_point(event.latlng.lat, event.latlng.lng, zone.zone_kind ?? 'restricted', zone.label, zone.reason);
-            show_sonner_toast(`${zone.label} is a ${is_private ? 'private residential location' : 'high-risk restricted area'}.`, true);
-        });
-        zone_box.addTo(restricted_zone_layer_group);
-    });
-}
-function show_dynamic_restricted_zone_box(bounds, zone_label, error_reason, zone_kind = 'restricted') {
-    clear_dynamic_restricted_box();
-    const [south, north, west, east] = bounds;
-    const is_private = zone_kind === 'private';
-    const zone_color = is_private ? PALETTE_ZONE_PRIVATE_ORANGE : PALETTE_ZONE_RESTRICTED_RED;
-    const rectangle_bounds = [
-        [south, west],
-        [north, east],
-    ];
-    dynamic_restricted_fill_box = L.rectangle(rectangle_bounds, {
-        pane: 'zoneBoxFillPane',
-        stroke: false,
-        fill: true,
-        fillColor: zone_color,
-        fillOpacity: 1,
-        interactive: false,
-    }).addTo(leaflet_map);
-    dynamic_restricted_box = L.rectangle(rectangle_bounds, {
-        pane: 'zoneBorderAndClickPane',
-        color: zone_color,
-        weight: is_private ? 0.85 : 0.95,
-        opacity: 0.9,
-        dashArray: is_private ? '4 4' : undefined,
-        fill: true,
-        fillColor: zone_color,
-        fillOpacity: is_private ? 0.05 : 0.09,
-    })
-        .bindTooltip(`${is_private ? 'Private' : 'Restricted (High Risk)'}: ${escape_html(zone_label)}`, {
-        sticky: true,
-        direction: 'top',
-    })
-        .addTo(leaflet_map);
-    dynamic_restricted_box.on('click', (event) => {
-        L.DomEvent.stopPropagation(event);
-        clear_selection_for_blocked_zone();
-        open_blocked_zone_popup_at_point(event.latlng.lat, event.latlng.lng, zone_kind, zone_label, error_reason);
-        show_sonner_toast(error_reason, true);
-    });
-    const box_center = dynamic_restricted_box.getBounds().getCenter();
-    open_blocked_zone_popup_at_point(box_center.lat, box_center.lng, zone_kind, zone_label, error_reason);
-}
-function clear_custom_pin_visuals() {
-    if (custom_pin_marker) {
-        leaflet_map.removeLayer(custom_pin_marker);
-        custom_pin_marker = null;
-    }
-    application_state.custom_pinned_location = null;
-}
-async function pin_custom_public_location(latitude, longitude, should_fly_map = false) {
-    if (!is_coordinate_inside_philippines_archipelago(latitude, longitude)) {
-        clear_selection_for_blocked_zone();
-        show_sonner_toast('Only locations inside the Philippines can be requested.', true);
-        return;
-    }
-    // Never allow pinning or requesting inside any known or AI-discovered restricted/private zone box.
-    const blocking_zone = find_blocking_zone_for_coordinate(latitude, longitude);
-    if (blocking_zone) {
-        clear_selection_for_blocked_zone();
-        if (should_fly_map) {
-            leaflet_map.setView([latitude, longitude], Math.max(leaflet_map.getZoom(), 16));
-        }
-        open_blocked_zone_popup_at_point(latitude, longitude, blocking_zone.zone_kind ?? 'restricted', blocking_zone.label, blocking_zone.reason);
-        show_sonner_toast(`${blocking_zone.label} is a ${blocking_zone.zone_kind === 'private' ? 'private location' : 'high-risk restricted area'}. Tap a green public road instead.`, true);
-        return;
-    }
-    if (active_pin_abort_controller) {
-        active_pin_abort_controller.abort();
-    }
-    const pin_abort_controller = new AbortController();
-    active_pin_abort_controller = pin_abort_controller;
-    const current_pin_sequence = ++latest_custom_pin_sequence;
-    clear_dynamic_restricted_box();
-    application_state.selected_poi_id = null;
-    application_state.is_verifying_custom_pin = true;
-    if (should_fly_map) {
-        leaflet_map.setView([latitude, longitude], Math.max(leaflet_map.getZoom(), 16));
-    }
-    if (custom_pin_marker) {
-        leaflet_map.removeLayer(custom_pin_marker);
-    }
-    if (active_geofence_circle) {
-        leaflet_map.removeLayer(active_geofence_circle);
-    }
-    custom_pin_marker = L.circleMarker([latitude, longitude], {
-        pane: 'spotPinsPane',
-        radius: 9,
-        color: PALETTE_WHITE,
-        weight: 2,
-        fillColor: PALETTE_EMERALD,
-        fillOpacity: 1,
-    }).addTo(leaflet_map);
-    active_geofence_circle = L.circle([latitude, longitude], {
-        radius: 300,
-        color: PALETTE_EMERALD,
-        weight: 1,
-        dashArray: '4 4',
-        fillColor: PALETTE_EMERALD,
-        fillOpacity: 0.08,
-        interactive: false,
-    }).addTo(leaflet_map);
-    render_selected_spot_details();
-    try {
-        const verified = await resolve_and_validate_custom_pin(latitude, longitude, pin_abort_controller.signal);
-        if (current_pin_sequence !== latest_custom_pin_sequence) {
-            return;
-        }
-        application_state.is_verifying_custom_pin = false;
-        if (!verified.allowed) {
-            clear_custom_pin_visuals();
-            if (active_geofence_circle) {
-                leaflet_map.removeLayer(active_geofence_circle);
-                active_geofence_circle = null;
-            }
-            if (verified.restricted_zone_bounds) {
-                const discovered_label = verified.restricted_zone_label ??
-                    (verified.restricted_zone_kind === 'private' ? 'Private Location' : 'Restricted Site');
-                show_dynamic_restricted_zone_box(verified.restricted_zone_bounds, discovered_label, verified.error, verified.restricted_zone_kind);
-                const already_exists = application_state.restricted_zones.some((zone) => zone.label === discovered_label);
-                if (!already_exists) {
-                    application_state.restricted_zones.push({
-                        zone_id: `live_ai_${Date.now()}`,
-                        zone_kind: verified.restricted_zone_kind,
-                        label: discovered_label,
-                        reason: verified.error,
-                        bounds: verified.restricted_zone_bounds,
-                    });
-                    render_restricted_zone_boxes();
-                }
-            }
-            render_selected_spot_details();
-            show_sonner_toast(verified.error, true);
-            return;
-        }
-        application_state.custom_pinned_location = {
-            latitude: verified.latitude,
-            longitude: verified.longitude,
-            location_name: verified.location_name,
-            district_label: verified.district_label,
-            exterior_vantage_note: verified.exterior_vantage_note,
-            verified_by: verified.verified_by,
-            ai_reason: verified.ai_reason,
-        };
-        get_element('suggest_spot_name_input').value = verified.location_name;
-        get_element('suggest_spot_district_input').value = verified.district_label;
-        get_element('suggest_spot_vantage_input').value = verified.exterior_vantage_note;
-        get_element('suggest_spot_lat_input').value = String(verified.latitude);
-        get_element('suggest_spot_lng_input').value = String(verified.longitude);
-        get_element('spot_dropdown_select').value = '';
-        render_selected_spot_details();
-        switch_active_workspace_tab('requester');
-    }
-    catch (error) {
-        if (current_pin_sequence !== latest_custom_pin_sequence) {
-            return;
-        }
-        if (error instanceof DOMException && error.name === 'AbortError') {
-            return;
-        }
-        application_state.is_verifying_custom_pin = false;
-        clear_custom_pin_visuals();
-        if (active_geofence_circle) {
-            leaflet_map.removeLayer(active_geofence_circle);
-            active_geofence_circle = null;
-        }
-        render_selected_spot_details();
-        show_sonner_toast(error instanceof Error ? error.message : 'That pin cannot be used.', true);
-    }
-}
-function focus_and_open_spot_on_map(point_of_interest_id, latitude, longitude) {
-    select_point_of_interest(point_of_interest_id, false);
-    leaflet_map.setView([latitude, longitude], Math.max(leaflet_map.getZoom(), 15));
-    const matched_marker = spot_markers_by_poi_id.get(point_of_interest_id);
-    if (matched_marker) {
-        matched_marker.openPopup();
-    }
-}
-leaflet_map.on('click', (click_event) => {
-    if (!application_state.authenticated) {
-        return;
-    }
-    if (application_state.active_tab === 'scout') {
-        if (application_state.user?.is_admin) {
-            const spots_with_open_requests = application_state.points_of_interest.filter((spot) => spot.open_request_count > 0);
-            if (spots_with_open_requests.length === 0) {
-                show_sonner_toast('No open requests anywhere in the Philippines right now.');
-                return;
-            }
-            let nearest_open_spot = spots_with_open_requests[0];
-            let shortest_distance = calculate_straight_distance_meters(click_event.latlng.lat, click_event.latlng.lng, nearest_open_spot.latitude, nearest_open_spot.longitude);
-            for (const candidate_spot of spots_with_open_requests.slice(1)) {
-                const candidate_distance = calculate_straight_distance_meters(click_event.latlng.lat, click_event.latlng.lng, candidate_spot.latitude, candidate_spot.longitude);
-                if (candidate_distance < shortest_distance) {
-                    shortest_distance = candidate_distance;
-                    nearest_open_spot = candidate_spot;
-                }
-            }
-            focus_and_open_spot_on_map(nearest_open_spot.point_of_interest_id, nearest_open_spot.latitude, nearest_open_spot.longitude);
-            return;
-        }
-        show_sonner_toast('In Scout mode, tap an emerald map pin to view and claim open tasks.');
-        return;
-    }
-    void pin_custom_public_location(click_event.latlng.lat, click_event.latlng.lng, false);
-});
-const RESTRICTED_LANDUSE_CLASSES = new Set([
-    'military',
-    'hospital',
-    'school',
-    'university',
-    'college',
-    'kindergarten',
-    'prison',
-]);
-const PRIVATE_LANDUSE_CLASSES = new Set(['residential', 'suburb', 'quarter', 'neighbourhood']);
-const RESTRICTED_AEROWAY_CLASSES = new Set(['aerodrome', 'runway', 'apron', 'taxiway', 'helipad']);
-const HIDDEN_VECTOR_STYLE = { fill: false, stroke: false, opacity: 0, fillOpacity: 0, weight: 0 };
-let whole_map_zone_vector_layer = null;
-async function initialize_whole_map_restricted_vector_layer() {
-    if (whole_map_zone_vector_layer) {
-        return;
-    }
-    const leaflet_any = L;
-    if (!leaflet_any.vectorGrid?.protobuf) {
-        return;
-    }
-    if (typeof leaflet_any.DomEvent.fakeStop !== 'function') {
-        leaflet_any.DomEvent.fakeStop = leaflet_any.DomEvent._fakeStop ?? (() => true);
-    }
-    try {
-        const tilejson_response = await fetch('https://tiles.openfreemap.org/planet');
-        if (!tilejson_response.ok) {
-            return;
-        }
-        const tilejson = (await tilejson_response.json());
-        const pbf_url_template = tilejson.tiles?.[0];
-        if (!pbf_url_template) {
-            return;
-        }
-        const empty_layer_style = [];
-        const vector_layer = leaflet_any.vectorGrid.protobuf(pbf_url_template, {
-            pane: 'zoneVectorMaskPane',
-            interactive: true,
-            minZoom: 12,
-            maxNativeZoom: tilejson.maxzoom ?? 14,
-            maxZoom: 19,
-            vectorTileLayerStyles: {
-                // Mask out oceans, bays, lakes, and rivers so green availability applies strictly to land.
-                water: () => ({
-                    fill: true,
-                    fillColor: get_water_mask_fill_color(),
-                    fillOpacity: 1,
-                    stroke: false,
-                }),
-                // Whole-area opaque fills inside zoneFillCompositePane completely replace Green underneath (no green bleed).
-                landuse: (properties) => {
-                    const land_class = String(properties.class ?? '');
-                    if (RESTRICTED_LANDUSE_CLASSES.has(land_class)) {
-                        return {
-                            fill: true,
-                            fillColor: PALETTE_ZONE_RESTRICTED_RED,
-                            fillOpacity: 1,
-                            stroke: true,
-                            color: PALETTE_ZONE_RESTRICTED_RED,
-                            weight: 0.85,
-                            opacity: 1,
-                        };
-                    }
-                    if (PRIVATE_LANDUSE_CLASSES.has(land_class)) {
-                        return {
-                            fill: true,
-                            fillColor: PALETTE_ZONE_PRIVATE_ORANGE,
-                            fillOpacity: 1,
-                            stroke: true,
-                            color: PALETTE_ZONE_PRIVATE_ORANGE,
-                            weight: 0.75,
-                            opacity: 1,
-                        };
-                    }
-                    return HIDDEN_VECTOR_STYLE;
-                },
-                aeroway: (properties) => {
-                    const aero_class = String(properties.class ?? '');
-                    if (RESTRICTED_AEROWAY_CLASSES.has(aero_class)) {
-                        return {
-                            fill: true,
-                            fillColor: PALETTE_ZONE_RESTRICTED_RED,
-                            fillOpacity: 1,
-                            stroke: true,
-                            color: PALETTE_ZONE_RESTRICTED_RED,
-                            weight: 0.85,
-                            opacity: 1,
-                        };
-                    }
-                    return HIDDEN_VECTOR_STYLE;
-                },
-                // Never draw green road-tracing lines; only mark private-access roads in slim Orange.
-                transportation: (properties, zoom) => {
-                    const access = String(properties.access ?? '');
-                    if (access === 'private' || access === 'no') {
-                        return {
-                            stroke: true,
-                            color: PALETTE_ZONE_PRIVATE_ORANGE,
-                            weight: zoom >= 15 ? 1.5 : 1.0,
-                            opacity: 1,
-                            fill: false,
-                        };
-                    }
-                    return HIDDEN_VECTOR_STYLE;
-                },
-                aerodrome_label: empty_layer_style,
-                boundary: empty_layer_style,
-                building: empty_layer_style,
-                housenumber: empty_layer_style,
-                landcover: empty_layer_style,
-                mountain_peak: empty_layer_style,
-                park: empty_layer_style,
-                place: empty_layer_style,
-                poi: empty_layer_style,
-                transportation_name: empty_layer_style,
-                water_name: empty_layer_style,
-                waterway: empty_layer_style,
-            },
-        });
-        // Block clicks directly on shaded Red (Restricted), Orange (Private), or Water vector areas immediately.
-        vector_layer.on('click', (vector_click_event) => {
-            if (!application_state.authenticated) {
-                return;
-            }
-            const clicked_layer = vector_click_event.layer;
-            const feature_props = clicked_layer?.properties ?? {};
-            const feature_class = String(feature_props.class ?? '');
-            const feature_access = String(feature_props.access ?? '');
-            if (feature_class === 'ocean' || feature_class === 'sea' || feature_class === 'lake' || feature_class === 'river' || feature_class === 'bay') {
-                L.DomEvent.stopPropagation(vector_click_event);
-                clear_selection_for_blocked_zone();
-                show_sonner_toast('Water area cannot be requested. Tap a green land area instead.', true);
-                return;
-            }
-            const is_red_restricted_click = RESTRICTED_LANDUSE_CLASSES.has(feature_class) || RESTRICTED_AEROWAY_CLASSES.has(feature_class);
-            const is_orange_private_click = PRIVATE_LANDUSE_CLASSES.has(feature_class) || feature_access === 'private' || feature_access === 'no';
-            if (is_red_restricted_click || is_orange_private_click) {
-                L.DomEvent.stopPropagation(vector_click_event);
-                clear_selection_for_blocked_zone();
-                const zone_kind = is_red_restricted_click ? 'restricted' : 'private';
-                const readable_class = feature_class
-                    ? feature_class.charAt(0).toUpperCase() + feature_class.slice(1).replace(/_/g, ' ')
-                    : is_red_restricted_click
-                        ? 'Restricted Site'
-                        : 'Private Residential Area';
-                const reason_text = is_red_restricted_click
-                    ? `${readable_class} area is unavailable for requests. Tap a green available area instead.`
-                    : `${readable_class} is a private residential area. Tap a green available area instead.`;
-                open_blocked_zone_popup_at_point(vector_click_event.latlng.lat, vector_click_event.latlng.lng, zone_kind, readable_class, reason_text);
-                show_sonner_toast(reason_text, true);
-            }
-        });
-        whole_map_zone_vector_layer = vector_layer;
-        whole_map_zone_vector_layer.addTo(leaflet_map);
-    }
-    catch {
-        // Preset restricted/private boxes remain active if vector CDN is unreachable.
-    }
-}
-function get_filtered_points_of_interest() {
-    return application_state.points_of_interest.filter((spot) => {
-        return (application_state.selected_district === 'All' || spot.district_label === application_state.selected_district);
-    });
-}
-function select_point_of_interest(point_of_interest_id, should_pan_map = false) {
-    clear_custom_pin_visuals();
-    application_state.selected_poi_id = point_of_interest_id;
-    const selected_spot = application_state.points_of_interest.find((spot) => spot.point_of_interest_id === point_of_interest_id);
-    if (selected_spot && should_pan_map) {
-        leaflet_map.setView([selected_spot.latitude, selected_spot.longitude], Math.max(leaflet_map.getZoom(), 15));
-    }
-    render_map_and_spot_dropdown();
-    render_selected_spot_details();
-}
-function render_district_pills() {
-    const district_bar = get_element('district_chip_strip');
-    if (application_state.points_of_interest.length === 0) {
-        district_bar.hidden = true;
-        district_bar.innerHTML = '';
-        return;
-    }
-    district_bar.hidden = false;
-    const unique_districts = Array.from(new Set(application_state.points_of_interest.map((spot) => spot.district_label)));
-    const all_districts = ['All', ...unique_districts.slice(0, 7)];
-    district_bar.innerHTML = all_districts
-        .map((district_name) => `
-        <button type="button" class="district_pill ${application_state.selected_district === district_name ? 'is_active' : ''}" data-district-filter="${escape_html(district_name)}">
-          ${escape_html(district_name)}
+        <p class="whisper_note">${r?"Private residential areas cannot be requested. Tap a clear public road or commercial area instead.":"Requests are blocked inside high-risk restricted zones. Tap a clear public street outside this area."}</p>
+      </div>`).openOn(g)}c($e,"open_blocked_zone_popup_at_point");function Na(){if(!g||!_t)return;let e=o.active_scout_heat_zones.map(t=>`${t.cell_id}:${t.activity_level}`).join("|");e!==R.heat_zones&&(R.heat_zones=e,_t.clearLayers(),o.active_scout_heat_zones.forEach(t=>{L.circle([t.center_latitude,t.center_longitude],{pane:"scoutHeatZonePane",radius:t.radius_meters,stroke:!1,fill:!0,fillColor:B,fillOpacity:t.activity_level==="busy"?.18:.12,interactive:!1}).addTo(_t)}))}c(Na,"render_active_scout_heat_zones");function _a(){if(!g||!ct)return;let e=o.restricted_zones.map(a=>`${a.zone_kind}:${a.label}:${a.bounds.join(",")}`).join("|");if(e===Rn)return;Rn=e,ct.clearLayers(),[...o.restricted_zones].sort((a,i)=>{let s=a.zone_kind==="private"?0:1,r=i.zone_kind==="private"?0:1;return s-r}).forEach(a=>{let[i,s,r,d]=a.bounds,l=a.zone_kind==="private",m=l?Oe:xe,_=[[i,r],[s,d]],v=L.rectangle(_,{pane:"zoneBorderAndClickPane",color:m,weight:l?1:1.1,opacity:l?.78:.86,dashArray:l?"4 4":void 0,fill:!0,fillColor:m,fillOpacity:.24});Zn||v.bindTooltip(`${l?"Private (Orange)":"High-Risk Restricted (Red)"}: ${u(a.label)}`,{sticky:!0,direction:"top"}),v.on("click",y=>{if(L.DomEvent.stopPropagation(y),Ie&&w){Lt(y.latlng.lat,y.latlng.lng);return}Ue(),$e(y.latlng.lat,y.latlng.lng,a.zone_kind??"restricted",a.label,a.reason),f(`${a.label} is a ${l?"private residential location":"high-risk restricted area"}.`,!0)}),v.addTo(ct)})}c(_a,"render_restricted_zone_boxes");function Ra(e,t,a,i="restricted"){if(!g)return;ra();let[s,r,d,l]=e,m=i==="private",_=m?Oe:xe,v=[[s,d],[r,l]];fe=L.rectangle(v,{pane:"zoneBorderAndClickPane",color:_,weight:m?1:1.1,opacity:.88,dashArray:m?"4 4":void 0,fill:!0,fillColor:_,fillOpacity:.24}).addTo(g),Zn||fe.bindTooltip(`${m?"Private":"Restricted (High Risk)"}: ${u(t)}`,{sticky:!0,direction:"top"}),fe.on("click",h=>{L.DomEvent.stopPropagation(h),Ue(),$e(h.latlng.lat,h.latlng.lng,i,t,a),f(a,!0)});let y=fe.getBounds().getCenter();$e(y.lat,y.lng,i,t,a)}c(Ra,"show_dynamic_restricted_zone_box");function ae(){P&&g&&(g.removeLayer(P),P=null),o.custom_pinned_location=null}c(ae,"clear_custom_pin_visuals");async function ca(e,t,a=!1){let i=wt();if(!se(e,t)){Ue(),f("Only locations inside the Philippines can be requested.",!0);return}let s=Ia(e,t);if(s){Ue(),a&&i.setView([e,t],Math.max(i.getZoom(),16)),$e(e,t,s.zone_kind??"restricted",s.label,s.reason),f(`${s.label} is a ${s.zone_kind==="private"?"private location":"high-risk restricted area"}. Tap a clear public road instead.`,!0);return}Dt&&Dt.abort();let r=new AbortController;Dt=r;let d=++Rt;ra(),o.selected_poi_id=null,o.is_verifying_custom_pin=!0,a&&i.setView([e,t],Math.max(i.getZoom(),16)),P&&i.removeLayer(P),C&&i.removeLayer(C),P=L.circleMarker([e,t],{pane:"spotPinsPane",radius:9,color:bt,weight:2,fillColor:B,fillOpacity:1}).addTo(i),P.bindPopup(Aa(),tn()).openPopup(),P.on("click",l=>{L.DomEvent.stopPropagation(l),o.custom_pinned_location&&P&&(P.setPopupContent(Gn(o.custom_pinned_location)),P.openPopup())}),C=L.circle([e,t],{radius:300,color:B,weight:1,dashArray:"4 4",fillColor:B,fillOpacity:.08,interactive:!1}).addTo(i),D();try{let l=await _n(e,t,r.signal);if(d!==Rt)return;if(o.is_verifying_custom_pin=!1,!l.allowed){if(ae(),C&&(i.removeLayer(C),C=null),l.restricted_zone_bounds){let m=l.restricted_zone_label??(l.restricted_zone_kind==="private"?"Private Location":"Restricted Site");Ra(l.restricted_zone_bounds,m,l.error,l.restricted_zone_kind),o.restricted_zones.some(v=>v.label===m)||(o.restricted_zones.push({zone_id:`live_ai_${Date.now()}`,zone_kind:l.restricted_zone_kind,label:m,reason:l.error,bounds:l.restricted_zone_bounds}),_a())}else $e(e,t,l.restricted_zone_kind==="private"?"private":"restricted",l.restricted_zone_label??"Unavailable Area",l.error);D(),f(l.error,!0);return}o.custom_pinned_location={latitude:l.latitude,longitude:l.longitude,location_name:l.location_name,district_label:l.district_label,exterior_vantage_note:l.exterior_vantage_note,verified_by:l.verified_by,ai_reason:l.ai_reason,fresh_sighting:l.fresh_sighting??null},n("suggest_spot_name_input").value=l.location_name,n("suggest_spot_district_input").value=l.district_label,n("suggest_spot_vantage_input").value=l.exterior_vantage_note,n("suggest_spot_lat_input").value=String(l.latitude),n("suggest_spot_lng_input").value=String(l.longitude),n("spot_dropdown_select").value="",D(),P&&(P.setPopupContent(Gn(o.custom_pinned_location)),P.isPopupOpen()?P.getPopup()?.update():P.openPopup())}catch(l){if(d!==Rt||l instanceof DOMException&&l.name==="AbortError")return;o.is_verifying_custom_pin=!1,ae(),C&&(i.removeLayer(C),C=null),D(),f(l instanceof Error?l.message:"That pin cannot be used.",!0)}}c(ca,"pin_custom_public_location");function pt(e,t,a){let i=wt();ht(e,!1),i.setView([t,a],Math.max(i.getZoom(),15));let s=mt.get(e),r=o.points_of_interest.find(d=>d.point_of_interest_id===e);s&&(r&&s.setPopupContent(ft(r)),s.openPopup())}c(pt,"focus_and_open_spot_on_map");function Da(e){if(!o.authenticated||e.originalEvent?.target?.closest(".leaflet-popup"))return;if(Ie&&w){Lt(e.latlng.lat,e.latlng.lng);return}if(o.active_tab==="scout"&&(o.is_scout_on_duty||!!o.user?.is_admin||o.is_workspace_panel_visible)){if(o.user?.is_admin){let i=o.points_of_interest.filter(d=>d.open_request_count>0);if(i.length===0){f("No open requests anywhere in the Philippines right now.");return}let s=i[0],r=We(e.latlng.lat,e.latlng.lng,s.latitude,s.longitude);for(let d of i.slice(1)){let l=We(e.latlng.lat,e.latlng.lng,d.latitude,d.longitude);l<r&&(r=l,s=d)}pt(s.point_of_interest_id,s.latitude,s.longitude);return}f("In Scout mode, tap an emerald map pin to view and claim open tasks.");return}ca(e.latlng.lat,e.latlng.lng,!1)}c(Da,"handle_workspace_map_click");var Fn=new Set(["military","hospital","school","university","college","kindergarten","prison"]),Wn=new Set(["residential","suburb","quarter","neighbourhood"]),Un=new Set(["aerodrome","runway","apron","taxiway","helipad"]),Ft=null,He=!1;async function Oa(){if(!o.authenticated||!g||Ft||He)return;He=!0;let e=L;if(!e.vectorGrid?.protobuf){He=!1;return}typeof e.DomEvent.fakeStop!="function"&&(e.DomEvent.fakeStop=e.DomEvent._fakeStop??(()=>!0));try{let t=await fetch("https://tiles.openfreemap.org/planet");if(!t.ok||!g){He=!1;return}let a=await t.json(),i=a.tiles?.[0];if(!i||!g){He=!1;return}let s=[],r={pane:"zoneVectorMaskPane",interactive:!0,minZoom:12,maxNativeZoom:a.maxzoom??14,maxZoom:19,updateWhenIdle:!0,updateWhenZooming:!1,keepBuffer:1,vectorTileLayerStyles:{water:s,landuse:c(l=>{let m=String(l.class??"");return Fn.has(m)?{fill:!0,fillColor:xe,fillOpacity:.24,stroke:!0,color:xe,weight:.85,opacity:.74}:Wn.has(m)?{fill:!0,fillColor:Oe,fillOpacity:.24,stroke:!0,color:Oe,weight:.75,opacity:.68}:s},"landuse"),aeroway:c(l=>{let m=String(l.class??"");return Un.has(m)?{fill:!0,fillColor:xe,fillOpacity:.24,stroke:!0,color:xe,weight:.85,opacity:.74}:s},"aeroway"),transportation:c((l,m)=>{let _=String(l.access??"");return _==="private"||_==="no"?{stroke:!0,color:Oe,weight:m>=15?1.5:1,opacity:.78,fill:!1}:s},"transportation"),aerodrome_label:s,boundary:s,building:s,housenumber:s,landcover:s,mountain_peak:s,park:s,place:s,poi:s,transportation_name:s,water_name:s,waterway:s}};e.canvas?.tile&&(r.rendererFactory=e.canvas.tile);let d=e.vectorGrid.protobuf(i,r);d.on("click",l=>{if(!o.authenticated)return;if(Ie&&w){L.DomEvent.stopPropagation(l),Lt(l.latlng.lat,l.latlng.lng);return}let _=l.layer?.properties??{},v=String(_.class??""),y=String(_.access??""),h=Fn.has(v)||Un.has(v),T=Wn.has(v)||y==="private"||y==="no";if(h||T){L.DomEvent.stopPropagation(l),Ue();let M=h?"restricted":"private",q=v?v.charAt(0).toUpperCase()+v.slice(1).replace(/_/g," "):h?"Restricted Site":"Private Residential Area",S=h?`${q} area is unavailable for requests. Tap a clear public area instead.`:`${q} is a private residential area. Tap a clear public area instead.`;$e(l.latlng.lat,l.latlng.lng,M,q,S),f(S,!0)}}),Ft=d,Ft.addTo(g)}catch{}finally{He=!1}}c(Oa,"initialize_whole_map_restricted_vector_layer");function za(){return o.points_of_interest.filter(e=>o.selected_district==="All"||e.district_label===o.selected_district)}c(za,"get_filtered_points_of_interest");function ht(e,t=!1){ae(),o.selected_poi_id=e;let a=o.points_of_interest.find(i=>i.point_of_interest_id===e);a&&t&&g&&g.setView([a.latitude,a.longitude],Math.max(g.getZoom(),15)),ie(),D()}c(ht,"select_point_of_interest");function ua(){let e=n("district_chip_strip"),t=Array.from(new Set(o.points_of_interest.map(s=>s.district_label))),a=`${o.selected_district}|${t.slice(0,7).join(",")}`;if(a===R.districts)return;if(R.districts=a,o.points_of_interest.length===0){e.hidden=!0,e.innerHTML="";return}e.hidden=!1;let i=["All",...t.slice(0,7)];e.innerHTML=i.map(s=>`
+        <button type="button" class="district_pill ${o.selected_district===s?"is_active":""}" data-district-filter="${u(s)}">
+          ${u(s)}
         </button>
-      `)
-        .join('');
-}
-function render_starred_spots_strip() {
-    const strip = get_element('starred_spots_strip');
-    const starred_spots = application_state.starred_spot_ids
-        .map((id) => application_state.points_of_interest.find((spot) => spot.point_of_interest_id === id))
-        .filter((spot) => Boolean(spot));
-    if (starred_spots.length === 0) {
-        strip.hidden = true;
-        strip.innerHTML = '';
-        return;
-    }
-    strip.hidden = false;
-    strip.innerHTML = starred_spots
-        .map((spot) => `
-        <button type="button" class="starred_spot_chip" data-starred-select-id="${spot.point_of_interest_id}">
-          ★ ${escape_html(spot.location_name)}
+      `).join("")}c(ua,"render_district_pills");function da(){let e=n("starred_spots_strip"),t=n("mobile_starred_quick_button"),a=n("mobile_starred_quick_count"),i=n("mobile_starred_quick_popover"),s=o.starred_spot_ids.map(d=>o.points_of_interest.find(l=>l.point_of_interest_id===d)).filter(d=>!!d),r=s.map(d=>`${d.point_of_interest_id}:${d.location_name}`).join("|");if(r!==R.starred){if(R.starred=r,s.length===0){e.hidden=!0,e.innerHTML="",t.hidden=!0,t.setAttribute("aria-expanded","false"),i.hidden=!0,i.innerHTML="";return}e.hidden=!1,e.innerHTML=s.map(d=>`
+        <button type="button" class="starred_spot_chip" data-starred-select-id="${d.point_of_interest_id}">
+          \u2605 ${u(d.location_name)}
         </button>
-      `)
-        .join('');
-}
-function build_spot_popup_html(spot) {
-    const open_tasks = spot.open_requests ?? [];
-    const is_scout_mode = application_state.active_tab === 'scout';
-    const sighting_html = spot.latest_sighting
-        ? `<div class="requester_note_callout">Last sighting (${escape_html(format_minutes_ago(spot.latest_sighting.submitted_at))}): ${escape_html(spot.latest_sighting.scout_quick_verdict)}</div>`
-        : '';
-    const tasks_section_html = open_tasks.length === 0
-        ? '<p class="map_popup_subtitle">No open tasks at this spot right now.</p>'
-        : `<div class="map_popup_task_list">
-          ${open_tasks
-            .map((task) => `
+      `).join(""),a.textContent=String(s.length),t.hidden=!1,i.innerHTML=s.map(d=>`
+        <button type="button" class="mobile_starred_popover_row"
+          data-mobile-starred-id="${d.point_of_interest_id}"
+          data-mobile-starred-lat="${d.latitude}"
+          data-mobile-starred-lng="${d.longitude}">
+          <strong>\u2605 ${u(d.location_name)}</strong>
+          <span>${u(d.district_label)}</span>
+        </button>
+      `).join("")}}c(da,"render_starred_spots_strip");function ft(e,t=!1){let a=e.open_requests??[],i=!t&&o.active_tab==="scout"&&(o.is_scout_on_duty||o.is_workspace_panel_visible),s=o.starred_spot_ids.includes(e.point_of_interest_id),r=!!e.latest_sighting?.is_fresh_clip,d=e.latest_sighting?typeof e.latest_sighting.minutes_ago=="number"?`${Math.max(1,e.latest_sighting.minutes_ago)}m ago`:Kn(e.latest_sighting.submitted_at):"",l=e.latest_sighting?r?`<div class="fresh_sighting_callout">
+           <strong>Checked ${u(d)} \xB7 ${u(e.latest_sighting.scout_quick_verdict)}</strong>
+           <span>${u(J(e.latest_sighting.recon_tag))} \u2014 fresh clip available; save a pass unless you need a new angle.</span>
+         </div>`:`<div class="requester_note_callout">Last sighting (${u(d)}): ${u(e.latest_sighting.scout_quick_verdict)}</div>`:"",m=a.length===0?i?'<p class="map_popup_subtitle">No open tasks at this spot right now.</p>':"":`<div class="map_popup_task_list">
+          ${a.map(y=>`
                 <div class="map_popup_task_row">
                   <div class="map_popup_task_meta">
-                    <strong>${escape_html(get_tag_label(task.recon_tag))} (+${task.scout_reward_points} pts)</strong>
-                    <span>${escape_html(format_remaining_minutes(task.request_expires_at))}${task.requester_note ? ` — "${escape_html(task.requester_note)}"` : ''}</span>
+                    <strong>${u(J(y.recon_tag))} (+${y.scout_reward_points} pts)</strong>
+                    <span>${u(Fe(y.request_expires_at))}${y.requester_note?` \u2014 "${u(y.requester_note)}"`:""}</span>
                   </div>
-                  ${task.is_own_request
-            ? '<span class="status_badge">Your request</span>'
-            : `<button type="button" class="map_popup_claim_btn" data-claim-id="${task.recon_request_id}" data-claim-lat="${spot.latitude}" data-claim-lng="${spot.longitude}">Claim</button>`}
+                  ${y.is_own_request?'<span class="status_badge">Your request</span>':`<button type="button" class="map_popup_claim_btn" data-claim-id="${y.recon_request_id}" data-claim-lat="${e.latitude}" data-claim-lng="${e.longitude}">Claim</button>`}
                 </div>
-              `)
-            .join('')}
-        </div>`;
-    const scout_summary = spot.nearby_scout_count > 0
-        ? `${spot.nearby_scout_count} scout nearby, ${open_tasks.length} open task(s)`
-        : `0 scouts nearby, ${open_tasks.length} open task(s)`;
-    const bottom_action_html = is_scout_mode
-        ? `<button type="button" class="map_popup_request_btn" data-route-lat="${spot.latitude}" data-route-lng="${spot.longitude}" data-route-name="${escape_html(spot.location_name)}">
-         Show directions here
-       </button>`
-        : `<button type="button" class="map_popup_request_btn" data-popup-request-spot-id="${spot.point_of_interest_id}">
-         Request 3s clip here
-       </button>`;
-    return `
+              `).join("")}
+        </div>`,_=e.nearby_scout_count>0?`${e.nearby_scout_count} scout nearby \xB7 ${a.length} open`:`0 scouts nearby \xB7 ${a.length} open`,v=i?`<div class="map_popup_secondary_actions">
+         <button type="button" class="map_popup_action_btn" data-route-lat="${e.latitude}" data-route-lng="${e.longitude}" data-route-name="${u(e.location_name)}">
+           Directions
+         </button>
+         <button type="button" class="map_popup_action_btn" data-popup-reveal-request="${e.point_of_interest_id}">
+           Request clip
+         </button>
+         <button type="button" class="map_popup_action_btn" data-toggle-star-id="${e.point_of_interest_id}" data-popup-star-button="true">
+           ${s?"\u2605 Starred":"\u2606 Star"}
+         </button>
+       </div>`:la({latitude:e.latitude,longitude:e.longitude,location_name:e.location_name,point_of_interest_id:e.point_of_interest_id,has_fresh_sighting:r});return`
     <div class="map_popup_card">
-      <div>
-        <h3 class="map_popup_title">${escape_html(spot.location_name)}</h3>
-        <p class="map_popup_subtitle">${escape_html(spot.district_label)} — ${escape_html(scout_summary)}</p>
+      <div class="map_popup_header_block">
+        <h3 class="map_popup_title">${u(e.location_name)}</h3>
+        <p class="map_popup_subtitle">${u(e.district_label)} \u2014 ${u(_)}</p>
       </div>
-      ${sighting_html}
-      ${tasks_section_html}
-      ${bottom_action_html}
+      ${l}
+      ${m}
+      ${v}
     </div>
-  `;
-}
-function render_map_and_spot_dropdown(preserve_open_popup = false) {
-    const filtered_spots = get_filtered_points_of_interest();
-    const has_open_map_popup = preserve_open_popup && leaflet_map.getContainer().querySelector('.leaflet-popup') !== null;
-    if (!has_open_map_popup) {
-        marker_layer_group.clearLayers();
-        spot_markers_by_poi_id.clear();
-        if (active_geofence_circle && !application_state.custom_pinned_location) {
-            leaflet_map.removeLayer(active_geofence_circle);
-            active_geofence_circle = null;
-        }
-        // Never render idle black dots on the map; show clean emerald markers only for active/live/selected spots.
-        filtered_spots.forEach((spot) => {
-            const has_open_tasks = spot.open_request_count > 0;
-            const has_scouts_nearby = spot.nearby_scout_count > 0;
-            const is_selected = spot.point_of_interest_id === application_state.selected_poi_id;
-            if (!is_selected && !has_open_tasks && !has_scouts_nearby) {
-                return;
-            }
-            const pin_marker = L.circleMarker([spot.latitude, spot.longitude], {
-                pane: 'spotPinsPane',
-                radius: is_selected || has_open_tasks ? 10 : 7.5,
-                color: PALETTE_WHITE,
-                weight: 2,
-                fillColor: PALETTE_EMERALD,
-                fillOpacity: 1,
-            });
-            pin_marker.bindPopup(build_spot_popup_html(spot), {
-                maxWidth: 280,
-                closeButton: true,
-                autoPanPadding: [24, 24],
-            });
-            pin_marker.on('click', (marker_click_event) => {
-                L.DomEvent.stopPropagation(marker_click_event);
-                clear_custom_pin_visuals();
-                application_state.selected_poi_id = spot.point_of_interest_id;
-                render_selected_spot_details();
-                get_element('spot_dropdown_select').value = String(spot.point_of_interest_id);
-                if (active_geofence_circle) {
-                    leaflet_map.removeLayer(active_geofence_circle);
-                }
-                active_geofence_circle = L.circle([spot.latitude, spot.longitude], {
-                    radius: spot.allowed_radius_meters,
-                    color: PALETTE_EMERALD,
-                    weight: 1,
-                    dashArray: '4 4',
-                    fillColor: PALETTE_EMERALD,
-                    fillOpacity: 0.08,
-                    interactive: false,
-                }).addTo(leaflet_map);
-            });
-            pin_marker.addTo(marker_layer_group);
-            spot_markers_by_poi_id.set(spot.point_of_interest_id, pin_marker);
-            if (is_selected) {
-                active_geofence_circle = L.circle([spot.latitude, spot.longitude], {
-                    radius: spot.allowed_radius_meters,
-                    color: PALETTE_EMERALD,
-                    weight: 1,
-                    dashArray: '4 4',
-                    fillColor: PALETTE_EMERALD,
-                    fillOpacity: 0.08,
-                    interactive: false,
-                }).addTo(leaflet_map);
-            }
-        });
-    }
-    const spot_dropdown = get_element('spot_dropdown_select');
-    spot_dropdown.hidden = filtered_spots.length === 0;
-    if (document.activeElement !== spot_dropdown) {
-        spot_dropdown.innerHTML =
-            '<option value="">Choose an existing spot or tap map...</option>' +
-                filtered_spots
-                    .map((spot) => `<option value="${spot.point_of_interest_id}" ${spot.point_of_interest_id === application_state.selected_poi_id ? 'selected' : ''}>${escape_html(spot.location_name)} (${escape_html(spot.district_label)})</option>`)
-                    .join('');
-    }
-    const simulator_select = get_element('localhost_gps_spot_select');
-    if (document.activeElement !== simulator_select) {
-        const previous_sim = simulator_select.value;
-        simulator_select.innerHTML =
-            '<option value="">Use real browser GPS</option>' +
-                application_state.points_of_interest
-                    .map((spot) => `<option value="${spot.point_of_interest_id}">${escape_html(spot.location_name)}</option>`)
-                    .join('');
-        if (previous_sim) {
-            simulator_select.value = previous_sim;
-        }
-    }
-    render_starred_spots_strip();
-}
-function render_selected_spot_details() {
-    const details_box = get_element('selected_spot_card');
-    const submit_button = get_element('create_recon_request_button');
-    if (application_state.is_verifying_custom_pin) {
-        details_box.innerHTML = `
+  `}c(ft,"build_spot_popup_html");function ie(e=!1){let t=za();if(g&&jt){let s=g,r=jt;e&&s.getContainer().querySelector(".leaflet-popup")!==null||(r.clearLayers(),mt.clear(),C&&!o.custom_pinned_location&&(s.removeLayer(C),C=null),t.forEach(l=>{let m=l.open_request_count>0,_=l.nearby_scout_count>0,v=!!l.latest_sighting?.is_fresh_clip,y=l.point_of_interest_id===o.selected_poi_id;if(!y&&!m&&!_&&!v)return;let h=L.circleMarker([l.latitude,l.longitude],{pane:"spotPinsPane",radius:y||m?10:7.5,color:bt,weight:2,fillColor:B,fillOpacity:1});h.bindPopup(ft(l),tn()),h.on("click",T=>{L.DomEvent.stopPropagation(T),ae(),o.selected_poi_id=l.point_of_interest_id,D(),n("spot_dropdown_select").value=String(l.point_of_interest_id),h.setPopupContent(ft(l)),C&&s.removeLayer(C),C=L.circle([l.latitude,l.longitude],{radius:l.allowed_radius_meters,color:B,weight:1,dashArray:"4 4",fillColor:B,fillOpacity:.08,interactive:!1}).addTo(s)}),h.addTo(r),mt.set(l.point_of_interest_id,h),y&&(C=L.circle([l.latitude,l.longitude],{radius:l.allowed_radius_meters,color:B,weight:1,dashArray:"4 4",fillColor:B,fillOpacity:.08,interactive:!1}).addTo(s))}))}let a=n("spot_dropdown_select");a.hidden=t.length===0,document.activeElement!==a&&(a.innerHTML='<option value="">Choose an existing spot or tap map...</option>'+t.map(s=>`<option value="${s.point_of_interest_id}" ${s.point_of_interest_id===o.selected_poi_id?"selected":""}>${u(s.location_name)} (${u(s.district_label)})</option>`).join(""));let i=n("localhost_gps_spot_select");if(document.activeElement!==i){let s=i.value;i.innerHTML='<option value="">Use real browser GPS</option>'+o.points_of_interest.map(r=>`<option value="${r.point_of_interest_id}">${u(r.location_name)}</option>`).join(""),s&&(i.value=s)}da()}c(ie,"render_map_and_spot_dropdown");function D(){let e=n("selected_spot_card"),t=n("create_recon_request_button");if(o.is_verifying_custom_pin){e.innerHTML=`
       <div class="pin_skeleton_shimmer" role="status" aria-live="polite">
         <p class="secondary_text">Checking public street safety...</p>
         <div class="pin_skeleton_bar"></div>
         <div class="pin_skeleton_bar is_short"></div>
       </div>
-    `;
-        submit_button.disabled = true;
-        return;
-    }
-    if (application_state.custom_pinned_location) {
-        const custom_pin = application_state.custom_pinned_location;
-        const verification_badge = custom_pin.verified_by?.includes('gemini')
-            ? '<span class="status_badge is_accent">AI Verified</span>'
-            : custom_pin.verified_by?.includes('nominatim') || custom_pin.verified_by?.includes('mapbox')
-                ? '<span class="status_badge">Street verified</span>'
-                : '';
-        details_box.innerHTML = `
+    `,t.disabled=!0;return}if(o.custom_pinned_location){let m=o.custom_pinned_location,_=m.verified_by?.includes("gemini")?'<span class="status_badge is_accent">AI Verified</span>':m.verified_by?.includes("nominatim")||m.verified_by?.includes("mapbox")?'<span class="status_badge">Street verified</span>':"",v=m.fresh_sighting?`<div class="fresh_sighting_callout">
+           <strong>Checked ${Math.max(1,m.fresh_sighting.minutes_ago)}m ago \xB7 ${u(m.fresh_sighting.scout_quick_verdict)}</strong>
+           <span>Recent clip already captured nearby \u2014 save a pass or request a new angle.</span>
+         </div>`:"";e.innerHTML=`
       <div class="row_between">
         <div class="spot_meta_line">
           <span class="meta_dot_live"></span>
-          <span>${escape_html(custom_pin.location_name)} (${escape_html(custom_pin.district_label)})</span>
+          <span>${u(m.location_name)} (${u(m.district_label)})</span>
         </div>
-        ${verification_badge}
+        ${_}
       </div>
-      ${custom_pin.ai_reason ? `<p class="whisper_note">${escape_html(custom_pin.ai_reason)}</p>` : ''}
-      <p class="whisper_note">${escape_html(custom_pin.exterior_vantage_note)}</p>
-    `;
-        submit_button.disabled = false;
-        return;
-    }
-    const selected_spot = application_state.points_of_interest.find((spot) => spot.point_of_interest_id === application_state.selected_poi_id);
-    if (!selected_spot) {
-        details_box.innerHTML =
-            '<p class="secondary_text">Green areas are available for 3-second street checks. Orange (private) and red (restricted) areas are blocked.</p>';
-        submit_button.disabled = true;
-        return;
-    }
-    const has_scouts = selected_spot.nearby_scout_count > 0;
-    const is_starred = application_state.starred_spot_ids.includes(selected_spot.point_of_interest_id);
-    const scout_text = has_scouts
-        ? `${selected_spot.nearby_scout_count} scout nearby right now`
-        : 'No scout nearby yet — auto-refunds in 15m if unclaimed';
-    const sighting_line = selected_spot.latest_sighting
-        ? `<p class="whisper_note">Last sighting (${escape_html(format_minutes_ago(selected_spot.latest_sighting.submitted_at))}): <strong>${escape_html(selected_spot.latest_sighting.scout_quick_verdict)}</strong></p>`
-        : '';
-    details_box.innerHTML = `
+      ${v}
+      ${m.ai_reason?`<p class="whisper_note">${u(m.ai_reason)}</p>`:""}
+      <p class="whisper_note">${u(m.exterior_vantage_note)}</p>
+    `,t.disabled=!1;return}let a=o.points_of_interest.find(m=>m.point_of_interest_id===o.selected_poi_id);if(!a){e.innerHTML='<p class="secondary_text">Unshaded clear areas are available for 3-second street checks. Orange (private) and red (restricted) areas are blocked.</p>',t.disabled=!0;return}let i=a.nearby_scout_count>0,s=o.starred_spot_ids.includes(a.point_of_interest_id),r=i?`${a.nearby_scout_count} scout nearby right now`:"No scout nearby yet \u2014 auto-refunds in 15m if unclaimed",d=a.latest_sighting?typeof a.latest_sighting.minutes_ago=="number"?`${Math.max(1,a.latest_sighting.minutes_ago)}m ago`:Kn(a.latest_sighting.submitted_at):"",l=a.latest_sighting?a.latest_sighting.is_fresh_clip?`<div class="fresh_sighting_callout">
+           <strong>Checked ${u(d)} \xB7 ${u(a.latest_sighting.scout_quick_verdict)}</strong>
+           <span>Fresh clip available (&lt;15m) \u2014 save a pass or request a fresh angle.</span>
+         </div>`:`<p class="whisper_note">Last sighting (${u(d)}): <strong>${u(a.latest_sighting.scout_quick_verdict)}</strong></p>`:"";e.innerHTML=`
     <div class="row_between">
       <div class="spot_meta_line">
-        <span class="${has_scouts ? 'meta_dot_live' : 'meta_dot_idle'}"></span>
-        <span>${escape_html(scout_text)}</span>
+        <span class="${i?"meta_dot_live":"meta_dot_idle"}"></span>
+        <span>${u(r)}</span>
       </div>
-      <button type="button" class="quiet_text_button" data-toggle-star-id="${selected_spot.point_of_interest_id}">
-        ${is_starred ? '★ Starred' : '☆ Star'}
+      <button type="button" class="quiet_text_button" data-toggle-star-id="${a.point_of_interest_id}">
+        ${s?"\u2605 Starred":"\u2606 Star"}
       </button>
     </div>
-    ${sighting_line}
-    <p class="whisper_note">${escape_html(selected_spot.exterior_vantage_note)}</p>
-  `;
-    submit_button.disabled = false;
-}
-function render_header_and_safety() {
-    const admin_tab = get_element('admin_mode_tab_button');
-    const safety_ribbon = get_element('safety_alert_ribbon');
-    if (application_state.authenticated && application_state.user) {
-        get_element('header_pass_balance').textContent = String(application_state.user.check_pass_balance);
-        get_element('header_points_balance').textContent = String(application_state.user.earned_reward_points);
-        get_element('rewards_pass_stat').textContent = String(application_state.user.check_pass_balance);
-        get_element('rewards_points_stat').textContent = String(application_state.user.earned_reward_points);
-        admin_tab.hidden = !application_state.user.is_admin;
-        admin_dashboard_controller?.set_admin_access_visible(application_state.user.is_admin);
-        if (!application_state.user.is_admin && application_state.active_tab === 'admin') {
-            switch_active_workspace_tab('requester');
-        }
-        const reward_mobile_input = get_element('reward_mobile_number_input');
-        if (!reward_mobile_input.value && /^09\d{9}$/.test(application_state.user.mobile_number)) {
-            reward_mobile_input.value = application_state.user.mobile_number;
-        }
-        const streak_banner = get_element('scout_streak_banner');
-        streak_banner.hidden = false;
-        const progress_in_cycle = application_state.user.scout_approved_streak_count % 3;
-        get_element('scout_streak_pill').textContent = `${progress_in_cycle} / 3`;
-        get_element('scout_streak_subtitle').textContent =
-            progress_in_cycle === 2
-                ? '1 more approved clip unlocks +5 bonus Scout Points.'
-                : `Total approved clips: ${application_state.user.total_approved_clips}. Every 3rd clip earns +5 bonus pts.`;
-    }
-    else {
-        admin_tab.hidden = true;
-        admin_dashboard_controller?.set_admin_access_visible(false);
-        get_element('rewards_pass_stat').textContent = '0';
-        get_element('rewards_points_stat').textContent = '0';
-        get_element('scout_streak_banner').hidden = true;
-    }
-    get_element('localhost_gps_simulator_card').hidden = !IS_LOCAL_DEVELOPMENT_HOST;
-    window.requestAnimationFrame(position_segmented_thumb);
-    const safety = application_state.safety_status;
-    safety_ribbon.classList.remove('is_typhoon_alert', 'is_curfew_alert');
-    if (!safety) {
-        safety_ribbon.hidden = true;
-    }
-    else if (safety.is_typhoon_pause_enabled) {
-        safety_ribbon.textContent = 'Typhoon safety pause active — new street requests are halted.';
-        safety_ribbon.classList.add('is_typhoon_alert');
-        safety_ribbon.hidden = false;
-    }
-    else if (safety.is_curfew_active) {
-        safety_ribbon.textContent = `Night safety curfew active (${safety.curfew_start_hour}:00–${safety.curfew_end_hour}:00 PHT).`;
-        safety_ribbon.classList.add('is_curfew_alert');
-        safety_ribbon.hidden = false;
-    }
-    else {
-        safety_ribbon.hidden = true;
-    }
-}
-function render_requester_clips_list() {
-    const container = get_element('requester_checks_list');
-    if (!application_state.authenticated || application_state.requester_requests.length === 0) {
-        container.innerHTML = '<p class="secondary_text">No clips requested yet.</p>';
-        return;
-    }
-    let newly_arrived = false;
-    application_state.requester_requests.forEach((record) => {
-        if (record.request_status === 'submitted' && !application_state.known_submitted_clip_ids.has(record.recon_request_id)) {
-            if (application_state.known_submitted_clip_ids.size > 0) {
-                newly_arrived = true;
-            }
-            application_state.known_submitted_clip_ids.add(record.recon_request_id);
-        }
-    });
-    if (newly_arrived) {
-        play_gentle_notification_ping(880);
-        show_sonner_toast('Your live 3-second clip has arrived.');
-    }
-    container.innerHTML = application_state.requester_requests
-        .map((record) => {
-        const badge_class = record.request_status === 'submitted' || record.request_status === 'approved'
-            ? 'is_live'
-            : record.request_status === 'open' || record.request_status === 'claimed'
-                ? 'is_pending'
-                : record.request_status === 'disputed'
-                    ? 'is_danger'
-                    : '';
-        const status_text = record.request_status === 'open'
-            ? `Open (${format_remaining_minutes(record.request_expires_at)})`
-            : record.ai_match_status === 'ai_verified' && record.request_status === 'submitted'
-                ? 'AI Verified'
-                : record.request_status;
-        const verdict_chip = record.scout_quick_verdict
-            ? `<span class="status_badge is_live">${escape_html(record.scout_quick_verdict)}</span>`
-            : '';
-        const ai_summary_attr = record.ai_match_summary ? escape_html(record.ai_match_summary) : '';
-        const watch_button = Number(record.has_playable_video) === 1
-            ? `<button type="button" class="primary_accent_button compact_pill_button" data-watch-clip-id="${record.recon_request_id}" data-watch-clip-status="${record.request_status}" data-watch-clip-title="${escape_html(record.location_name)}" data-watch-ai-summary="${ai_summary_attr}" data-watch-verdict="${escape_html(record.scout_quick_verdict ?? '')}">Watch clip</button>`
-            : '';
-        const show_progress_stepper = record.request_status === 'open' ||
-            record.request_status === 'claimed' ||
-            record.request_status === 'submitted';
-        const step_one_class = record.request_status === 'open' ? 'is_current' : 'is_done';
-        const step_two_class = record.request_status === 'claimed'
-            ? 'is_current'
-            : record.request_status === 'submitted'
-                ? 'is_done'
-                : '';
-        const step_three_class = record.request_status === 'submitted' ? 'is_current' : '';
-        const stepper_html = show_progress_stepper
-            ? `<div class="request_status_stepper" aria-label="Request progress">
-             <span class="request_step_chip ${step_one_class}">1. Open</span>
-             <span class="request_step_chip ${step_two_class}">2. Claimed</span>
-             <span class="request_step_chip ${step_three_class}">3. Ready</span>
-           </div>`
-            : '';
-        return `
+    ${l}
+    <p class="whisper_note">${u(a.exterior_vantage_note)}</p>
+  `,t.disabled=!1}c(D,"render_selected_spot_details");function Ga(){let e=n("admin_mode_tab_button"),t=n("safety_alert_ribbon");if(o.authenticated&&o.user){n("header_pass_balance").textContent=String(o.user.check_pass_balance),n("header_points_balance").textContent=String(o.user.earned_reward_points),n("rewards_pass_stat").textContent=String(o.user.check_pass_balance),n("rewards_points_stat").textContent=String(o.user.earned_reward_points),e.hidden=!o.user.is_admin;let i=document.getElementById("nav_open_admin_dashboard_button");i&&(i.hidden=!o.user.is_admin),o.user.is_admin&&!N?vt():N?.set_admin_access_visible(o.user.is_admin),!o.user.is_admin&&o.active_tab==="admin"&&ee("requester");let s=n("reward_mobile_number_input");!s.value&&/^09\d{9}$/.test(o.user.mobile_number)&&(s.value=o.user.mobile_number);let r=n("scout_streak_banner");r.hidden=!1;let d=o.user.scout_approved_streak_count%3;n("scout_streak_pill").textContent=`${d} / 3`,n("scout_streak_subtitle").textContent=d===2?"1 more approved clip unlocks +5 bonus Scout Points.":`Total approved clips: ${o.user.total_approved_clips}. Every 3rd clip earns +5 bonus pts.`}else e.hidden=!0,N?.set_admin_access_visible(!1),n("rewards_pass_stat").textContent="0",n("rewards_points_stat").textContent="0",n("scout_streak_banner").hidden=!0;n("localhost_gps_simulator_card").hidden=!it,window.requestAnimationFrame(Pe);let a=o.safety_status;t.classList.remove("is_typhoon_alert","is_curfew_alert"),a?a.is_typhoon_pause_enabled?(t.textContent="Typhoon safety pause active \u2014 new street requests are halted.",t.classList.add("is_typhoon_alert"),t.hidden=!1):a.is_curfew_active?(t.textContent=`Night safety curfew active (${a.curfew_start_hour}:00\u2013${a.curfew_end_hour}:00 PHT).`,t.classList.add("is_curfew_alert"),t.hidden=!1):t.hidden=!0:t.hidden=!0}c(Ga,"render_header_and_safety");function nn(e,t){if(!o.browser_notifications_enabled||typeof Notification>"u"||Notification.permission!=="granted")return;let a={body:t,icon:"/web_assets/pacheck_ph_favicon_icon.png",badge:"/web_assets/pacheck_ph_pin_mark.png"};if(lt&&typeof lt.showNotification=="function"){lt.showNotification(e,a).catch(()=>{});return}try{new Notification(e,a)}catch{}}c(nn,"dispatch_browser_alert_notification");function an(e=!1){let t="";if(o.requester_requests.forEach(s=>{s.request_status==="submitted"&&!o.known_submitted_clip_ids.has(s.recon_request_id)&&(o.known_submitted_clip_ids.size>0&&(t=s.location_name),o.known_submitted_clip_ids.add(s.recon_request_id))}),t!==""&&(et(880),f("Your live 3-second clip has arrived."),nn("PaCheck PH \u2014 Live clip ready",`Your 3-second clip for ${t} is ready to view.`)),!e&&o.active_tab!=="requester"){qe.add("requester");return}let a=JSON.stringify({auth:o.authenticated,lang:o.language,items:o.requester_requests.map(s=>[s.recon_request_id,s.request_status,s.has_playable_video,s.scout_quick_verdict,s.ai_match_status,s.request_expires_at])});if(!e&&a===R.requester)return;R.requester=a;let i=n("requester_checks_list");if(!o.authenticated||o.requester_requests.length===0){i.innerHTML='<p class="secondary_text">No clips requested yet.</p>';return}i.innerHTML=o.requester_requests.map(s=>{let r=s.request_status==="submitted"||s.request_status==="approved"?"is_live":s.request_status==="open"||s.request_status==="claimed"?"is_pending":s.request_status==="disputed"?"is_danger":"",d=s.request_status==="open"?`Open (${Fe(s.request_expires_at)})`:s.ai_match_status==="ai_verified"&&s.request_status==="submitted"?"AI Verified":s.request_status,l=s.scout_quick_verdict?`<span class="status_badge is_live">${u(s.scout_quick_verdict)}</span>`:"",m=s.ai_match_summary?u(s.ai_match_summary):"",_=Number(s.has_playable_video)===1?`<button type="button" class="primary_accent_button compact_pill_button" data-watch-clip-id="${s.recon_request_id}" data-watch-clip-status="${s.request_status}" data-watch-clip-title="${u(s.location_name)}" data-watch-ai-summary="${m}" data-watch-verdict="${u(s.scout_quick_verdict??"")}">Watch clip</button>`:"",v=(s.request_status==="submitted"||s.request_status==="approved")&&Number(s.has_playable_video)===1?`<button type="button" class="secondary_outline_button" data-share-sighting-id="${s.recon_request_id}" data-share-sighting-name="${u(s.location_name)}">Share 24h</button>`:"",y=s.request_status==="open"||s.request_status==="claimed"||s.request_status==="submitted",h=s.request_status==="open"?"is_current":"is_done",T=s.request_status==="claimed"?"is_current":s.request_status==="submitted"?"is_done":"",M=s.request_status==="submitted"?"is_current":"",q=y?`<div class="request_status_stepper" aria-label="Request progress">
+             <span class="request_step_chip ${h}">1. Open</span>
+             <span class="request_step_chip ${T}">2. Claimed</span>
+             <span class="request_step_chip ${M}">3. Ready</span>
+           </div>`:"";return`
         <div class="item_row_card">
           <div class="row_between">
-            <strong class="row_title">${escape_html(record.location_name)}</strong>
-            <span class="status_badge ${badge_class}">${escape_html(status_text)}</span>
+            <strong class="row_title">${u(s.location_name)}</strong>
+            <span class="status_badge ${r}">${u(d)}</span>
           </div>
-          ${stepper_html}
-          ${record.requester_note ? `<p class="whisper_note">Note: "${escape_html(record.requester_note)}"</p>` : ''}
+          ${q}
+          ${s.requester_note?`<p class="whisper_note">Note: "${u(s.requester_note)}"</p>`:""}
           <div class="row_between">
             <div class="inline_group wrap_group">
-              <span class="whisper_note">${escape_html(get_tag_label(record.recon_tag))}</span>
-              ${verdict_chip}
+              <span class="whisper_note">${u(J(s.recon_tag))}</span>
+              ${l}
             </div>
-            ${watch_button}
+            <div class="inline_group">
+              ${v}
+              ${_}
+            </div>
           </div>
         </div>
-      `;
-    })
-        .join('');
-}
-function render_scout_view() {
-    const claimed_wrapper = get_element('scout_claimed_wrapper');
-    const claimed_container = get_element('scout_claimed_checks_list');
-    const nearby_container = get_element('scout_nearby_open_checks_list');
-    const completed_container = get_element('scout_completed_history_list');
-    const active_claims = application_state.scout_assignments.filter((item) => item.request_status === 'claimed');
-    claimed_wrapper.hidden = active_claims.length === 0;
-    claimed_container.innerHTML = active_claims
-        .map((claim) => `
+      `}).join("")}c(an,"render_requester_clips_list");function Ce(e=!1){if(!e&&o.active_tab!=="scout"){qe.add("scout");return}let t=JSON.stringify({lang:o.language,duty:o.is_scout_on_duty,admin:!!o.user?.is_admin,own:o.own_nearby_request_count,claims:o.scout_assignments.map(_=>[_.recon_request_id,_.request_status,_.claim_expires_at,_.scout_quick_verdict]),nearby:o.nearby_open_requests.map(_=>[_.recon_request_id,_.distance_meters,_.request_expires_at])});if(!e&&t===R.scout)return;R.scout=t;let a=n("scout_claimed_wrapper"),i=n("scout_claimed_checks_list"),s=n("scout_nearby_open_checks_list"),r=n("scout_completed_history_list"),d=o.scout_assignments.filter(_=>_.request_status==="claimed");a.hidden=d.length===0,i.innerHTML=d.map(_=>`
         <div class="item_row_card">
           <div class="row_between">
-            <strong class="row_title">${escape_html(claim.location_name)}</strong>
-            <span class="status_badge is_pending">${format_remaining_minutes(claim.claim_expires_at)}</span>
+            <strong class="row_title">${u(_.location_name)}</strong>
+            <span class="status_badge is_pending">${Fe(_.claim_expires_at)}</span>
           </div>
-          ${claim.requester_note ? `<div class="requester_note_callout">Requester note: ${escape_html(claim.requester_note)}</div>` : ''}
-          <p class="whisper_note">${escape_html(claim.exterior_vantage_note)}</p>
+          ${_.requester_note?`<div class="requester_note_callout">Requester note: ${u(_.requester_note)}</div>`:""}
+          <p class="whisper_note">${u(_.exterior_vantage_note)}</p>
           <div class="inline_group wrap_group">
-            <button type="button" class="primary_accent_button compact_pill_button" data-open-camera-id="${claim.recon_request_id}" data-camera-tag="${claim.recon_tag}" data-camera-vantage="${escape_html(claim.exterior_vantage_note)}" data-camera-note="${escape_html(claim.requester_note ?? '')}">Open camera</button>
-            <button type="button" class="secondary_outline_button" data-route-lat="${claim.latitude}" data-route-lng="${claim.longitude}" data-route-name="${escape_html(claim.location_name)}">Directions</button>
-            <button type="button" class="secondary_outline_button" data-guard-cancel-id="${claim.recon_request_id}">Guard blocked</button>
+            <button type="button" class="primary_accent_button compact_pill_button" data-open-camera-id="${_.recon_request_id}" data-camera-tag="${_.recon_tag}" data-camera-vantage="${u(_.exterior_vantage_note)}" data-camera-note="${u(_.requester_note??"")}">Open camera</button>
+            <button type="button" class="secondary_outline_button" data-route-lat="${_.latitude}" data-route-lng="${_.longitude}" data-route-name="${u(_.location_name)}">Directions</button>
+            <button type="button" class="secondary_outline_button" data-guard-cancel-id="${_.recon_request_id}">Guard blocked</button>
           </div>
         </div>
-      `)
-        .join('');
-    const is_admin_national_mode = Boolean(application_state.user?.is_admin);
-    if (!application_state.is_scout_on_duty) {
-        nearby_container.innerHTML = is_admin_national_mode
-            ? '<p class="secondary_text">Switch On duty above to scan all open requests nationwide (Admin).</p>'
-            : '<p class="secondary_text">Switch On duty above to scan nearby open requests.</p>';
-    }
-    else if (application_state.nearby_open_requests.length === 0) {
-        nearby_container.innerHTML =
-            application_state.own_nearby_request_count > 0
-                ? `<p class="secondary_text">${application_state.own_nearby_request_count} open request(s) belong to your account. Use a separate account to claim them.</p>`
-                : is_admin_national_mode
-                    ? '<p class="secondary_text">No open requests anywhere in the Philippines right now. Refreshing every 8s.</p>'
-                    : '<p class="secondary_text">No open requests nearby. Refreshing every 8s.</p>';
-    }
-    else {
-        nearby_container.innerHTML = application_state.nearby_open_requests
-            .map((open_check) => {
-            const distance_badge = open_check.distance_meters >= 1000
-                ? `${(open_check.distance_meters / 1000).toFixed(1)} km`
-                : open_check.distance_meters > 0
-                    ? `${open_check.distance_meters}m`
-                    : is_admin_national_mode
-                        ? 'National'
-                        : 'Nearby';
-            return `
+      `).join("");let l=!!o.user?.is_admin;o.is_scout_on_duty?o.nearby_open_requests.length===0?s.innerHTML=o.own_nearby_request_count>0?`<p class="secondary_text">${o.own_nearby_request_count} open request(s) belong to your account. Use a separate account to claim them.</p>`:l?'<p class="secondary_text">No open requests anywhere in the Philippines right now. Refreshing every 8s.</p>':'<p class="secondary_text">No open requests nearby. Refreshing every 8s.</p>':s.innerHTML=o.nearby_open_requests.map(_=>{let v=_.distance_meters>=1e3?`${(_.distance_meters/1e3).toFixed(1)} km`:_.distance_meters>0?`${_.distance_meters}m`:l?"National":"Nearby";return`
           <div class="item_row_card">
             <div class="row_between">
-              <strong class="row_title">${escape_html(open_check.location_name)}</strong>
-              <span class="status_badge is_live">${escape_html(distance_badge)}</span>
+              <strong class="row_title">${u(_.location_name)}</strong>
+              <span class="status_badge is_live">${u(v)}</span>
             </div>
-            ${open_check.requester_note ? `<p class="whisper_note">Note: "${escape_html(open_check.requester_note)}"</p>` : ''}
+            ${_.requester_note?`<p class="whisper_note">Note: "${u(_.requester_note)}"</p>`:""}
             <div class="row_between">
-              <span class="whisper_note">${escape_html(get_tag_label(open_check.recon_tag))} (+${open_check.scout_reward_points} pts)</span>
+              <span class="whisper_note">${u(J(_.recon_tag))} (+${_.scout_reward_points} pts)</span>
               <div class="inline_group">
-                <button type="button" class="secondary_outline_button" data-focus-poi-id="${open_check.point_of_interest_id}" data-focus-lat="${open_check.latitude}" data-focus-lng="${open_check.longitude}">Locate</button>
-                <button type="button" class="primary_accent_button compact_pill_button" data-claim-id="${open_check.recon_request_id}" data-claim-lat="${open_check.latitude}" data-claim-lng="${open_check.longitude}">Claim</button>
+                <button type="button" class="secondary_outline_button" data-focus-poi-id="${_.point_of_interest_id}" data-focus-lat="${_.latitude}" data-focus-lng="${_.longitude}">Locate</button>
+                <button type="button" class="primary_accent_button compact_pill_button" data-claim-id="${_.recon_request_id}" data-claim-lat="${_.latitude}" data-claim-lng="${_.longitude}">Claim</button>
               </div>
             </div>
           </div>
-        `;
-        })
-            .join('');
-    }
-    const past = application_state.scout_assignments.filter((item) => item.request_status !== 'claimed');
-    completed_container.innerHTML =
-        past.length === 0
-            ? '<p class="secondary_text">No completed clips yet.</p>'
-            : past
-                .slice(0, 6)
-                .map((item) => `
+        `}).join(""):s.innerHTML=l?'<p class="secondary_text">Switch On duty above to scan all open requests nationwide (Admin).</p>':'<p class="secondary_text">Switch On duty above to scan nearby open requests.</p>';let m=o.scout_assignments.filter(_=>_.request_status!=="claimed");r.innerHTML=m.length===0?'<p class="secondary_text">No completed clips yet.</p>':m.slice(0,6).map(_=>`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">${escape_html(item.location_name)}</strong>
-                  <span class="status_badge ${item.request_status === 'approved' ? 'is_live' : ''}">${escape_html(item.request_status)}</span>
+                  <strong class="row_title">${u(_.location_name)}</strong>
+                  <span class="status_badge ${_.request_status==="approved"?"is_live":""}">${u(_.request_status)}</span>
                 </div>
-                <span class="whisper_note">${escape_html(get_tag_label(item.recon_tag))} (+${item.scout_reward_points} pts)${item.scout_quick_verdict ? ` — ${escape_html(item.scout_quick_verdict)}` : ''}</span>
+                <span class="whisper_note">${u(J(_.recon_tag))} (+${_.scout_reward_points} pts)${_.scout_quick_verdict?` \u2014 ${u(_.scout_quick_verdict)}`:""}</span>
               </div>
-            `)
-                .join('');
-}
-function render_rewards_view() {
-    const scout_points = application_state.user?.earned_reward_points ?? 0;
-    get_element('reward_subpanel_load').innerHTML = PREPAID_LOAD_OPTIONS.map((option) => `
-      <button type="button" class="reward_option_card" data-redeem-type="prepaid_mobile_load" data-redeem-label="${escape_html(option.label)}" ${!application_state.authenticated || scout_points < option.point_cost ? 'disabled' : ''}>
-        <strong class="row_title">${escape_html(option.label)}</strong>
-        <span class="status_badge is_pending">${option.point_cost} pts</span>
+            `).join("")}c(Ce,"render_scout_view");function pa(e=!1){if(!e&&o.active_tab!=="rewards"){qe.add("rewards");return}let t=o.user?.earned_reward_points??0,a=JSON.stringify({auth:o.authenticated,pts:t,egc:o.available_egc_catalog,topups:o.pass_topup_requests.map(r=>[r.topup_id,r.topup_status]),redemptions:o.reward_redemptions.map(r=>[r.redemption_id,r.fulfillment_status]),ledger:o.account_ledger_entries.slice(0,15).map(r=>r.ledger_entry_id)});if(!e&&a===R.rewards)return;R.rewards=a;let i=document.getElementById("convert_1_pass_button"),s=document.getElementById("convert_2_passes_button");i&&(i.disabled=!o.authenticated||t<25),s&&(s.disabled=!o.authenticated||t<50),n("reward_subpanel_load").innerHTML=Ha.map(r=>`
+      <button type="button" class="reward_option_card" data-redeem-type="prepaid_mobile_load" data-redeem-label="${u(r.label)}" ${!o.authenticated||t<r.point_cost?"disabled":""}>
+        <strong class="row_title">${u(r.label)}</strong>
+        <span class="status_badge is_pending">${r.point_cost} pts</span>
       </button>
-    `).join('');
-    get_element('reward_subpanel_egc').innerHTML =
-        application_state.available_egc_catalog.length === 0
-            ? '<p class="secondary_text">Merchant eGCs are currently out of stock. Prepaid load is available.</p>'
-            : application_state.available_egc_catalog
-                .map((voucher) => `
-              <button type="button" class="reward_option_card" data-redeem-type="merchant_egc_voucher" data-redeem-label="${escape_html(voucher.reward_label)}" ${!application_state.authenticated || scout_points < Number(voucher.point_cost) ? 'disabled' : ''}>
+    `).join(""),n("reward_subpanel_egc").innerHTML=o.available_egc_catalog.length===0?'<p class="secondary_text">Merchant eGCs are currently out of stock. Prepaid load is available.</p>':o.available_egc_catalog.map(r=>`
+              <button type="button" class="reward_option_card" data-redeem-type="merchant_egc_voucher" data-redeem-label="${u(r.reward_label)}" ${!o.authenticated||t<Number(r.point_cost)?"disabled":""}>
                 <span>
-                  <strong class="row_title">${escape_html(voucher.reward_label)}</strong><br>
-                  <span class="whisper_note">${voucher.available_code_count} instant code(s) left</span>
+                  <strong class="row_title">${u(r.reward_label)}</strong><br>
+                  <span class="whisper_note">${r.available_code_count} instant code(s) left</span>
                 </span>
-                <span class="status_badge is_live">${voucher.point_cost} pts</span>
+                <span class="status_badge is_live">${r.point_cost} pts</span>
               </button>
-            `)
-                .join('');
-    get_element('user_topup_history_list').innerHTML =
-        application_state.pass_topup_requests.length === 0
-            ? '<p class="secondary_text">No Check Pass top-ups submitted yet.</p>'
-            : application_state.pass_topup_requests
-                .map((topup) => `
+            `).join(""),n("user_topup_history_list").innerHTML=o.pass_topup_requests.length===0?'<p class="secondary_text">No Check Pass top-ups submitted yet.</p>':o.pass_topup_requests.map(r=>`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">${escape_html(topup.bundle_label)}</strong>
-                  <span class="status_badge ${topup.topup_status === 'approved' ? 'is_live' : topup.topup_status === 'rejected' ? 'is_danger' : 'is_pending'}">${escape_html(topup.topup_status)}</span>
+                  <strong class="row_title">${u(r.bundle_label)}</strong>
+                  <span class="status_badge ${r.topup_status==="approved"?"is_live":r.topup_status==="rejected"?"is_danger":"is_pending"}">${u(r.topup_status)}</span>
                 </div>
-                <span class="whisper_note">Ref: ${escape_html(topup.gcash_reference_number)} — ${escape_html(topup.created_at)}</span>
+                <span class="whisper_note">Ref: ${u(r.gcash_reference_number)} \u2014 ${u(r.created_at)}</span>
               </div>
-            `)
-                .join('');
-    get_element('reward_redemptions_list').innerHTML =
-        application_state.reward_redemptions.length === 0
-            ? '<p class="secondary_text">No redemptions yet.</p>'
-            : application_state.reward_redemptions
-                .map((entry) => `
+            `).join(""),n("reward_redemptions_list").innerHTML=o.reward_redemptions.length===0?'<p class="secondary_text">No redemptions yet.</p>':o.reward_redemptions.map(r=>`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">${escape_html(entry.reward_label)}</strong>
-                  <span class="status_badge ${entry.fulfillment_status === 'fulfilled' ? 'is_live' : 'is_pending'}">${escape_html(entry.fulfillment_status)}</span>
+                  <strong class="row_title">${u(r.reward_label)}</strong>
+                  <span class="status_badge ${r.fulfillment_status==="fulfilled"?"is_live":"is_pending"}">${u(r.fulfillment_status)}</span>
                 </div>
-                <span class="whisper_note">${entry.point_cost} pts to ${escape_html(entry.recipient_mobile_number)}</span>
-                ${entry.voucher_code
-                ? `<div class="inline_group wrap_group">
-                         <span class="code_pill">${escape_html(entry.voucher_code)}</span>
-                         <button type="button" class="secondary_outline_button" data-copy-code="${escape_html(entry.voucher_code)}">Copy</button>
-                       </div>`
-                : ''}
-                ${entry.external_fulfillment_reference
-                ? `<span class="whisper_note">Ref: ${escape_html(entry.external_fulfillment_reference)}</span>`
-                : ''}
+                <span class="whisper_note">${r.point_cost} pts to ${u(r.recipient_mobile_number)}</span>
+                ${r.voucher_code?`<div class="inline_group wrap_group">
+                         <span class="code_pill">${u(r.voucher_code)}</span>
+                         <button type="button" class="secondary_outline_button" data-copy-code="${u(r.voucher_code)}">Copy</button>
+                       </div>`:""}
+                ${r.external_fulfillment_reference?`<span class="whisper_note">Ref: ${u(r.external_fulfillment_reference)}</span>`:""}
               </div>
-            `)
-                .join('');
-    get_element('account_ledger_list').innerHTML =
-        application_state.account_ledger_entries.length === 0
-            ? '<p class="secondary_text">No account activity yet.</p>'
-            : application_state.account_ledger_entries
-                .slice(0, 15)
-                .map((entry) => {
-                const unit = entry.bucket_type === 'check_pass' ? 'pass' : 'pts';
-                const signed = entry.amount_delta > 0 ? `+${entry.amount_delta}` : String(entry.amount_delta);
-                return `
+            `).join(""),n("account_ledger_list").innerHTML=o.account_ledger_entries.length===0?'<p class="secondary_text">No account activity yet.</p>':o.account_ledger_entries.slice(0,15).map(r=>{let d=r.bucket_type==="check_pass"?"pass":"pts",l=r.amount_delta>0?`+${r.amount_delta}`:String(r.amount_delta),m=r.external_payment_reference==="points_to_check_pass_conversion"?"Scout Points \u2192 Check Pass":ka[r.entry_type]??r.entry_type;return`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">${escape_html(LEDGER_LABELS[entry.entry_type] ?? entry.entry_type)}</strong>
-                  <span class="status_badge ${entry.amount_delta > 0 ? 'is_live' : ''}">${signed} ${unit}</span>
+                  <strong class="row_title">${u(m)}</strong>
+                  <span class="status_badge ${r.amount_delta>0?"is_live":""}">${l} ${d}</span>
                 </div>
-                <span class="whisper_note">${escape_html(entry.created_at)}</span>
+                <span class="whisper_note">${u(r.created_at)}</span>
               </div>
-            `;
-            })
-                .join('');
-}
-const SETTINGS_SECTION_COPY = {
-    general: {
-        title: 'General',
-        subtitle: 'Theme, language, alerts, and default map view.',
-    },
-    account: {
-        title: 'Account',
-        subtitle: 'Manage your display name, password, and Scout progress.',
-    },
-    community: {
-        title: 'Suggest a spot',
-        subtitle: 'Recommend a public Philippine road or terminal for quick checks.',
-    },
-    legal: {
-        title: 'Safety & legal',
-        subtitle: 'Privacy compliance, anti-wiretapping rules, and platform terms.',
-    },
-};
-function switch_settings_section(section_key) {
-    const section_meta = SETTINGS_SECTION_COPY[section_key] ?? SETTINGS_SECTION_COPY.general;
-    get_element('settings_drawer_heading').textContent = section_meta.title;
-    get_element('settings_pane_subtitle').textContent = section_meta.subtitle;
-    document.querySelectorAll('[data-settings-nav]').forEach((nav_button) => {
-        const is_selected = nav_button.dataset.settingsNav === section_key;
-        nav_button.classList.toggle('is_active', is_selected);
-        if (is_selected) {
-            nav_button.setAttribute('aria-current', 'page');
-        }
-        else {
-            nav_button.removeAttribute('aria-current');
-        }
-    });
-    document.querySelectorAll('[data-settings-pane]').forEach((pane_section) => {
-        pane_section.hidden = pane_section.dataset.settingsPane !== section_key;
-    });
-}
-function render_settings_drawer_profile() {
-    if (!application_state.authenticated || !application_state.user) {
-        return;
-    }
-    const display_name = application_state.user.display_name;
-    const avatar_letter = display_name.trim().charAt(0).toUpperCase() || 'P';
-    const streak_progress = `${application_state.user.scout_approved_streak_count % 3}/3`;
-    get_element('profile_avatar_initial').textContent = avatar_letter;
-    get_element('profile_account_avatar_large').textContent = avatar_letter;
-    get_element('profile_display_name_heading').textContent = display_name;
-    get_element('profile_account_name_copy').textContent = display_name;
-    get_element('profile_mobile_subtitle').textContent = application_state.user.mobile_number;
-    get_element('profile_account_mobile_copy').textContent = application_state.user.mobile_number;
-    get_element('profile_approved_clips_badge').textContent =
-        `${application_state.user.total_approved_clips} clip(s)`;
-    get_element('profile_streak_badge').textContent = `Streak ${streak_progress}`;
-    const profile_name_input = get_element('profile_new_name_input');
-    if (document.activeElement !== profile_name_input) {
-        profile_name_input.value = display_name;
-    }
-    const sound_switch = get_element('settings_toggle_sound_button');
-    sound_switch.classList.toggle('is_on', application_state.sound_alerts_enabled);
-    sound_switch.setAttribute('aria-checked', String(application_state.sound_alerts_enabled));
-    document.querySelectorAll('[data-language-choice]').forEach((lang_button) => {
-        lang_button.classList.toggle('is_active', lang_button.dataset.languageChoice === application_state.language);
-    });
-}
-function render_admin_view() {
-    if (!application_state.user?.is_admin || !application_state.admin_queues || !application_state.safety_status) {
-        return;
-    }
-    const safety = application_state.safety_status;
-    get_element('admin_toggle_typhoon_button').textContent = safety.is_typhoon_pause_enabled
-        ? 'Resume'
-        : 'Pause';
-    const curfew_start_input = get_element('admin_curfew_start_input');
-    const curfew_end_input = get_element('admin_curfew_end_input');
-    if (document.activeElement !== curfew_start_input) {
-        curfew_start_input.value = String(safety.curfew_start_hour);
-    }
-    if (document.activeElement !== curfew_end_input) {
-        curfew_end_input.value = String(safety.curfew_end_hour);
-    }
-    const pending_topups = application_state.admin_queues.pending_pass_topups ?? [];
-    get_element('admin_pending_topups_list').innerHTML =
-        pending_topups.length === 0
-            ? '<p class="secondary_text">No pending GCash pass top-ups.</p>'
-            : pending_topups
-                .map((topup) => `
+            `}).join("")}c(pa,"render_rewards_view");var jn={general:{title:"General",subtitle:"Theme, language, alerts, and default map view."},account:{title:"Account",subtitle:"Manage your display name, password, and Scout progress."},community:{title:"Suggest a spot",subtitle:"Recommend a public Philippine road or terminal for quick checks."},legal:{title:"Safety & legal",subtitle:"Privacy compliance, anti-wiretapping rules, and platform terms."}};function ma(e){let t=jn[e]??jn.general;n("settings_drawer_heading").textContent=t.title,n("settings_pane_subtitle").textContent=t.subtitle,document.querySelectorAll("[data-settings-nav]").forEach(a=>{let i=a.dataset.settingsNav===e;a.classList.toggle("is_active",i),i?a.setAttribute("aria-current","page"):a.removeAttribute("aria-current")}),document.querySelectorAll("[data-settings-pane]").forEach(a=>{a.hidden=a.dataset.settingsPane!==e})}c(ma,"switch_settings_section");function ye(){if(!o.authenticated||!o.user)return;let e=o.user.display_name,t=e.trim().charAt(0).toUpperCase()||"P",a=`${o.user.scout_approved_streak_count%3}/3`;n("profile_avatar_initial").textContent=t,n("profile_account_avatar_large").textContent=t,n("profile_display_name_heading").textContent=e,n("profile_account_name_copy").textContent=e,n("profile_mobile_subtitle").textContent=o.user.mobile_number,n("profile_account_mobile_copy").textContent=o.user.mobile_number,n("profile_approved_clips_badge").textContent=`${o.user.total_approved_clips} clip(s)`,n("profile_streak_badge").textContent=`Streak ${a}`;let i=n("profile_new_name_input");document.activeElement!==i&&(i.value=e);let s=n("settings_toggle_sound_button");s.classList.toggle("is_on",o.sound_alerts_enabled),s.setAttribute("aria-checked",String(o.sound_alerts_enabled));let r=document.getElementById("settings_toggle_notifications_button");if(r){let l=typeof Notification<"u"&&Notification.permission==="granted",m=o.browser_notifications_enabled&&l;r.classList.toggle("is_on",m),r.setAttribute("aria-checked",String(m))}let d=document.getElementById("settings_toggle_heat_presence_button");if(d){let l=o.user.share_coarse_heat_presence!==!1;d.classList.toggle("is_on",l),d.setAttribute("aria-checked",String(l))}document.querySelectorAll("[data-language-choice]").forEach(l=>{l.classList.toggle("is_active",l.dataset.languageChoice===o.language)})}c(ye,"render_settings_drawer_profile");function ga(e=!1){if(!o.user?.is_admin||!o.admin_queues||!o.safety_status)return;if(!e&&o.active_tab!=="admin"){qe.add("admin");return}let t=JSON.stringify({safety:o.safety_status,queues:o.admin_queues});if(!e&&t===R.admin)return;R.admin=t;let a=o.safety_status;n("admin_toggle_typhoon_button").textContent=a.is_typhoon_pause_enabled?"Resume":"Pause";let i=n("admin_curfew_start_input"),s=n("admin_curfew_end_input");document.activeElement!==i&&(i.value=String(a.curfew_start_hour)),document.activeElement!==s&&(s.value=String(a.curfew_end_hour));let r=o.admin_queues.pending_pass_topups??[];n("admin_pending_topups_list").innerHTML=r.length===0?'<p class="secondary_text">No pending GCash pass top-ups.</p>':r.map(_=>`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">${escape_html(topup.bundle_label)}</strong>
-                  <span class="status_badge is_pending">${escape_html(topup.gcash_reference_number)}</span>
+                  <strong class="row_title">${u(_.bundle_label)}</strong>
+                  <span class="status_badge is_pending">${u(_.gcash_reference_number)}</span>
                 </div>
-                <span class="whisper_note">${escape_html(topup.requester_name)} (${escape_html(topup.mobile_number)})</span>
+                <span class="whisper_note">${u(_.requester_name)} (${u(_.mobile_number)})</span>
                 <div class="inline_group">
-                  <button type="button" class="primary_accent_button compact_pill_button" data-review-topup-id="${topup.topup_id}" data-decision="approve">Approve (+${topup.pass_count})</button>
-                  <button type="button" class="accent_outline_button" data-review-topup-id="${topup.topup_id}" data-decision="reject">Reject</button>
+                  <button type="button" class="primary_accent_button compact_pill_button" data-review-topup-id="${_.topup_id}" data-decision="approve">Approve (+${_.pass_count})</button>
+                  <button type="button" class="accent_outline_button" data-review-topup-id="${_.topup_id}" data-decision="reject">Reject</button>
                 </div>
               </div>
-            `)
-                .join('');
-    const pending_suggestions = application_state.admin_queues.pending_spot_suggestions ?? [];
-    get_element('admin_pending_suggestions_list').innerHTML =
-        pending_suggestions.length === 0
-            ? '<p class="secondary_text">No pending outdoor spot suggestions.</p>'
-            : pending_suggestions
-                .map((spot) => `
+            `).join("");let d=o.admin_queues.pending_spot_suggestions??[];n("admin_pending_suggestions_list").innerHTML=d.length===0?'<p class="secondary_text">No pending outdoor spot suggestions.</p>':d.map(_=>`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">${escape_html(spot.location_name)}</strong>
-                  <span class="status_badge">${escape_html(spot.district_label)}</span>
+                  <strong class="row_title">${u(_.location_name)}</strong>
+                  <span class="status_badge">${u(_.district_label)}</span>
                 </div>
-                <p class="whisper_note">${escape_html(spot.exterior_vantage_note)}</p>
+                <p class="whisper_note">${u(_.exterior_vantage_note)}</p>
                 <div class="inline_group">
-                  <button type="button" class="primary_accent_button compact_pill_button" data-review-suggestion-id="${spot.suggestion_id}" data-decision="approve">Approve to map</button>
-                  <button type="button" class="accent_outline_button" data-review-suggestion-id="${spot.suggestion_id}" data-decision="reject">Reject</button>
+                  <button type="button" class="primary_accent_button compact_pill_button" data-review-suggestion-id="${_.suggestion_id}" data-decision="approve">Approve to map</button>
+                  <button type="button" class="accent_outline_button" data-review-suggestion-id="${_.suggestion_id}" data-decision="reject">Reject</button>
                 </div>
               </div>
-            `)
-                .join('');
-    const disputes = application_state.admin_queues.disputed_clips;
-    get_element('admin_disputed_clips_list').innerHTML =
-        disputes.length === 0
-            ? '<p class="secondary_text">No disputed clips.</p>'
-            : disputes
-                .map((dispute) => `
+            `).join("");let l=o.admin_queues.disputed_clips;n("admin_disputed_clips_list").innerHTML=l.length===0?'<p class="secondary_text">No disputed clips.</p>':l.map(_=>`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">#${dispute.recon_request_id} ${escape_html(dispute.location_name)}</strong>
-                  <span class="status_badge is_danger">${escape_html(dispute.dispute_reason ?? 'disputed')}</span>
+                  <strong class="row_title">#${_.recon_request_id} ${u(_.location_name)}</strong>
+                  <span class="status_badge is_danger">${u(_.dispute_reason??"disputed")}</span>
                 </div>
-                <span class="whisper_note">AI: ${escape_html(dispute.ai_match_status ?? 'n/a')} ${dispute.ai_match_score ? `(${Math.round(dispute.ai_match_score * 100)}%)` : ''}</span>
+                <span class="whisper_note">AI: ${u(_.ai_match_status??"n/a")} ${_.ai_match_score?`(${Math.round(_.ai_match_score*100)}%)`:""}</span>
                 <div class="inline_group wrap_group">
-                  <button type="button" class="secondary_outline_button" data-watch-clip-id="${dispute.recon_request_id}" data-watch-clip-status="disputed" data-watch-clip-title="${escape_html(dispute.location_name)}">Watch</button>
-                  <button type="button" class="primary_accent_button compact_pill_button" data-resolve-dispute-id="${dispute.recon_request_id}" data-resolution="uphold_scout">Award scout</button>
-                  <button type="button" class="accent_outline_button" data-resolve-dispute-id="${dispute.recon_request_id}" data-resolution="refund_requester">Refund</button>
+                  <button type="button" class="secondary_outline_button" data-watch-clip-id="${_.recon_request_id}" data-watch-clip-status="disputed" data-watch-clip-title="${u(_.location_name)}">Watch</button>
+                  <button type="button" class="primary_accent_button compact_pill_button" data-resolve-dispute-id="${_.recon_request_id}" data-resolution="uphold_scout">Award scout</button>
+                  <button type="button" class="accent_outline_button" data-resolve-dispute-id="${_.recon_request_id}" data-resolution="refund_requester">Refund</button>
                 </div>
               </div>
-            `)
-                .join('');
-    const pending_loads = application_state.admin_queues.pending_load_redemptions;
-    get_element('admin_pending_load_list').innerHTML =
-        pending_loads.length === 0
-            ? '<p class="secondary_text">No pending prepaid load requests.</p>'
-            : pending_loads
-                .map((item) => `
+            `).join("");let m=o.admin_queues.pending_load_redemptions;n("admin_pending_load_list").innerHTML=m.length===0?'<p class="secondary_text">No pending prepaid load requests.</p>':m.map(_=>`
               <div class="item_row_card">
                 <div class="row_between">
-                  <strong class="row_title">${escape_html(item.reward_label)}</strong>
-                  <span class="status_badge is_pending">${escape_html(item.recipient_mobile_number)}</span>
+                  <strong class="row_title">${u(_.reward_label)}</strong>
+                  <span class="status_badge is_pending">${u(_.recipient_mobile_number)}</span>
                 </div>
-                <span class="whisper_note">${escape_html(item.scout_name)}</span>
+                <span class="whisper_note">${u(_.scout_name)}</span>
                 <div class="inline_group">
-                  <input type="text" id="panel_load_ref_${item.redemption_id}" class="clean_text_input admin_load_ref_input" placeholder="Telco ref #" aria-label="Telco reference number for ${escape_html(item.recipient_mobile_number)}">
-                  <button type="button" class="primary_accent_button compact_pill_button" data-fulfill-load-id="${item.redemption_id}">Mark sent</button>
+                  <input type="text" id="panel_load_ref_${_.redemption_id}" class="clean_text_input admin_load_ref_input" placeholder="Telco ref #" aria-label="Telco reference number for ${u(_.recipient_mobile_number)}">
+                  <button type="button" class="primary_accent_button compact_pill_button" data-fulfill-load-id="${_.redemption_id}">Mark sent</button>
                 </div>
               </div>
-            `)
-                .join('');
-}
-function sync_requester_auto_refresh() {
-    const is_waiting = application_state.requester_requests.some((item) => item.request_status === 'open' || item.request_status === 'claimed');
-    if (is_waiting && requester_auto_refresh_timer_id === null) {
-        requester_auto_refresh_timer_id = window.setInterval(() => {
-            if (!document.hidden) {
-                void refresh_application_data();
-            }
-        }, 8000);
-    }
-    else if (!is_waiting && requester_auto_refresh_timer_id !== null) {
-        window.clearInterval(requester_auto_refresh_timer_id);
-        requester_auto_refresh_timer_id = null;
-    }
-}
-async function refresh_application_data() {
-    if (is_refreshing_application_data) {
-        return;
-    }
-    is_refreshing_application_data = true;
-    try {
-        const [poi_response, account_response] = await Promise.all([
-            fetch_approved_points_of_interest(),
-            fetch_current_account_and_activity(),
-        ]);
-        application_state.points_of_interest = poi_response.points_of_interest;
-        application_state.restricted_zones = poi_response.restricted_zones ?? [];
-        const mapbox_token = poi_response.mapbox_access_token ?? '';
-        landing_map_controller?.set_mapbox_token(mapbox_token);
-        upgrade_map_tiles_to_mapbox_if_configured(mapbox_token);
-        application_state.authenticated = account_response.authenticated;
-        application_state.user = account_response.user ?? null;
-        application_state.safety_status = account_response.safety_status;
-        application_state.available_egc_catalog = account_response.available_egc_catalog;
-        application_state.requester_requests = account_response.requester_requests ?? [];
-        application_state.scout_assignments = account_response.scout_assignments ?? [];
-        application_state.reward_redemptions = account_response.reward_redemptions ?? [];
-        application_state.pass_topup_requests = account_response.pass_topup_requests ?? [];
-        application_state.account_ledger_entries = account_response.account_ledger_entries ?? [];
-        application_state.admin_queues = account_response.admin_queues ?? null;
-        if (last_applied_language !== application_state.language) {
-            apply_language_copy();
-            last_applied_language = application_state.language;
-        }
-        sync_authenticated_view_mode();
-        render_header_and_safety();
-        render_district_pills();
-        render_restricted_zone_boxes();
-        render_map_and_spot_dropdown(true);
-        render_selected_spot_details();
-        render_requester_clips_list();
-        render_scout_view();
-        render_rewards_view();
-        render_settings_drawer_profile();
-        render_admin_view();
-        sync_requester_auto_refresh();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Unable to refresh data.', true);
-    }
-    finally {
-        is_refreshing_application_data = false;
-    }
-}
-function get_fresh_gps_fix(force_refresh = false) {
-    const simulated_spot_id = Number(get_element('localhost_gps_spot_select').value || 0);
-    if (IS_LOCAL_DEVELOPMENT_HOST && simulated_spot_id > 0) {
-        const matched_spot = application_state.points_of_interest.find((spot) => spot.point_of_interest_id === simulated_spot_id);
-        if (matched_spot) {
-            return Promise.resolve({
-                latitude: matched_spot.latitude + 0.0001,
-                longitude: matched_spot.longitude + 0.0001,
-                accuracy_meters: 15,
-                is_simulated: true,
-            });
-        }
-    }
-    // Reuse recent browser GPS fix (up to 20s old) so Claim, Directions, and Radar feel instant.
-    if (!force_refresh && cached_browser_gps_fix && Date.now() - cached_browser_gps_fix.captured_at_ms < 20000) {
-        return Promise.resolve(cached_browser_gps_fix.fix);
-    }
-    return new Promise((resolve, reject) => {
-        if (!navigator.geolocation) {
-            reject(new Error('GPS geolocation is not supported on this browser.'));
-            return;
-        }
-        let best_fix = null;
-        let settled = false;
-        const finish_with_best = () => {
-            if (settled) {
-                return;
-            }
-            settled = true;
-            navigator.geolocation.clearWatch(watch_id);
-            window.clearTimeout(timeout_id);
-            if (best_fix) {
-                cached_browser_gps_fix = { fix: best_fix, captured_at_ms: Date.now() };
-                resolve(best_fix);
-            }
-            else {
-                reject(new Error('Allow GPS access or pick a spot under "Simulate GPS on localhost".'));
-            }
-        };
-        const watch_id = navigator.geolocation.watchPosition((position) => {
-            const candidate_fix = {
-                latitude: position.coords.latitude,
-                longitude: position.coords.longitude,
-                accuracy_meters: Math.round(position.coords.accuracy || 50),
-                is_simulated: false,
-            };
-            if (!best_fix || candidate_fix.accuracy_meters < best_fix.accuracy_meters) {
-                best_fix = candidate_fix;
-            }
-            if (candidate_fix.accuracy_meters <= 150) {
-                finish_with_best();
-            }
-        }, () => finish_with_best(), { enableHighAccuracy: true, maximumAge: 15000, timeout: 2500 });
-        const timeout_id = window.setTimeout(finish_with_best, 1200);
-    });
-}
-function get_gps_fix_for_admin_or_scout(target_latitude, target_longitude) {
-    if (application_state.user?.is_admin) {
-        if (typeof target_latitude === 'number' &&
-            typeof target_longitude === 'number' &&
-            Number.isFinite(target_latitude) &&
-            Number.isFinite(target_longitude)) {
-            return Promise.resolve({
-                latitude: target_latitude,
-                longitude: target_longitude,
-                accuracy_meters: 10,
-                is_simulated: true,
-            });
-        }
-        if (cached_browser_gps_fix) {
-            return Promise.resolve(cached_browser_gps_fix.fix);
-        }
-        return Promise.resolve({
-            latitude: 14.5995,
-            longitude: 120.9842,
-            accuracy_meters: 10,
-            is_simulated: true,
-        });
-    }
-    return get_fresh_gps_fix();
-}
-async function run_scout_radar_poll() {
-    if (!application_state.authenticated || !application_state.is_scout_on_duty || is_scout_radar_polling) {
-        return;
-    }
-    is_scout_radar_polling = true;
-    try {
-        const is_admin_user = Boolean(application_state.user?.is_admin);
-        let poll_payload = {
-            is_scout_on_duty: true,
-        };
-        if (is_admin_user) {
-            if (cached_browser_gps_fix) {
-                poll_payload.scout_latitude = cached_browser_gps_fix.fix.latitude;
-                poll_payload.scout_longitude = cached_browser_gps_fix.fix.longitude;
-            }
-            get_element('scout_status_caption').textContent =
-                'National Admin Radar — showing all open Philippine requests';
-        }
-        else {
-            const gps_fix = await get_fresh_gps_fix();
-            update_user_location_on_map(gps_fix, false);
-            const label = gps_fix.is_simulated ? 'Simulated GPS' : 'GPS locked';
-            get_element('scout_status_caption').textContent =
-                `Scanning nearby (${label} ±${gps_fix.accuracy_meters}m)`;
-            poll_payload.scout_latitude = gps_fix.latitude;
-            poll_payload.scout_longitude = gps_fix.longitude;
-        }
-        const poll_result = await poll_nearby_open_recon_requests(poll_payload);
-        application_state.nearby_open_requests = poll_result.nearby_open_requests;
-        application_state.own_nearby_request_count = poll_result.own_nearby_request_count ?? 0;
-        let found_new_task = false;
-        poll_result.nearby_open_requests.forEach((task) => {
-            if (!application_state.known_nearby_task_ids.has(task.recon_request_id)) {
-                application_state.known_nearby_task_ids.add(task.recon_request_id);
-                found_new_task = true;
-            }
-        });
-        if (found_new_task) {
-            play_gentle_notification_ping(660);
-        }
-        render_scout_view();
-    }
-    catch (error) {
-        application_state.nearby_open_requests = [];
-        application_state.own_nearby_request_count = 0;
-        update_user_location_on_map(null, false);
-        get_element('scout_status_caption').textContent =
-            error instanceof Error ? error.message : 'Unable to read GPS.';
-        render_scout_view();
-    }
-    finally {
-        is_scout_radar_polling = false;
-    }
-}
-function stop_scout_radar() {
-    if (scout_radar_timer_id !== null) {
-        window.clearInterval(scout_radar_timer_id);
-        scout_radar_timer_id = null;
-    }
-}
-async function search_philippines_places(query_text, search_sequence) {
-    const dropdown = get_element('search_results_dropdown');
-    const trimmed = query_text.trim();
-    if (trimmed.length < 3) {
-        dropdown.hidden = true;
-        dropdown.innerHTML = '';
-        return;
-    }
-    // Prefer Mapbox Forward Geocoding v6 (bounded to the Philippines) when configured, falling back to Photon.
-    if (application_state.mapbox_access_token !== '') {
-        try {
-            const mapbox_search_url = `https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(trimmed)}` +
-                `&country=PH&limit=5&language=en&access_token=${encodeURIComponent(application_state.mapbox_access_token)}`;
-            const mapbox_response = await fetch(mapbox_search_url);
-            if (search_sequence !== latest_place_search_sequence) {
-                return;
-            }
-            if (mapbox_response.ok) {
-                const mapbox_payload = (await mapbox_response.json());
-                if (search_sequence !== latest_place_search_sequence) {
-                    return;
-                }
-                const mapbox_features = mapbox_payload.features ?? [];
-                if (mapbox_features.length > 0) {
-                    dropdown.innerHTML = mapbox_features
-                        .map((feature) => {
-                        const coords = feature.geometry?.coordinates;
-                        if (!coords || coords.length < 2) {
-                            return '';
-                        }
-                        const [lng, lat] = coords;
-                        const props = feature.properties ?? {};
-                        const primary = props.name || 'Philippines Location';
-                        const secondary = props.place_formatted || props.full_address || 'Philippines';
-                        return `
-                <button type="button" class="search_result_row" data-search-lat="${lat}" data-search-lng="${lng}">
-                  <strong>${escape_html(primary)}</strong>
-                  <span>${escape_html(secondary)}</span>
+            `).join("")}c(ga,"render_admin_view");function Fa(){let e=o.requester_requests.some(t=>t.request_status==="open"||t.request_status==="claimed");e&&De===null?De=window.setInterval(()=>{document.hidden||E()},8e3):!e&&De!==null&&(window.clearInterval(De),De=null)}c(Fa,"sync_requester_auto_refresh");function Wa(){let e=document.getElementById("landing_guest_sightings_bar"),t=document.getElementById("landing_guest_sightings_label");if(!e||!t)return;let a=o.guest_live_sightings.length;if(o.authenticated||a===0){e.hidden=!0;return}let i=o.guest_live_sightings[0];t.textContent=`${a} recent PH sighting${a===1?"":"s"} on map \xB7 Latest: ${i.location_name} (${i.minutes_ago}m ago)`,e.hidden=!1}c(Wa,"render_landing_guest_sightings_banner");async function E(){if(!Ot){Ot=!0;try{let[e,t]=await Promise.all([rn(),ln()]);o.points_of_interest=e.points_of_interest,o.restricted_zones=e.restricted_zones??[],o.guest_live_sightings=e.guest_live_sightings??[],o.active_scout_heat_zones=e.active_scout_heat_zones??[];let a=e.mapbox_access_token??"";o.mapbox_access_token=a.trim(),o.authenticated=t.authenticated,o.user=t.user??null,o.safety_status=t.safety_status,o.available_egc_catalog=t.available_egc_catalog,o.requester_requests=t.requester_requests??[],o.scout_assignments=t.scout_assignments??[],o.reward_redemptions=t.reward_redemptions??[],o.pass_topup_requests=t.pass_topup_requests??[],o.account_ledger_entries=t.account_ledger_entries??[],o.admin_queues=t.admin_queues??null,Wt!==o.language&&(Xn(),Wt=o.language),$a(),o.authenticated?(na(a),Ga(),ua(),Na(),_a(),ie(!0),D(),an(),Ce(),pa(),ye(),ga(),Se(),Fa()):(he?.set_mapbox_token(a),he?.render_guest_live_sightings(o.guest_live_sightings),Wa())}catch(e){f(e instanceof Error?e.message:"Unable to refresh data.",!0)}finally{Ot=!1}}}c(E,"refresh_application_data");function Vn(e,t,a){return new Promise((i,s)=>{navigator.geolocation.getCurrentPosition(r=>{i({latitude:r.coords.latitude,longitude:r.coords.longitude,accuracy_meters:Math.round(r.coords.accuracy||50),is_simulated:!1})},r=>s(r),{enableHighAccuracy:e,timeout:t,maximumAge:a})})}c(Vn,"request_single_browser_position");async function Ne(e=!1){let t=Number(n("localhost_gps_spot_select").value||0);if(it&&t>0){let a=o.points_of_interest.find(i=>i.point_of_interest_id===t);if(a)return{latitude:a.latitude+1e-4,longitude:a.longitude+1e-4,accuracy_meters:15,is_simulated:!0}}if(!e&&V&&Date.now()-V.captured_at_ms<2e4)return V.fix;if(!navigator.geolocation)throw new Error("GPS geolocation is not supported on this browser.");if(!window.isSecureContext&&!it)throw new Error("Browser GPS requires HTTPS on this address.");try{let a=await Vn(!0,8e3,3e4);return V={fix:a,captured_at_ms:Date.now()},a}catch(a){if((a&&typeof a=="object"&&"code"in a?Number(a.code):0)===1)throw new Error("Location permission is blocked in your browser.");try{let s=await Vn(!1,6e3,6e4);return V={fix:s,captured_at_ms:Date.now()},s}catch{throw new Error(it?'Could not get browser GPS fix. Allow location or pick a spot under "Simulate GPS on localhost".':"Could not get a GPS lock right now. Check that device location is turned on.")}}}c(Ne,"get_fresh_gps_fix");function ha(e,t){return o.user?.is_admin?typeof e=="number"&&typeof t=="number"&&Number.isFinite(e)&&Number.isFinite(t)?Promise.resolve({latitude:e,longitude:t,accuracy_meters:10,is_simulated:!0}):V?Promise.resolve(V.fix):Promise.resolve({latitude:14.5995,longitude:120.9842,accuracy_meters:10,is_simulated:!0}):Ne()}c(ha,"get_gps_fix_for_admin_or_scout");async function je(){if(!(!o.authenticated||!o.is_scout_on_duty||zt)){zt=!0;try{let e=!!o.user?.is_admin,t={is_scout_on_duty:!0};if(e)V&&(t.scout_latitude=V.fix.latitude,t.scout_longitude=V.fix.longitude),n("scout_status_caption").textContent="National Admin Radar \u2014 showing all open Philippine requests";else{let s=await Ne();ne(s,!1);let r=s.is_simulated?"Simulated GPS":"GPS locked";n("scout_status_caption").textContent=`Scanning nearby (${r} \xB1${s.accuracy_meters}m)`,t.scout_latitude=s.latitude,t.scout_longitude=s.longitude}let a=await Ke(t);o.nearby_open_requests=a.nearby_open_requests,o.own_nearby_request_count=a.own_nearby_request_count??0;let i="";a.nearby_open_requests.forEach(s=>{o.known_nearby_task_ids.has(s.recon_request_id)||(o.known_nearby_task_ids.add(s.recon_request_id),i===""&&(i=s.location_name))}),i!==""&&(et(660),nn("PaCheck PH \u2014 New nearby Scout check",`Open 3s check near ${i} (+15 Scout Points).`)),Ce(),Se()}catch(e){o.nearby_open_requests=[],o.own_nearby_request_count=0,ne(null,!1),n("scout_status_caption").textContent=e instanceof Error?e.message:"Unable to read GPS.",Ce(),Se()}finally{zt=!1}}}c(je,"run_scout_radar_poll");function Zt(){rt!==null&&(window.clearInterval(rt),rt=null)}c(Zt,"stop_scout_radar");async function Ua(e,t){let a=n("search_results_dropdown"),i=e.trim();if(i.length<3){a.hidden=!0,a.innerHTML="";return}if(o.mapbox_access_token!=="")try{let s=`https://api.mapbox.com/search/geocode/v6/forward?q=${encodeURIComponent(i)}&country=PH&limit=5&language=en&access_token=${encodeURIComponent(o.mapbox_access_token)}`,r=await fetch(s);if(t!==Ut)return;if(r.ok){let d=await r.json();if(t!==Ut)return;let l=d.features??[];if(l.length>0){a.innerHTML=l.map(m=>{let _=m.geometry?.coordinates;if(!_||_.length<2)return"";let[v,y]=_,h=m.properties??{},T=h.name||"Philippines Location",M=h.place_formatted||h.full_address||"Philippines";return`
+                <button type="button" class="search_result_row" data-search-lat="${y}" data-search-lng="${v}">
+                  <strong>${u(T)}</strong>
+                  <span>${u(M)}</span>
                 </button>
-              `;
-                    })
-                        .join('');
-                    dropdown.hidden = dropdown.innerHTML.trim() === '';
-                    return;
-                }
-            }
-        }
-        catch {
-            // Fall through to Photon OSM search below.
-        }
-    }
-    try {
-        const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(trimmed)}&bbox=116.5,4.5,127.0,21.5&limit=5`;
-        const response = await fetch(url);
-        if (!response.ok) {
-            dropdown.hidden = true;
-            return;
-        }
-        const payload = (await response.json());
-        const features = payload.features ?? [];
-        if (features.length === 0) {
-            dropdown.hidden = true;
-            return;
-        }
-        dropdown.innerHTML = features
-            .map((feature) => {
-            const coords = feature.geometry?.coordinates;
-            if (!coords || coords.length < 2) {
-                return '';
-            }
-            const [lng, lat] = coords;
-            if (!is_coordinate_inside_philippines_archipelago(lat, lng)) {
-                return '';
-            }
-            const props = feature.properties ?? {};
-            const primary = props.name || props.street || props.district || 'Philippines Location';
-            const secondary_parts = [props.district, props.city || props.county, props.state].filter(Boolean);
-            return `
-          <button type="button" class="search_result_row" data-search-lat="${lat}" data-search-lng="${lng}">
-            <strong>${escape_html(primary)}</strong>
-            <span>${escape_html(secondary_parts.join(', ') || 'Philippines')}</span>
+              `}).join(""),a.hidden=a.innerHTML.trim()==="";return}}}catch{}try{let s=`https://photon.komoot.io/api/?q=${encodeURIComponent(i)}&bbox=116.5,4.5,127.0,21.5&limit=5`,r=await fetch(s);if(!r.ok){a.hidden=!0;return}let l=(await r.json()).features??[];if(l.length===0){a.hidden=!0;return}a.innerHTML=l.map(m=>{let _=m.geometry?.coordinates;if(!_||_.length<2)return"";let[v,y]=_;if(!se(y,v))return"";let h=m.properties??{},T=h.name||h.street||h.district||"Philippines Location",M=[h.district,h.city||h.county,h.state].filter(Boolean);return`
+          <button type="button" class="search_result_row" data-search-lat="${y}" data-search-lng="${v}">
+            <strong>${u(T)}</strong>
+            <span>${u(M.join(", ")||"Philippines")}</span>
           </button>
-        `;
-        })
-            .join('');
-        dropdown.hidden = dropdown.innerHTML.trim() === '';
-    }
-    catch {
-        dropdown.hidden = true;
-    }
-}
-const CAMERA_RING_CIRCUMFERENCE = 138.23;
-const live_camera_studio = new LiveCameraCaptureStudio(get_element('live_camera_video_preview'), {
-    get_fresh_gps_fix: () => {
-        const active_assignment = application_state.scout_assignments.find((item) => item.recon_request_id === application_state.active_camera_request_id);
-        return get_gps_fix_for_admin_or_scout(active_assignment?.latitude, active_assignment?.longitude);
-    },
-    on_lighting_status_change: (status_message, is_warning) => {
-        const hud = get_element('camera_lighting_pill');
-        hud.textContent = status_message;
-        hud.classList.toggle('is_warning', is_warning);
-    },
-    on_progress_change: (progress_percent, label_text) => {
-        get_element('camera_progress_container').hidden = false;
-        get_element('camera_progress_fill').style.width = `${progress_percent}%`;
-        get_element('camera_progress_label').textContent = label_text;
-        const countdown_badge = get_element('camera_countdown_badge');
-        const countdown_ring = document.getElementById('camera_countdown_ring_progress');
-        const countdown_label = get_element('camera_countdown_seconds_label');
-        const is_actively_recording = progress_percent >= 10 && progress_percent <= 72;
-        countdown_badge.hidden = !is_actively_recording;
-        if (is_actively_recording && countdown_ring) {
-            const recording_ratio = Math.max(0, Math.min(1, (progress_percent - 10) / 60));
-            countdown_ring.style.strokeDashoffset = String(CAMERA_RING_CIRCUMFERENCE * (1 - recording_ratio));
-            const remaining_seconds_match = label_text.match(/(\d+\.\d+s)/);
-            countdown_label.textContent = remaining_seconds_match ? remaining_seconds_match[1] : `${Math.round(recording_ratio * 100)}%`;
-        }
-    },
-});
-function close_camera_studio_modal() {
-    live_camera_studio.stop_and_release_camera();
-    application_state.active_camera_request_id = null;
-    application_state.selected_scout_verdict = '';
-    get_element('camera_progress_container').hidden = true;
-    get_element('camera_countdown_badge').hidden = true;
-    const camera_overlay = get_element('camera_studio_overlay');
-    if (!camera_overlay.hidden) {
-        camera_overlay.hidden = true;
-        release_modal_focus_trap();
-    }
-}
-async function open_camera_studio_modal(recon_request_id, recon_tag, vantage_note, requester_note) {
-    application_state.active_camera_request_id = recon_request_id;
-    application_state.selected_scout_verdict = '';
-    get_element('camera_vantage_note_text').textContent = vantage_note;
-    const note_box = get_element('camera_requester_note_box');
-    if (requester_note.trim() !== '') {
-        note_box.textContent = `Requester note: ${requester_note}`;
-        note_box.hidden = false;
-    }
-    else {
-        note_box.hidden = true;
-    }
-    const verdict_options = SCOUT_QUICK_VERDICT_OPTIONS[recon_tag] ?? [];
-    get_element('camera_quick_verdict_strip').innerHTML = verdict_options
-        .map((label) => `<button type="button" class="verdict_choice_pill" data-verdict-choice="${escape_html(label)}">${escape_html(label)}</button>`)
-        .join('');
-    get_element('camera_progress_container').hidden = true;
-    get_element('camera_countdown_badge').hidden = true;
-    const camera_overlay = get_element('camera_studio_overlay');
-    camera_overlay.hidden = false;
-    activate_modal_focus_trap(camera_overlay, get_element('record_live_clip_button'));
-    try {
-        await live_camera_studio.open_live_camera_preview();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Camera access failed.', true);
-        close_camera_studio_modal();
-    }
-}
-function open_legal_document_modal(doc_key) {
-    const doc_section = LEGAL_AND_SAFETY_DOCUMENTS[doc_key];
-    get_element('legal_doc_heading').textContent = doc_section.title;
-    get_element('legal_doc_summary').textContent = doc_section.summary;
-    get_element('legal_doc_bullets').innerHTML = doc_section.bullet_points
-        .map((point) => `<li>${escape_html(point)}</li>`)
-        .join('');
-    const legal_overlay = get_element('legal_doc_overlay');
-    legal_overlay.hidden = false;
-    activate_modal_focus_trap(legal_overlay, get_element('close_legal_doc_button'));
-}
-function set_ui_language(target_language) {
-    if (application_state.language === target_language) {
-        return;
-    }
-    application_state.language = target_language;
-    save_ui_language(application_state.language);
-    apply_language_copy();
-    render_settings_drawer_profile();
-    render_requester_clips_list();
-    render_scout_view();
-    render_map_and_spot_dropdown();
-}
-async function perform_sign_out() {
-    const was_on_duty = application_state.is_scout_on_duty;
-    application_state.is_scout_on_duty = false;
-    application_state.nearby_open_requests = [];
-    application_state.own_nearby_request_count = 0;
-    application_state.selected_poi_id = null;
-    application_state.selected_district = 'All';
-    application_state.search_query = '';
-    application_state.known_nearby_task_ids.clear();
-    application_state.known_submitted_clip_ids.clear();
-    clear_custom_pin_visuals();
-    stop_scout_radar();
-    clear_scout_route_on_map();
-    if (scout_radar_ring) {
-        leaflet_map.removeLayer(scout_radar_ring);
-        scout_radar_ring = null;
-    }
-    const scout_toggle_btn = get_element('toggle_scout_duty_button');
-    scout_toggle_btn.classList.remove('is_on_duty');
-    scout_toggle_btn.setAttribute('aria-pressed', 'false');
-    get_element('toggle_scout_duty_label').textContent = get_copy().scout_off_duty;
-    get_element('scout_status_caption').textContent =
-        'Go on duty near a spot to earn 15 pts per 3s clip.';
-    get_element('reward_mobile_number_input').value = '';
-    get_element('spot_search_input').value = '';
-    get_element('search_results_dropdown').hidden = true;
-    update_user_location_on_map(null, false);
-    set_settings_drawer_open(false);
-    admin_dashboard_controller?.close_dashboard();
-    if (was_on_duty) {
-        await poll_nearby_open_recon_requests({ is_scout_on_duty: false }).catch(() => undefined);
-    }
-    await submit_authentication_request({ action: 'logout' });
-    show_sonner_toast('Signed out');
-    await refresh_application_data();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-}
-// Landing Page & Auth Modal Triggers
-get_element('landing_open_login_button').addEventListener('click', () => open_auth_modal('login'));
-get_element('landing_open_register_button').addEventListener('click', () => open_auth_modal('register'));
-get_element('footer_open_login_button').addEventListener('click', () => open_auth_modal('login'));
-get_element('footer_open_register_button').addEventListener('click', () => open_auth_modal('register'));
-document.querySelectorAll('[data-open-auth-mode]').forEach((auth_cta_button) => {
-    auth_cta_button.addEventListener('click', () => {
-        const requested_mode = auth_cta_button.dataset.openAuthMode === 'login' ? 'login' : 'register';
-        open_auth_modal(requested_mode);
-    });
-});
-get_element('landing_theme_toggle_button').addEventListener('click', () => {
-    apply_visual_theme(application_state.theme_mode === 'dark' ? 'light' : 'dark');
-});
-get_element('close_auth_modal_button').addEventListener('click', close_auth_modal);
-get_element('auth_toggle_mode_button').addEventListener('click', () => {
-    set_auth_modal_error('');
-    set_auth_modal_mode(application_state.auth_mode === 'login' ? 'register' : 'login');
-});
-get_element('toggle_password_visibility_button').addEventListener('click', () => {
-    const password_input = get_element('auth_password_input');
-    const confirm_input = get_element('auth_confirm_password_input');
-    const toggle_button = get_element('toggle_password_visibility_button');
-    const should_show = password_input.type === 'password';
-    password_input.type = should_show ? 'text' : 'password';
-    confirm_input.type = should_show ? 'text' : 'password';
-    toggle_button.textContent = should_show ? 'Hide' : 'Show';
-});
-get_element('auth_mobile_input').addEventListener('input', (input_event) => {
-    set_auth_modal_error('');
-    const mobile_input = input_event.currentTarget;
-    const sanitized_value = sanitize_auth_mobile_or_admin_input(mobile_input.value, application_state.auth_mode === 'register');
-    if (mobile_input.value !== sanitized_value) {
-        mobile_input.value = sanitized_value;
-    }
-});
-get_element('auth_password_input').addEventListener('input', () => set_auth_modal_error(''));
-get_element('authentication_form').addEventListener('submit', async (submit_event) => {
-    submit_event.preventDefault();
-    set_auth_modal_error('');
-    const password_value = get_element('auth_password_input').value;
-    if (application_state.auth_mode === 'register') {
-        const confirm_value = get_element('auth_confirm_password_input').value;
-        if (password_value !== confirm_value) {
-            const mismatch_msg = 'Passwords do not match. Check both password fields.';
-            set_auth_modal_error(mismatch_msg);
-            show_sonner_toast(mismatch_msg, true);
-            return;
-        }
-        const has_privacy_consent = get_element('register_privacy_consent_checkbox').checked;
-        const has_terms_consent = get_element('register_terms_checkbox').checked;
-        if (!has_privacy_consent || !has_terms_consent) {
-            const consent_msg = 'Please check both the Privacy Notice (RA 10173 / RA 4200) and Terms boxes to continue.';
-            set_auth_modal_error(consent_msg);
-            show_sonner_toast(consent_msg, true);
-            return;
-        }
-    }
-    const auth_submit_button = get_element('auth_submit_button');
-    if (auth_submit_button.disabled) {
-        return;
-    }
-    auth_submit_button.disabled = true;
-    try {
-        await submit_authentication_request({
-            action: application_state.auth_mode,
-            display_name: get_element('auth_display_name_input').value.trim(),
-            mobile_number: get_element('auth_mobile_input').value.trim(),
-            password: password_value,
-            device_fingerprint: get_or_create_browser_fingerprint(),
-        });
-        set_auth_modal_error('');
-        get_element('auth_password_input').value = '';
-        get_element('auth_confirm_password_input').value = '';
-        close_auth_modal();
-        show_sonner_toast(application_state.auth_mode === 'register' ? 'Account created' : 'Signed in');
-        await refresh_application_data();
-    }
-    catch (error) {
-        const failure_msg = error instanceof Error ? error.message : 'Sign-in failed.';
-        set_auth_modal_error(failure_msg);
-        show_sonner_toast(failure_msg, true);
-    }
-    finally {
-        auth_submit_button.disabled = false;
-    }
-});
-// Floating Glass Nav & Hamburger Settings Drawer Controls
-get_element('open_settings_drawer_button').addEventListener('click', () => {
-    set_settings_drawer_open(true);
-});
-get_element('close_settings_drawer_button').addEventListener('click', () => {
-    set_settings_drawer_open(false);
-});
-get_element('settings_drawer_backdrop').addEventListener('click', (click_event) => {
-    if (click_event.target === click_event.currentTarget) {
-        set_settings_drawer_open(false);
-    }
-});
-get_element('toggle_workspace_panel_button').addEventListener('click', () => {
-    set_workspace_panel_visibility(!application_state.is_workspace_panel_visible);
-});
-get_element('hide_right_panel_button').addEventListener('click', () => {
-    set_workspace_panel_visibility(false);
-});
-get_element('mobile_search_toggle_button').addEventListener('click', () => {
-    const is_now_open = document.body.classList.toggle('is_mobile_search_open');
-    get_element('mobile_search_toggle_button').setAttribute('aria-expanded', String(is_now_open));
-    if (is_now_open) {
-        if (window.innerWidth <= 860 && application_state.is_workspace_panel_visible) {
-            set_workspace_panel_visibility(false);
-        }
-        get_element('spot_search_input').focus();
-    }
-    else {
-        get_element('search_results_dropdown').hidden = true;
-    }
-});
-document.querySelectorAll('[data-theme-choice]').forEach((theme_button) => {
-    theme_button.addEventListener('click', () => {
-        apply_visual_theme(theme_button.dataset.themeChoice === 'dark' ? 'dark' : 'light');
-    });
-});
-document.querySelectorAll('[data-settings-map-layer]').forEach((settings_layer_button) => {
-    settings_layer_button.addEventListener('click', () => {
-        set_active_map_layer(settings_layer_button.dataset.settingsMapLayer === 'satellite' ? 'satellite' : 'street', true);
-    });
-});
-document.querySelectorAll('[data-settings-nav]').forEach((nav_button) => {
-    nav_button.addEventListener('click', () => {
-        switch_settings_section(nav_button.dataset.settingsNav ?? 'general');
-    });
-});
-document.querySelectorAll('[data-language-choice]').forEach((language_button) => {
-    language_button.addEventListener('click', () => {
-        set_ui_language(language_button.dataset.languageChoice === 'taglish' ? 'taglish' : 'en');
-    });
-});
-get_element('settings_toggle_sound_button').addEventListener('click', () => {
-    application_state.sound_alerts_enabled = !application_state.sound_alerts_enabled;
-    save_sound_alerts_enabled(application_state.sound_alerts_enabled);
-    if (application_state.sound_alerts_enabled) {
-        play_gentle_notification_ping(760);
-    }
-    render_settings_drawer_profile();
-});
-get_element('settings_sign_out_button').addEventListener('click', () => void perform_sign_out());
-// Workspace & Map Controls
-window.addEventListener('resize', () => {
-    mobile_sheet_controller?.sync_viewport_layout();
-    window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(position_segmented_thumb);
-    });
-});
-get_element('mobile_zone_legend_toggle_button').addEventListener('click', () => {
-    const legend_pill = get_element('restricted_legend_pill');
-    const toggle_button = get_element('mobile_zone_legend_toggle_button');
-    const is_now_open = legend_pill.classList.toggle('is_mobile_open');
-    toggle_button.setAttribute('aria-expanded', String(is_now_open));
-});
-get_element('quick_buy_passes_link').addEventListener('click', () => {
-    switch_active_workspace_tab('rewards');
-    switch_reward_subtab('topup');
-});
-document.querySelectorAll('[data-map-layer]').forEach((layer_button) => {
-    layer_button.addEventListener('click', () => {
-        set_active_map_layer(layer_button.dataset.mapLayer === 'satellite' ? 'satellite' : 'street', true);
-    });
-});
-get_element('spot_search_input').addEventListener('input', (input_event) => {
-    const value = input_event.target.value;
-    application_state.search_query = value;
-    const dropdown = get_element('search_results_dropdown');
-    if (place_search_debounce_id !== null) {
-        window.clearTimeout(place_search_debounce_id);
-    }
-    const current_sequence = ++latest_place_search_sequence;
-    if (value.trim().length < 3) {
-        dropdown.hidden = true;
-        dropdown.innerHTML = '';
-        return;
-    }
-    dropdown.innerHTML = '<div class="search_status_row">Searching Philippines...</div>';
-    dropdown.hidden = false;
-    place_search_debounce_id = window.setTimeout(() => void search_philippines_places(value, current_sequence), 300);
-});
-get_element('locate_me_button').addEventListener('click', async () => {
-    try {
-        const gps_fix = await get_fresh_gps_fix(true);
-        update_user_location_on_map(gps_fix, true);
-        if (is_coordinate_inside_philippines_archipelago(gps_fix.latitude, gps_fix.longitude)) {
-            show_sonner_toast(gps_fix.is_simulated
-                ? `Showing simulated location (±${gps_fix.accuracy_meters}m)`
-                : `Located you (±${gps_fix.accuracy_meters}m)`);
-        }
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Unable to locate you.', true);
-    }
-});
-get_element('clear_scout_route_button').addEventListener('click', clear_scout_route_on_map);
-get_element('localhost_gps_spot_select').addEventListener('change', async () => {
-    if (application_state.is_scout_on_duty) {
-        get_element('scout_status_caption').textContent = 'Updating GPS location...';
-    }
-    try {
-        const gps_fix = await get_fresh_gps_fix();
-        update_user_location_on_map(gps_fix, true);
-    }
-    catch (error) {
-        update_user_location_on_map(null, false);
-        if (application_state.is_scout_on_duty) {
-            get_element('scout_status_caption').textContent =
-                error instanceof Error ? error.message : 'Unable to read GPS.';
-        }
-    }
-    if (application_state.is_scout_on_duty) {
-        void run_scout_radar_poll();
-    }
-});
-get_element('spot_dropdown_select').addEventListener('change', (change_event) => {
-    const chosen_id = Number(change_event.target.value || 0);
-    if (chosen_id > 0) {
-        select_point_of_interest(chosen_id, true);
-    }
-    else {
-        application_state.selected_poi_id = null;
-        clear_custom_pin_visuals();
-        render_map_and_spot_dropdown();
-        render_selected_spot_details();
-    }
-});
-document.querySelectorAll('#primary_mode_tabs .segmented_tab_button').forEach((tab_button) => {
-    tab_button.addEventListener('click', () => {
-        const target_tab = tab_button.dataset.tab ?? 'requester';
-        switch_active_workspace_tab(target_tab);
-    });
-});
-document.querySelectorAll('[data-reward-subtab]').forEach((subtab_button) => {
-    subtab_button.addEventListener('click', () => {
-        const target = subtab_button.dataset.rewardSubtab ?? 'load';
-        switch_reward_subtab(target);
-    });
-});
-document.querySelectorAll('#drawer_panel_requester .choice_pill').forEach((tag_button) => {
-    tag_button.addEventListener('click', () => {
-        application_state.selected_recon_tag = tag_button.dataset.tag ?? 'queue_length';
-        document.querySelectorAll('#drawer_panel_requester .choice_pill').forEach((button) => {
-            const is_chosen = button === tag_button;
-            button.classList.toggle('is_selected', is_chosen);
-            button.setAttribute('aria-pressed', String(is_chosen));
-        });
-    });
-});
-get_element('create_recon_request_button').addEventListener('click', async () => {
-    const request_button = get_element('create_recon_request_button');
-    if (request_button.disabled) {
-        return;
-    }
-    const requester_note = get_element('requester_note_input').value.trim();
-    if (!application_state.custom_pinned_location && !application_state.selected_poi_id) {
-        show_sonner_toast('Tap any green available area on the map first.', true);
-        return;
-    }
-    request_button.disabled = true;
-    try {
-        let created;
-        if (application_state.custom_pinned_location) {
-            created = await create_live_recon_request({
-                custom_latitude: application_state.custom_pinned_location.latitude,
-                custom_longitude: application_state.custom_pinned_location.longitude,
-                recon_tag: application_state.selected_recon_tag,
-                requester_note,
-            });
-            clear_custom_pin_visuals();
-            application_state.selected_poi_id = created.point_of_interest_id;
-        }
-        else if (application_state.selected_poi_id) {
-            created = await create_live_recon_request({
-                point_of_interest_id: application_state.selected_poi_id,
-                recon_tag: application_state.selected_recon_tag,
-                requester_note,
-            });
-        }
-        else {
-            return;
-        }
-        get_element('requester_note_input').value = '';
-        show_sonner_toast(`Requested clip at ${created.location_name}`);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Request failed.', true);
-    }
-    finally {
-        render_selected_spot_details();
-    }
-});
-get_element('refresh_all_button').addEventListener('click', () => void refresh_application_data());
-get_element('toggle_scout_duty_button').addEventListener('click', async () => {
-    const toggle_button = get_element('toggle_scout_duty_button');
-    const label_span = get_element('toggle_scout_duty_label');
-    if (application_state.is_scout_on_duty) {
-        application_state.is_scout_on_duty = false;
-        application_state.nearby_open_requests = [];
-        application_state.own_nearby_request_count = 0;
-        stop_scout_radar();
-        clear_scout_route_on_map();
-        if (scout_radar_ring) {
-            leaflet_map.removeLayer(scout_radar_ring);
-            scout_radar_ring = null;
-        }
-        toggle_button.classList.remove('is_on_duty');
-        toggle_button.setAttribute('aria-pressed', 'false');
-        label_span.textContent = get_copy().scout_off_duty;
-        await poll_nearby_open_recon_requests({ is_scout_on_duty: false }).catch(() => undefined);
-        get_element('scout_status_caption').textContent =
-            'Go on duty near a spot to earn 15 pts per 3s clip.';
-        render_map_and_spot_dropdown();
-        render_scout_view();
-        return;
-    }
-    application_state.is_scout_on_duty = true;
-    toggle_button.classList.add('is_on_duty');
-    toggle_button.setAttribute('aria-pressed', 'true');
-    label_span.textContent = get_copy().scout_on_duty;
-    render_map_and_spot_dropdown();
-    await run_scout_radar_poll();
-    stop_scout_radar();
-    scout_radar_timer_id = window.setInterval(() => {
-        if (!document.hidden) {
-            void run_scout_radar_poll();
-        }
-    }, 8000);
-});
-get_element('record_live_clip_button').addEventListener('click', async () => {
-    const request_id = application_state.active_camera_request_id;
-    if (!request_id) {
-        return;
-    }
-    const record_button = get_element('record_live_clip_button');
-    record_button.disabled = true;
-    try {
-        const result = await live_camera_studio.record_and_upload_live_clip(request_id, application_state.selected_scout_verdict);
-        close_camera_studio_modal();
-        const ai_note = result.privacy_summary.ai_match_summary || 'Verified & submitted.';
-        show_sonner_toast(`${ai_note} (${result.privacy_summary.blurred_face_boxes} face blur boxes)`);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Clip rejected.', true);
-        get_element('camera_progress_container').hidden = true;
-    }
-    finally {
-        record_button.disabled = false;
-    }
-});
-get_element('close_camera_studio_button').addEventListener('click', close_camera_studio_modal);
-get_element('camera_guard_cancel_button').addEventListener('click', async () => {
-    const request_id = application_state.active_camera_request_id;
-    close_camera_studio_modal();
-    if (!request_id) {
-        return;
-    }
-    try {
-        const cancelled = await report_unsafe_or_guard_cancellation(request_id);
-        show_sonner_toast(cancelled.message);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Cancel failed.', true);
-    }
-});
-function close_video_review_modal() {
-    const player = get_element('blurred_review_video_player');
-    player.pause();
-    player.removeAttribute('src');
-    const review_overlay = get_element('video_review_overlay');
-    if (!review_overlay.hidden) {
-        review_overlay.hidden = true;
-        release_modal_focus_trap();
-    }
-}
-function close_legal_document_modal() {
-    const legal_overlay = get_element('legal_doc_overlay');
-    if (legal_overlay.hidden) {
-        return;
-    }
-    legal_overlay.hidden = true;
-    const auth_overlay = get_element('auth_modal_overlay');
-    const settings_backdrop = get_element('settings_drawer_backdrop');
-    if (!auth_overlay.hidden) {
-        activate_modal_focus_trap(auth_overlay);
-    }
-    else if (!settings_backdrop.hidden) {
-        activate_modal_focus_trap(get_element('settings_glass_drawer'));
-    }
-    else {
-        release_modal_focus_trap();
-    }
-}
-get_element('close_video_review_button').addEventListener('click', close_video_review_modal);
-get_element('approve_reviewed_clip_button').addEventListener('click', async () => {
-    if (!application_state.active_review_request_id) {
-        return;
-    }
-    const approve_button = get_element('approve_reviewed_clip_button');
-    approve_button.disabled = true;
-    try {
-        const response = await submit_clip_approval_or_dispute({
-            recon_request_id: application_state.active_review_request_id,
-            decision: 'approve',
-        });
-        close_video_review_modal();
-        show_sonner_toast(response.message);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Approval failed.', true);
-    }
-    finally {
-        approve_button.disabled = false;
-    }
-});
-get_element('submit_clip_dispute_button').addEventListener('click', async () => {
-    if (!application_state.active_review_request_id) {
-        return;
-    }
-    const dispute_button = get_element('submit_clip_dispute_button');
-    dispute_button.disabled = true;
-    try {
-        const reason = get_element('dispute_reason_select').value;
-        const response = await submit_clip_approval_or_dispute({
-            recon_request_id: application_state.active_review_request_id,
-            decision: 'dispute',
-            dispute_reason: reason,
-        });
-        close_video_review_modal();
-        show_sonner_toast(response.message);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Report failed.', true);
-    }
-    finally {
-        dispute_button.disabled = false;
-    }
-});
-get_element('close_legal_doc_button').addEventListener('click', close_legal_document_modal);
-// Top-Up, Profile, Community Suggestion, & Admin Forms
-get_element('gcash_topup_form').addEventListener('submit', async (submit_event) => {
-    submit_event.preventDefault();
-    try {
-        const bundle_key = get_element('topup_bundle_select').value;
-        const gcash_ref = get_element('topup_gcash_ref_input').value.trim();
-        const topup_result = await submit_gcash_pass_bundle_topup({
-            bundle_key,
-            gcash_reference_number: gcash_ref,
-        });
-        get_element('gcash_topup_form').reset();
-        show_sonner_toast(topup_result.message);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Top-up failed.', true);
-    }
-});
-get_element('profile_update_name_form').addEventListener('submit', async (submit_event) => {
-    submit_event.preventDefault();
-    try {
-        const update_result = await update_user_profile_or_password({
-            action: 'update_display_name',
-            display_name: get_element('profile_new_name_input').value.trim(),
-        });
-        show_sonner_toast(update_result.message);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Update failed.', true);
-    }
-});
-get_element('profile_change_password_form').addEventListener('submit', async (submit_event) => {
-    submit_event.preventDefault();
-    try {
-        const update_result = await update_user_profile_or_password({
-            action: 'change_password',
-            current_password: get_element('profile_current_password_input').value,
-            new_password: get_element('profile_new_password_input').value,
-        });
-        get_element('profile_change_password_form').reset();
-        show_sonner_toast(update_result.message);
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Password change failed.', true);
-    }
-});
-get_element('community_suggest_spot_form').addEventListener('submit', async (submit_event) => {
-    submit_event.preventDefault();
-    try {
-        const suggestion_result = await submit_community_outdoor_spot_suggestion({
-            location_name: get_element('suggest_spot_name_input').value.trim(),
-            district_label: get_element('suggest_spot_district_input').value.trim(),
-            exterior_vantage_note: get_element('suggest_spot_vantage_input').value.trim(),
-            latitude: Number(get_element('suggest_spot_lat_input').value),
-            longitude: Number(get_element('suggest_spot_lng_input').value),
-        });
-        get_element('community_suggest_spot_form').reset();
-        show_sonner_toast(suggestion_result.message);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Suggestion failed.', true);
-    }
-});
-get_element('admin_toggle_typhoon_button').addEventListener('click', async () => {
-    if (!application_state.safety_status) {
-        return;
-    }
-    try {
-        await run_admin_operation({
-            action: 'set_typhoon_pause',
-            is_typhoon_pause_enabled: !application_state.safety_status.is_typhoon_pause_enabled,
-        });
-        show_sonner_toast('Weather pause updated');
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Update failed.', true);
-    }
-});
-get_element('admin_save_curfew_button').addEventListener('click', async () => {
-    try {
-        await run_admin_operation({
-            action: 'set_curfew_hours',
-            curfew_start_hour: Number(get_element('admin_curfew_start_input').value),
-            curfew_end_hour: Number(get_element('admin_curfew_end_input').value),
-        });
-        show_sonner_toast('Curfew hours updated');
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Update failed.', true);
-    }
-});
-get_element('admin_grant_passes_button').addEventListener('click', async () => {
-    try {
-        await run_admin_operation({
-            action: 'grant_beta_passes',
-            mobile_number: get_element('admin_grant_mobile_input').value.trim(),
-            pass_count: Number(get_element('admin_grant_pass_count_input').value),
-        });
-        show_sonner_toast('Beta passes granted');
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Grant failed.', true);
-    }
-});
-get_element('admin_add_poi_form').addEventListener('submit', async (submit_event) => {
-    submit_event.preventDefault();
-    try {
-        await run_admin_operation({
-            action: 'add_point_of_interest',
-            location_name: get_element('admin_poi_name_input').value.trim(),
-            district_label: get_element('admin_poi_district_input').value.trim(),
-            exterior_vantage_note: get_element('admin_poi_vantage_input').value.trim(),
-            latitude: Number(get_element('admin_poi_lat_input').value),
-            longitude: Number(get_element('admin_poi_lng_input').value),
-        });
-        get_element('admin_add_poi_form').reset();
-        show_sonner_toast('Approved outdoor spot added');
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Could not add spot.', true);
-    }
-});
-get_element('admin_add_vouchers_form').addEventListener('submit', async (submit_event) => {
-    submit_event.preventDefault();
-    try {
-        const added = await run_admin_operation({
-            action: 'add_voucher_codes',
-            reward_label: get_element('admin_voucher_label_input').value.trim(),
-            point_cost: Number(get_element('admin_voucher_cost_input').value),
-            voucher_codes_text: get_element('admin_voucher_codes_textarea').value,
-        });
-        get_element('admin_add_vouchers_form').reset();
-        show_sonner_toast(`Added ${String(added.inserted_code_count ?? 0)} voucher code(s)`);
-        await refresh_application_data();
-    }
-    catch (error) {
-        show_sonner_toast(error instanceof Error ? error.message : 'Upload failed.', true);
-    }
-});
-// Delegated Interactions
-document.addEventListener('click', async (click_event) => {
-    const target = click_event.target;
-    if (!target) {
-        return;
-    }
-    const verdict_pill = target.closest('[data-verdict-choice]');
-    if (verdict_pill) {
-        const chosen = verdict_pill.dataset.verdictChoice ?? '';
-        application_state.selected_scout_verdict = application_state.selected_scout_verdict === chosen ? '' : chosen;
-        document.querySelectorAll('[data-verdict-choice]').forEach((button) => {
-            button.classList.toggle('is_selected', button.dataset.verdictChoice === application_state.selected_scout_verdict);
-        });
-        return;
-    }
-    const star_toggle_button = target.closest('[data-toggle-star-id]');
-    if (star_toggle_button) {
-        application_state.starred_spot_ids = toggle_starred_spot_id(Number(star_toggle_button.dataset.toggleStarId));
-        render_starred_spots_strip();
-        render_selected_spot_details();
-        return;
-    }
-    const starred_select_button = target.closest('[data-starred-select-id]');
-    if (starred_select_button) {
-        select_point_of_interest(Number(starred_select_button.dataset.starredSelectId), true);
-        return;
-    }
-    const search_result_row = target.closest('[data-search-lat]');
-    if (search_result_row) {
-        const lat = Number(search_result_row.dataset.searchLat);
-        const lng = Number(search_result_row.dataset.searchLng);
-        get_element('search_results_dropdown').hidden = true;
-        document.body.classList.remove('is_mobile_search_open');
-        get_element('mobile_search_toggle_button').setAttribute('aria-expanded', 'false');
-        if (application_state.active_tab === 'scout') {
-            leaflet_map.setView([lat, lng], 15);
-        }
-        else {
-            await pin_custom_public_location(lat, lng, true);
-        }
-        return;
-    }
-    if (!target.closest('#floating_search_shell') && !target.closest('#mobile_search_toggle_button')) {
-        get_element('search_results_dropdown').hidden = true;
-        document.body.classList.remove('is_mobile_search_open');
-        get_element('mobile_search_toggle_button').setAttribute('aria-expanded', 'false');
-    }
-    if (!target.closest('#restricted_legend_pill') && !target.closest('#mobile_zone_legend_toggle_button')) {
-        get_element('restricted_legend_pill').classList.remove('is_mobile_open');
-        get_element('mobile_zone_legend_toggle_button').setAttribute('aria-expanded', 'false');
-    }
-    const legal_button = target.closest('[data-legal-doc]');
-    if (legal_button) {
-        open_legal_document_modal(legal_button.dataset.legalDoc);
-        return;
-    }
-    const district_button = target.closest('[data-district-filter]');
-    if (district_button) {
-        application_state.selected_district = district_button.dataset.districtFilter ?? 'All';
-        render_district_pills();
-        render_map_and_spot_dropdown();
-        return;
-    }
-    const popup_request_button = target.closest('[data-popup-request-spot-id]');
-    if (popup_request_button) {
-        const spot_id = Number(popup_request_button.dataset.popupRequestSpotId);
-        leaflet_map.closePopup();
-        select_point_of_interest(spot_id, false);
-        switch_active_workspace_tab('requester');
-        return;
-    }
-    const route_button = target.closest('[data-route-lat]');
-    if (route_button) {
-        leaflet_map.closePopup();
-        await show_scout_directions_to_spot(Number(route_button.dataset.routeLat), Number(route_button.dataset.routeLng), route_button.dataset.routeName ?? 'spot');
-        return;
-    }
-    const focus_spot_button = target.closest('[data-focus-poi-id]');
-    if (focus_spot_button) {
-        const poi_id = Number(focus_spot_button.dataset.focusPoiId);
-        const lat = Number(focus_spot_button.dataset.focusLat);
-        const lng = Number(focus_spot_button.dataset.focusLng);
-        if (poi_id > 0 && Number.isFinite(lat) && Number.isFinite(lng)) {
-            focus_and_open_spot_on_map(poi_id, lat, lng);
-        }
-        return;
-    }
-    const claim_button = target.closest('[data-claim-id]');
-    if (claim_button) {
-        if (claim_button.disabled) {
-            return;
-        }
-        const original_label = claim_button.textContent ?? 'Claim';
-        claim_button.disabled = true;
-        claim_button.textContent = 'Claiming...';
-        try {
-            const target_lat = claim_button.dataset.claimLat !== undefined ? Number(claim_button.dataset.claimLat) : undefined;
-            const target_lng = claim_button.dataset.claimLng !== undefined ? Number(claim_button.dataset.claimLng) : undefined;
-            const gps_fix = await get_gps_fix_for_admin_or_scout(target_lat, target_lng);
-            if (!application_state.user?.is_admin) {
-                update_user_location_on_map(gps_fix, false);
-            }
-            const claimed = await claim_open_recon_request({
-                recon_request_id: Number(claim_button.dataset.claimId),
-                scout_latitude: gps_fix.latitude,
-                scout_longitude: gps_fix.longitude,
-                gps_accuracy_meters: gps_fix.accuracy_meters,
-            });
-            leaflet_map.closePopup();
-            show_sonner_toast('Check claimed — 5 minutes to record');
-            await refresh_application_data();
-            await run_scout_radar_poll();
-            switch_active_workspace_tab('scout');
-            const claimed_assignment = application_state.scout_assignments.find((item) => item.recon_request_id === claimed.recon_request_id);
-            if (claimed_assignment) {
-                if (application_state.user?.is_admin) {
-                    leaflet_map.setView([claimed_assignment.latitude, claimed_assignment.longitude], 16);
-                }
-                else {
-                    await show_scout_directions_to_spot(claimed_assignment.latitude, claimed_assignment.longitude, claimed_assignment.location_name);
-                }
-            }
-        }
-        catch (error) {
-            show_sonner_toast(error instanceof Error ? error.message : 'Claim failed.', true);
-        }
-        finally {
-            claim_button.disabled = false;
-            claim_button.textContent = original_label;
-        }
-        return;
-    }
-    const open_camera_button = target.closest('[data-open-camera-id]');
-    if (open_camera_button) {
-        await open_camera_studio_modal(Number(open_camera_button.dataset.openCameraId), open_camera_button.dataset.cameraTag ?? 'queue_length', open_camera_button.dataset.cameraVantage ?? '', open_camera_button.dataset.cameraNote ?? '');
-        return;
-    }
-    const guard_cancel_button = target.closest('[data-guard-cancel-id]');
-    if (guard_cancel_button) {
-        if (guard_cancel_button.disabled) {
-            return;
-        }
-        guard_cancel_button.disabled = true;
-        try {
-            const result = await report_unsafe_or_guard_cancellation(Number(guard_cancel_button.dataset.guardCancelId));
-            show_sonner_toast(result.message);
-            await refresh_application_data();
-        }
-        catch (error) {
-            show_sonner_toast(error instanceof Error ? error.message : 'Cancel failed.', true);
-        }
-        finally {
-            guard_cancel_button.disabled = false;
-        }
-        return;
-    }
-    const watch_button = target.closest('[data-watch-clip-id]');
-    if (watch_button) {
-        const request_id = Number(watch_button.dataset.watchClipId);
-        application_state.active_review_request_id = request_id;
-        get_element('video_review_heading').textContent =
-            watch_button.dataset.watchClipTitle ?? 'Live clip';
-        const ai_summary = watch_button.dataset.watchAiSummary ?? '';
-        const verdict = watch_button.dataset.watchVerdict ?? '';
-        const summary_parts = [verdict ? `Scout verdict: ${verdict}` : '', ai_summary, 'Muted, faces blurred, 24h TTL'].filter(Boolean);
-        get_element('video_review_ai_summary').textContent = summary_parts.join(' — ');
-        const player = get_element('blurred_review_video_player');
-        player.src = `/api/stream_blurred_recon_video.php?recon_request_id=${request_id}&t=${Date.now()}`;
-        get_element('video_review_controls_block').hidden =
-            watch_button.dataset.watchClipStatus !== 'submitted';
-        const review_overlay = get_element('video_review_overlay');
-        review_overlay.hidden = false;
-        activate_modal_focus_trap(review_overlay, get_element('close_video_review_button'));
-        return;
-    }
-    const redeem_button = target.closest('[data-redeem-type]');
-    if (redeem_button) {
-        const mobile_number = get_element('reward_mobile_number_input').value.trim();
-        try {
-            const redeemed = await redeem_scout_points_for_reward({
-                redemption_type: redeem_button.dataset.redeemType,
-                reward_label: redeem_button.dataset.redeemLabel ?? '',
-                recipient_mobile_number: mobile_number,
-            });
-            show_sonner_toast(redeemed.voucher_code ? `Redeemed! Code: ${redeemed.voucher_code}` : redeemed.message);
-            await refresh_application_data();
-        }
-        catch (error) {
-            show_sonner_toast(error instanceof Error ? error.message : 'Redemption failed.', true);
-        }
-        return;
-    }
-    const copy_button = target.closest('[data-copy-code]');
-    if (copy_button) {
-        const code = copy_button.dataset.copyCode ?? '';
-        await navigator.clipboard?.writeText(code).catch(() => undefined);
-        show_sonner_toast(`Copied ${code}`);
-        return;
-    }
-    const review_topup_button = target.closest('[data-review-topup-id]');
-    if (review_topup_button) {
-        try {
-            await run_admin_operation({
-                action: 'review_pass_topup',
-                topup_id: Number(review_topup_button.dataset.reviewTopupId),
-                decision: review_topup_button.dataset.decision,
-            });
-            show_sonner_toast('Top-up reviewed');
-            await refresh_application_data();
-        }
-        catch (error) {
-            show_sonner_toast(error instanceof Error ? error.message : 'Review failed.', true);
-        }
-        return;
-    }
-    const review_suggestion_button = target.closest('[data-review-suggestion-id]');
-    if (review_suggestion_button) {
-        try {
-            await run_admin_operation({
-                action: 'review_spot_suggestion',
-                suggestion_id: Number(review_suggestion_button.dataset.reviewSuggestionId),
-                decision: review_suggestion_button.dataset.decision,
-            });
-            show_sonner_toast('Spot suggestion reviewed');
-            await refresh_application_data();
-        }
-        catch (error) {
-            show_sonner_toast(error instanceof Error ? error.message : 'Review failed.', true);
-        }
-        return;
-    }
-    const resolve_button = target.closest('[data-resolve-dispute-id]');
-    if (resolve_button) {
-        try {
-            await run_admin_operation({
-                action: 'resolve_dispute',
-                recon_request_id: Number(resolve_button.dataset.resolveDisputeId),
-                resolution: resolve_button.dataset.resolution,
-            });
-            show_sonner_toast('Dispute resolved');
-            await refresh_application_data();
-        }
-        catch (error) {
-            show_sonner_toast(error instanceof Error ? error.message : 'Resolve failed.', true);
-        }
-        return;
-    }
-    const fulfill_button = target.closest('[data-fulfill-load-id]');
-    if (fulfill_button) {
-        const redemption_id = Number(fulfill_button.dataset.fulfillLoadId);
-        const ref_input = document.getElementById(`panel_load_ref_${redemption_id}`);
-        const reference_number = ref_input?.value.trim() ?? '';
-        if (!reference_number) {
-            show_sonner_toast('Enter the telco load reference number first.', true);
-            ref_input?.focus();
-            return;
-        }
-        try {
-            await run_admin_operation({
-                action: 'fulfill_load_redemption',
-                redemption_id,
-                external_fulfillment_reference: reference_number,
-            });
-            show_sonner_toast('Prepaid load marked sent');
-            await refresh_application_data();
-        }
-        catch (error) {
-            show_sonner_toast(error instanceof Error ? error.message : 'Update failed.', true);
-        }
-    }
-});
-// Close dialogs on backdrop click or Escape key
-document.querySelectorAll('.dialog_backdrop').forEach((backdrop) => {
-    backdrop.addEventListener('click', (click_event) => {
-        if (click_event.target === backdrop) {
-            if (backdrop.id === 'camera_studio_overlay') {
-                close_camera_studio_modal();
-            }
-            else if (backdrop.id === 'auth_modal_overlay') {
-                close_auth_modal();
-            }
-            else if (backdrop.id === 'legal_doc_overlay') {
-                close_legal_document_modal();
-            }
-            else if (backdrop.id === 'video_review_overlay') {
-                close_video_review_modal();
-            }
-            else {
-                backdrop.hidden = true;
-            }
-        }
-    });
-});
-document.addEventListener('keydown', (key_event) => {
-    if (key_event.key !== 'Escape') {
-        return;
-    }
-    close_camera_studio_modal();
-    const legal_modal = get_element('legal_doc_overlay');
-    if (!legal_modal.hidden) {
-        close_legal_document_modal();
-        return;
-    }
-    const settings_backdrop = get_element('settings_drawer_backdrop');
-    if (!settings_backdrop.hidden) {
-        set_settings_drawer_open(false);
-        return;
-    }
-    if (admin_dashboard_controller?.is_dashboard_open()) {
-        admin_dashboard_controller.close_dashboard();
-        return;
-    }
-    if (!get_element('auth_modal_overlay').hidden) {
-        close_auth_modal();
-        return;
-    }
-    close_video_review_modal();
-});
-// Boot PaCheck PH (PCPH)
-landing_map_controller = initialize_interactive_philippines_landing_map(() => open_auth_modal('login'));
-admin_dashboard_controller = initialize_admin_dashboard_controller({
-    get_current_user_id: () => application_state.user?.user_id ?? null,
-    show_toast: show_sonner_toast,
-    refresh_main_app_state: refresh_application_data,
-});
-mobile_sheet_controller = initialize_mobile_bottom_sheet_controller(get_element('right_side_panel'), get_element('mobile_sheet_snap_button'));
-apply_visual_theme(application_state.theme_mode);
-set_active_map_layer(application_state.map_layer, false);
-set_workspace_panel_visibility(window.innerWidth > 860);
-void refresh_application_data();
-void initialize_whole_map_restricted_vector_layer();
-if (navigator.permissions && navigator.geolocation) {
-    navigator.permissions
-        .query({ name: 'geolocation' })
-        .then((status) => {
-        if (status.state === 'granted' && application_state.authenticated) {
-            void get_fresh_gps_fix()
-                .then((fix) => update_user_location_on_map(fix, false))
-                .catch(() => undefined);
-        }
-    })
-        .catch(() => undefined);
-}
+        `}).join(""),a.hidden=a.innerHTML.trim()===""}catch{a.hidden=!0}}c(Ua,"search_philippines_places");var ja=138.23,on=new tt(n("live_camera_video_preview"),{get_fresh_gps_fix:c(()=>{let e=o.scout_assignments.find(t=>t.recon_request_id===o.active_camera_request_id);return ha(e?.latitude,e?.longitude)},"get_fresh_gps_fix"),on_lighting_status_change:c((e,t)=>{let a=n("camera_lighting_pill");a.textContent=e,a.classList.toggle("is_warning",t)},"on_lighting_status_change"),on_progress_change:c((e,t)=>{n("camera_progress_container").hidden=!1,n("camera_progress_fill").style.width=`${e}%`,n("camera_progress_label").textContent=t;let a=n("camera_countdown_badge"),i=document.getElementById("camera_countdown_ring_progress"),s=n("camera_countdown_seconds_label"),r=e>=10&&e<=72;if(a.hidden=!r,r&&i){let d=Math.max(0,Math.min(1,(e-10)/60));i.style.strokeDashoffset=String(ja*(1-d));let l=t.match(/(\d+\.\d+s)/);s.textContent=l?l[1]:`${Math.round(d*100)}%`}},"on_progress_change")});function Re(){on.stop_and_release_camera(),o.active_camera_request_id=null,o.selected_scout_verdict="",n("camera_progress_container").hidden=!0,n("camera_countdown_badge").hidden=!0;let e=n("camera_studio_overlay");e.hidden||(e.hidden=!0,me())}c(Re,"close_camera_studio_modal");async function Va(e,t,a,i){o.active_camera_request_id=e,o.selected_scout_verdict="",n("camera_vantage_note_text").textContent=a;let s=n("camera_requester_note_box");i.trim()!==""?(s.textContent=`Requester note: ${i}`,s.hidden=!1):s.hidden=!0;let r=Mn[t]??[];n("camera_quick_verdict_strip").innerHTML=r.map(l=>`<button type="button" class="verdict_choice_pill" data-verdict-choice="${u(l)}">${u(l)}</button>`).join(""),n("camera_progress_container").hidden=!0,n("camera_countdown_badge").hidden=!0;let d=n("camera_studio_overlay");d.hidden=!1,j(d,n("record_live_clip_button"));try{await on.open_live_camera_preview()}catch(l){f(l instanceof Error?l.message:"Camera access failed.",!0),Re()}}c(Va,"open_camera_studio_modal");function Za(e){let t=An[e];n("legal_doc_heading").textContent=t.title,n("legal_doc_summary").textContent=t.summary,n("legal_doc_bullets").innerHTML=t.bullet_points.map(i=>`<li>${u(i)}</li>`).join("");let a=n("legal_doc_overlay");a.hidden=!1,j(a,n("close_legal_doc_button"))}c(Za,"open_legal_document_modal");function Ka(e){o.language!==e&&(o.language=e,xn(o.language),Xn(),ye(),an(),Ce(),ie())}c(Ka,"set_ui_language");async function Ya(){let e=o.is_scout_on_duty;o.is_scout_on_duty=!1,o.nearby_open_requests=[],o.own_nearby_request_count=0,o.selected_poi_id=null,o.selected_district="All",o.search_query="",o.known_nearby_task_ids.clear(),o.known_submitted_clip_ids.clear(),ae(),g?.closePopup(),Zt(),Xt(),Y&&g&&(g.removeLayer(Y),Y=null),Xe(!1);let t=n("toggle_scout_duty_button");t.classList.remove("is_on_duty"),t.setAttribute("aria-pressed","false"),n("toggle_scout_duty_label").textContent=te().scout_off_duty,n("scout_status_caption").textContent="Go on duty near a spot to earn 15 pts per 3s clip.",n("reward_mobile_number_input").value="",n("spot_search_input").value="",n("search_results_dropdown").hidden=!0,ne(null,!1),re(!1),N?.close_dashboard(),e&&await Ke({is_scout_on_duty:!1}).catch(()=>{}),await Mt({action:"logout"}),f("Signed out"),await E(),window.scrollTo({top:0,behavior:"smooth"})}c(Ya,"perform_sign_out");n("landing_open_login_button").addEventListener("click",()=>Le("login"));n("landing_open_register_button").addEventListener("click",()=>Le("register"));n("footer_open_login_button").addEventListener("click",()=>Le("login"));n("footer_open_register_button").addEventListener("click",()=>Le("register"));n("open_admin_dashboard_panel_button").addEventListener("click",async()=>{!N&&o.user?.is_admin&&await(await vt())?.open_dashboard("overview")});var Ja=document.getElementById("nav_open_admin_dashboard_button");Ja?.addEventListener("click",async()=>{!N&&o.user?.is_admin&&await(await vt())?.open_dashboard("overview")});n("landing_theme_toggle_button").addEventListener("click",()=>{Yt(o.theme_mode==="dark"?"light":"dark")});n("close_auth_modal_button").addEventListener("click",Ve);n("auth_toggle_mode_button").addEventListener("click",()=>{X(""),Jn(o.auth_mode==="login"?"register":"login")});n("toggle_password_visibility_button").addEventListener("click",()=>{let e=n("auth_password_input"),t=n("auth_confirm_password_input"),a=n("toggle_password_visibility_button"),i=e.type==="password";e.type=i?"text":"password",t.type=i?"text":"password",a.textContent=i?"Hide":"Show"});n("auth_mobile_input").addEventListener("input",e=>{X("");let t=e.currentTarget,a=Yn(t.value,o.auth_mode==="register");t.value!==a&&(t.value=a)});n("auth_password_input").addEventListener("input",()=>X(""));n("authentication_form").addEventListener("submit",async e=>{e.preventDefault(),X("");let t=n("auth_password_input").value;if(o.auth_mode==="register"){let i=n("auth_confirm_password_input").value;if(t!==i){let d="Passwords do not match. Check both password fields.";X(d),f(d,!0);return}let s=n("register_privacy_consent_checkbox").checked,r=n("register_terms_checkbox").checked;if(!s||!r){let d="Please check both the Privacy Notice (RA 10173 / RA 4200) and Terms boxes to continue.";X(d),f(d,!0);return}}let a=n("auth_submit_button");if(!a.disabled){a.disabled=!0;try{await Mt({action:o.auth_mode,display_name:n("auth_display_name_input").value.trim(),mobile_number:n("auth_mobile_input").value.trim(),password:t,device_fingerprint:xa()}),X(""),Xe(!0),n("auth_password_input").value="",n("auth_confirm_password_input").value="",Ve(),f(o.auth_mode==="register"?"Account created":"Signed in"),await E()}catch(i){let s=i instanceof Error?i.message:"Sign-in failed.";X(s),f(s,!0)}finally{a.disabled=!1}}});n("open_settings_drawer_button").addEventListener("click",()=>{re(!0)});n("close_settings_drawer_button").addEventListener("click",()=>{re(!1)});n("settings_drawer_backdrop").addEventListener("click",e=>{e.target===e.currentTarget&&re(!1)});n("toggle_workspace_panel_button").addEventListener("click",()=>{le(!o.is_workspace_panel_visible)});n("hide_right_panel_button").addEventListener("click",()=>{le(!1)});n("account_status_cluster").addEventListener("click",()=>{ee("rewards"),(o.user?.check_pass_balance??0)<=0&&yt("topup")});document.querySelectorAll("[data-mobile-dock-tab]").forEach(e=>{e.addEventListener("click",()=>{let t=e.dataset.mobileDockTab??"requester";if(o.is_workspace_panel_visible&&o.active_tab===t){le(!1);return}g?.closePopup(),ee(t),window.innerWidth<=860&&we?.get_snap_state()==="peek"&&we.set_snap_state("half")})});n("mobile_dock_menu_button").addEventListener("click",()=>{re(!0)});n("mobile_starred_quick_button").addEventListener("click",()=>{let e=n("mobile_starred_quick_popover"),t=n("mobile_starred_quick_button"),a=e.hidden;e.hidden=!a,t.setAttribute("aria-expanded",String(a))});n("mobile_search_toggle_button").addEventListener("click",()=>{let e=document.body.classList.toggle("is_mobile_search_open");n("mobile_search_toggle_button").setAttribute("aria-expanded",String(e)),e?(window.innerWidth<=860&&o.is_workspace_panel_visible&&le(!1),n("spot_search_input").focus()):n("search_results_dropdown").hidden=!0});document.querySelectorAll("[data-theme-choice]").forEach(e=>{e.addEventListener("click",()=>{Yt(e.dataset.themeChoice==="dark"?"dark":"light")})});document.querySelectorAll("[data-settings-map-layer]").forEach(e=>{e.addEventListener("click",()=>{Ae(e.dataset.settingsMapLayer==="satellite"?"satellite":"street",!0)})});document.querySelectorAll("[data-settings-nav]").forEach(e=>{e.addEventListener("click",()=>{ma(e.dataset.settingsNav??"general")})});document.querySelectorAll("[data-language-choice]").forEach(e=>{e.addEventListener("click",()=>{Ka(e.dataset.languageChoice==="taglish"?"taglish":"en")})});n("settings_toggle_sound_button").addEventListener("click",()=>{o.sound_alerts_enabled=!o.sound_alerts_enabled,qn(o.sound_alerts_enabled),o.sound_alerts_enabled&&et(760),ye()});n("settings_toggle_notifications_button").addEventListener("click",async()=>{if(typeof Notification>"u"){f("Browser alerts require a supported browser (on iOS, install to Home Screen first).",!0);return}if(o.browser_notifications_enabled&&Notification.permission==="granted"){o.browser_notifications_enabled=!1,Qe(!1),ye(),f("Browser alerts paused");return}await Notification.requestPermission()==="granted"?(o.browser_notifications_enabled=!0,Qe(!0),ye(),f("Browser & PWA alerts enabled"),nn("PaCheck PH alerts enabled","We will notify you when clips arrive or nearby checks open.")):(o.browser_notifications_enabled=!1,Qe(!1),ye(),f("Notifications were blocked in browser settings.",!0))});n("settings_toggle_heat_presence_button").addEventListener("click",async()=>{if(!o.authenticated||!o.user)return;let e=o.user.share_coarse_heat_presence===!1;try{let t=await Ye({action:"update_heat_presence_preference",share_coarse_heat_presence:e});o.user.share_coarse_heat_presence=!!t.share_coarse_heat_presence,ye(),f(t.message)}catch(t){f(t instanceof Error?t.message:"Could not update heat zone preference.",!0)}});n("settings_sign_out_button").addEventListener("click",()=>void Ya());window.addEventListener("resize",()=>{we?.sync_viewport_layout(),window.requestAnimationFrame(()=>{window.requestAnimationFrame(Pe)})});n("mobile_zone_legend_toggle_button").addEventListener("click",()=>{let e=n("restricted_legend_pill"),t=n("mobile_zone_legend_toggle_button"),a=e.classList.toggle("is_mobile_open");t.setAttribute("aria-expanded",String(a))});n("quick_buy_passes_link").addEventListener("click",()=>{ee("rewards"),yt("topup")});document.querySelectorAll("[data-map-layer]").forEach(e=>{e.addEventListener("click",()=>{Ae(e.dataset.mapLayer==="satellite"?"satellite":"street",!0)})});n("spot_search_input").addEventListener("input",e=>{let t=e.target.value;o.search_query=t;let a=n("search_results_dropdown");Nt!==null&&window.clearTimeout(Nt);let i=++Ut;if(t.trim().length<3){a.hidden=!0,a.innerHTML="";return}a.innerHTML='<div class="search_status_row">Searching Philippines...</div>',a.hidden=!1,Nt=window.setTimeout(()=>void Ua(t,i),300)});n("locate_me_button").addEventListener("click",async()=>{try{let e=await Ne(!0);ne(e,!0),se(e.latitude,e.longitude)&&f(e.is_simulated?`Showing simulated location (\xB1${e.accuracy_meters}m)`:`Located you (\xB1${e.accuracy_meters}m)`)}catch(e){f(e instanceof Error?e.message:"Unable to locate you.",!0)}});n("clear_scout_route_button").addEventListener("click",Xt);n("pick_route_origin_button").addEventListener("click",()=>{w&&Be(!Ie)});n("retry_route_gps_button").addEventListener("click",()=>{Be(!1),ia(!0)});n("route_origin_search_input").addEventListener("input",e=>{let t=e.target.value,a=n("route_origin_results_dropdown");Gt!==null&&window.clearTimeout(Gt);let i=++sa;if(t.trim().length<2){a.hidden=!0,a.innerHTML="";return}a.innerHTML='<div class="search_status_row">Searching PH starting spots...</div>',a.hidden=!1,Gt=window.setTimeout(()=>void Pa(t,i),280)});document.querySelectorAll("[data-route-mode]").forEach(e=>{e.addEventListener("click",()=>{if(!w)return;let t=e.dataset.routeMode,a=t==="driving"?"driving":t==="motorcycle"?"motorcycle":"walking";w.travel_mode===a&&w.has_user_picked_mode||(w.travel_mode=a,w.has_user_picked_mode=!0,Qt(),w.origin_lat!==null&&w.origin_lng!==null&&en())})});n("localhost_gps_spot_select").addEventListener("change",async()=>{o.is_scout_on_duty&&(n("scout_status_caption").textContent="Updating GPS location...");try{let e=await Ne();ne(e,!0)}catch(e){ne(null,!1),o.is_scout_on_duty&&(n("scout_status_caption").textContent=e instanceof Error?e.message:"Unable to read GPS.")}o.is_scout_on_duty&&je()});n("spot_dropdown_select").addEventListener("change",e=>{let t=Number(e.target.value||0);t>0?ht(t,!0):(o.selected_poi_id=null,ae(),ie(),D())});document.querySelectorAll("#primary_mode_tabs .segmented_tab_button").forEach(e=>{e.addEventListener("click",()=>{let t=e.dataset.tab??"requester";ee(t)})});document.querySelectorAll("[data-reward-subtab]").forEach(e=>{e.addEventListener("click",()=>{let t=e.dataset.rewardSubtab??"load";yt(t)})});document.querySelectorAll("#drawer_panel_requester .choice_pill").forEach(e=>{e.addEventListener("click",()=>{ea(e.dataset.tag??"queue_length")})});async function fa(e,t){if(e.disabled)return;let a=n("requester_note_input"),i=(t??a.value).trim();if(!o.custom_pinned_location&&!o.selected_poi_id){f("Tap any clear public area on the map first.",!0);return}let s=e.textContent??te().request_button;e.disabled=!0,e.textContent="Requesting...";try{let r;if(o.custom_pinned_location)r=await kt({custom_latitude:o.custom_pinned_location.latitude,custom_longitude:o.custom_pinned_location.longitude,recon_tag:o.selected_recon_tag,requester_note:i}),ae(),o.selected_poi_id=r.point_of_interest_id;else if(o.selected_poi_id)r=await kt({point_of_interest_id:o.selected_poi_id,recon_tag:o.selected_recon_tag,requester_note:i});else return;a.value="",g?.closePopup(),f(`Requested clip at ${r.location_name}`),await E()}catch(r){f(r instanceof Error?r.message:"Request failed.",!0)}finally{e.textContent=s,e.disabled=!1,D()}}c(fa,"submit_recon_request_for_selection");n("create_recon_request_button").addEventListener("click",()=>{fa(n("create_recon_request_button"))});n("refresh_all_button").addEventListener("click",()=>void E());async function ba(){let e=n("toggle_scout_duty_button"),t=n("toggle_scout_duty_label");if(o.is_scout_on_duty){o.is_scout_on_duty=!1,o.nearby_open_requests=[],o.own_nearby_request_count=0,Zt(),Xt(),Y&&g&&(g.removeLayer(Y),Y=null),e.classList.remove("is_on_duty"),e.setAttribute("aria-pressed","false"),t.textContent=te().scout_off_duty,await Ke({is_scout_on_duty:!1}).catch(()=>{}),n("scout_status_caption").textContent="Go on duty near a spot to earn 15 pts per 3s clip.",ie(),Ce(),Se(),f("Scout radar off duty");return}o.is_scout_on_duty=!0,e.classList.add("is_on_duty"),e.setAttribute("aria-pressed","true"),t.textContent=te().scout_on_duty,Se(),ie(),await je(),Zt(),rt=window.setInterval(()=>{document.hidden||je()},8e3)}c(ba,"toggle_scout_duty_state");n("toggle_scout_duty_button").addEventListener("click",()=>{ba()});n("mobile_quick_scout_duty_button").addEventListener("click",()=>{ba()});n("record_live_clip_button").addEventListener("click",async()=>{let e=o.active_camera_request_id;if(!e)return;let t=n("record_live_clip_button");t.disabled=!0;try{let a=await on.record_and_upload_live_clip(e,o.selected_scout_verdict);Re();let i=a.privacy_summary.ai_match_summary||"Verified & submitted.";f(`${i} (${a.privacy_summary.blurred_face_boxes} face blur boxes)`),await E()}catch(a){f(a instanceof Error?a.message:"Clip rejected.",!0),n("camera_progress_container").hidden=!0}finally{t.disabled=!1}});n("close_camera_studio_button").addEventListener("click",Re);n("camera_guard_cancel_button").addEventListener("click",async()=>{let e=o.active_camera_request_id;if(Re(),!!e)try{let t=await Ht(e);f(t.message),await E()}catch(t){f(t instanceof Error?t.message:"Cancel failed.",!0)}});function Ze(){let e=n("blurred_review_video_player");e.pause(),e.removeAttribute("src");let t=n("video_review_overlay");t.hidden||(t.hidden=!0,me())}c(Ze,"close_video_review_modal");function sn(){let e=n("legal_doc_overlay");if(e.hidden)return;e.hidden=!0;let t=n("auth_modal_overlay"),a=n("settings_drawer_backdrop");t.hidden?a.hidden?me():j(n("settings_glass_drawer")):j(t)}c(sn,"close_legal_document_modal");function Et(){let e=n("shared_sighting_overlay");e.hidden||(e.hidden=!0,Kt=null,me())}c(Et,"close_shared_sighting_modal");async function va(e,t){let a=`${window.location.origin}/?sighting=${encodeURIComponent(String(e))}`,i=`PaCheck PH \u2014 24h Street Sighting (${t})`;try{if(typeof navigator.share=="function"){await navigator.share({title:i,text:`Recent public street check at ${t} (auto-expires after 24h):`,url:a});return}}catch{}try{await navigator.clipboard?.writeText(a),f("Copied 24-hour sighting link (metadata-only public preview)")}catch{f(`Share link: ${a}`)}}c(va,"share_24h_sighting_link");async function Qa(){let t=new URLSearchParams(window.location.search).get("sighting");if(!t||!/^\d+$/.test(t))return;let a=Number(t);try{let i=await gn(a);Kt=i,n("shared_sighting_age_badge").textContent=i.minutes_ago<60?`Checked ${Math.max(1,i.minutes_ago)}m ago`:`Checked ${Math.round(i.minutes_ago/60)}h ago`,n("shared_sighting_heading").textContent=i.location_name,n("shared_sighting_district_text").textContent=i.district_label,n("shared_sighting_tag_value").textContent=J(i.recon_tag),n("shared_sighting_verdict_value").textContent=i.scout_quick_verdict,n("shared_sighting_expiry_note").textContent=`Auto-deletes at ${i.expires_at} PHT (RA 10173). Blurred 3-second clips stay login-gated.`;let s=n("shared_sighting_primary_cta");s.textContent=i.can_watch_video?"Watch blurred 3s clip":o.authenticated?"Open live Philippines map":"Sign in to check or request";let r=n("shared_sighting_overlay");r.hidden=!1,j(r,n("close_shared_sighting_button"))}catch(i){f(i instanceof Error?i.message:"This 24-hour sighting link has expired.",!0)}}c(Qa,"open_shared_sighting_preview_from_url");n("close_video_review_button").addEventListener("click",Ze);n("close_shared_sighting_button").addEventListener("click",Et);n("share_reviewed_clip_link_button").addEventListener("click",()=>{if(!o.active_review_request_id)return;let e=n("video_review_heading").textContent??"Public spot";va(o.active_review_request_id,e)});n("shared_sighting_primary_cta").addEventListener("click",()=>{let e=Kt;if(Et(),!!e){if(e.can_watch_video){o.active_review_request_id=e.sighting_id,n("video_review_heading").textContent=e.location_name,n("video_review_ai_summary").textContent=`Scout verdict: ${e.scout_quick_verdict} \u2014 Muted, faces blurred, 24h TTL`;let t=n("blurred_review_video_player");t.src=`/api/stream_blurred_recon_video.php?recon_request_id=${e.sighting_id}&t=${Date.now()}`,n("video_review_controls_block").hidden=!0;let a=n("video_review_overlay");a.hidden=!1,j(a,n("close_video_review_button"));return}o.authenticated||Le("login")}});n("approve_reviewed_clip_button").addEventListener("click",async()=>{if(!o.active_review_request_id)return;let e=n("approve_reviewed_clip_button");e.disabled=!0;try{let t=await xt({recon_request_id:o.active_review_request_id,decision:"approve"});Ze(),f(t.message),await E()}catch(t){f(t instanceof Error?t.message:"Approval failed.",!0)}finally{e.disabled=!1}});n("submit_clip_dispute_button").addEventListener("click",async()=>{if(!o.active_review_request_id)return;let e=n("submit_clip_dispute_button");e.disabled=!0;try{let t=n("dispute_reason_select").value,a=await xt({recon_request_id:o.active_review_request_id,decision:"dispute",dispute_reason:t});Ze(),f(a.message),await E()}catch(t){f(t instanceof Error?t.message:"Report failed.",!0)}finally{e.disabled=!1}});n("close_legal_doc_button").addEventListener("click",sn);n("gcash_topup_form").addEventListener("submit",async e=>{e.preventDefault();try{let t=n("topup_bundle_select").value,a=n("topup_gcash_ref_input").value.trim(),i=await hn({bundle_key:t,gcash_reference_number:a});n("gcash_topup_form").reset(),f(i.message),await E()}catch(t){f(t instanceof Error?t.message:"Top-up failed.",!0)}});n("profile_update_name_form").addEventListener("submit",async e=>{e.preventDefault();try{let t=await Ye({action:"update_display_name",display_name:n("profile_new_name_input").value.trim()});f(t.message),await E()}catch(t){f(t instanceof Error?t.message:"Update failed.",!0)}});n("profile_change_password_form").addEventListener("submit",async e=>{e.preventDefault();try{let t=await Ye({action:"change_password",current_password:n("profile_current_password_input").value,new_password:n("profile_new_password_input").value});n("profile_change_password_form").reset(),f(t.message)}catch(t){f(t instanceof Error?t.message:"Password change failed.",!0)}});n("community_suggest_spot_form").addEventListener("submit",async e=>{e.preventDefault();try{let t=await fn({location_name:n("suggest_spot_name_input").value.trim(),district_label:n("suggest_spot_district_input").value.trim(),exterior_vantage_note:n("suggest_spot_vantage_input").value.trim(),latitude:Number(n("suggest_spot_lat_input").value),longitude:Number(n("suggest_spot_lng_input").value)});n("community_suggest_spot_form").reset(),f(t.message),await E()}catch(t){f(t instanceof Error?t.message:"Suggestion failed.",!0)}});n("admin_toggle_typhoon_button").addEventListener("click",async()=>{if(o.safety_status)try{await U({action:"set_typhoon_pause",is_typhoon_pause_enabled:!o.safety_status.is_typhoon_pause_enabled}),f("Weather pause updated"),await E()}catch(e){f(e instanceof Error?e.message:"Update failed.",!0)}});n("admin_save_curfew_button").addEventListener("click",async()=>{try{await U({action:"set_curfew_hours",curfew_start_hour:Number(n("admin_curfew_start_input").value),curfew_end_hour:Number(n("admin_curfew_end_input").value)}),f("Curfew hours updated"),await E()}catch(e){f(e instanceof Error?e.message:"Update failed.",!0)}});n("admin_grant_passes_button").addEventListener("click",async()=>{try{await U({action:"grant_beta_passes",mobile_number:n("admin_grant_mobile_input").value.trim(),pass_count:Number(n("admin_grant_pass_count_input").value)}),f("Beta passes granted"),await E()}catch(e){f(e instanceof Error?e.message:"Grant failed.",!0)}});n("admin_add_poi_form").addEventListener("submit",async e=>{e.preventDefault();try{await U({action:"add_point_of_interest",location_name:n("admin_poi_name_input").value.trim(),district_label:n("admin_poi_district_input").value.trim(),exterior_vantage_note:n("admin_poi_vantage_input").value.trim(),latitude:Number(n("admin_poi_lat_input").value),longitude:Number(n("admin_poi_lng_input").value)}),n("admin_add_poi_form").reset(),f("Approved outdoor spot added"),await E()}catch(t){f(t instanceof Error?t.message:"Could not add spot.",!0)}});n("admin_add_vouchers_form").addEventListener("submit",async e=>{e.preventDefault();try{let t=await U({action:"add_voucher_codes",reward_label:n("admin_voucher_label_input").value.trim(),point_cost:Number(n("admin_voucher_cost_input").value),voucher_codes_text:n("admin_voucher_codes_textarea").value});n("admin_add_vouchers_form").reset(),f(`Added ${String(t.inserted_code_count??0)} voucher code(s)`),await E()}catch(t){f(t instanceof Error?t.message:"Upload failed.",!0)}});document.addEventListener("input",e=>{let t=e.target;t instanceof HTMLInputElement&&t.dataset.popupNoteInput==="true"&&(n("requester_note_input").value=t.value)});document.addEventListener("keydown",e=>{let t=e.target;e.key==="Enter"&&t instanceof HTMLInputElement&&t.dataset.popupNoteInput==="true"&&(e.preventDefault(),t.blur())});document.addEventListener("click",async e=>{let t=e.target;if(!t)return;let a=t.closest("[data-open-auth-mode]");if(a&&!o.authenticated){let p=a.dataset.openAuthMode==="login"?"login":"register";Le(p);return}let i=t.closest("[data-convert-points-passes]");if(i){if(i.disabled)return;let p=Number(i.dataset.convertPointsPasses??1);i.disabled=!0;try{let b=await mn(p);f(b.message),await E()}catch(b){f(b instanceof Error?b.message:"Point conversion failed.",!0)}finally{i.disabled=!1}return}let s=t.closest("[data-share-sighting-id]");if(s){let p=Number(s.dataset.shareSightingId??0),b=s.dataset.shareSightingName??"Public spot";p>0&&await va(p,b);return}let r=t.closest("[data-popup-tag]");if(r){ea(r.dataset.popupTag??"queue_length");return}let d=t.closest("[data-popup-submit-request]");if(d){let b=d.closest(".map_popup_card")?.querySelector("[data-popup-note-input]");await fa(d,b?.value);return}let l=t.closest("[data-popup-open-panel]");if(l){let p=l.dataset.popupOpenPanel??"requester";g?.closePopup(),ee(p);return}if(t.closest("[data-popup-buy-passes]")){g?.closePopup(),ee("rewards"),yt("topup");return}if(t.closest("[data-popup-suggest-spot]")){g?.closePopup(),ma("community"),re(!0);return}let v=t.closest("[data-popup-reveal-request]");if(v){let p=Number(v.dataset.popupRevealRequest),b=o.points_of_interest.find(F=>F.point_of_interest_id===p),H=mt.get(p);b&&H&&(o.selected_poi_id=p,D(),H.setPopupContent(ft(b,!0)),H.getPopup()?.update());return}let y=t.closest("[data-verdict-choice]");if(y){let p=y.dataset.verdictChoice??"";o.selected_scout_verdict=o.selected_scout_verdict===p?"":p,document.querySelectorAll("[data-verdict-choice]").forEach(b=>{b.classList.toggle("is_selected",b.dataset.verdictChoice===o.selected_scout_verdict)});return}let h=t.closest("[data-toggle-star-id]");if(h){let p=Number(h.dataset.toggleStarId);o.starred_spot_ids=Bn(p);let b=o.starred_spot_ids.includes(p);h.dataset.popupStarButton==="true"&&(h.textContent=b?"\u2605 Starred":"\u2606 Star"),da(),D();return}let T=t.closest("[data-starred-select-id]");if(T){let p=Number(T.dataset.starredSelectId),b=o.points_of_interest.find(H=>H.point_of_interest_id===p);b?pt(p,b.latitude,b.longitude):ht(p,!0);return}let M=t.closest("[data-mobile-starred-id]");if(M){let p=Number(M.dataset.mobileStarredId),b=Number(M.dataset.mobileStarredLat),H=Number(M.dataset.mobileStarredLng);n("mobile_starred_quick_popover").hidden=!0,n("mobile_starred_quick_button").setAttribute("aria-expanded","false"),p>0&&Number.isFinite(b)&&Number.isFinite(H)&&pt(p,b,H);return}let q=t.closest("[data-route-origin-lat]");if(q){let p=Number(q.dataset.routeOriginLat),b=Number(q.dataset.routeOriginLng),H=q.dataset.routeOriginLabel??"Selected start";Number.isFinite(p)&&Number.isFinite(b)&&Lt(p,b,H);return}let S=t.closest("[data-route-step-lat]");if(S){let p=Number(S.dataset.routeStepLat),b=Number(S.dataset.routeStepLng);Number.isFinite(p)&&Number.isFinite(b)&&g&&g.setView([p,b],Math.max(g.getZoom(),17));return}t.closest("#route_origin_search_shell")||(n("route_origin_results_dropdown").hidden=!0);let _e=t.closest("[data-search-lat]");if(_e){let p=Number(_e.dataset.searchLat),b=Number(_e.dataset.searchLng);n("search_results_dropdown").hidden=!0,document.body.classList.remove("is_mobile_search_open"),n("mobile_search_toggle_button").setAttribute("aria-expanded","false"),o.active_tab==="scout"&&o.is_scout_on_duty&&g?g.setView([p,b],15):await ca(p,b,!0);return}!t.closest("#floating_search_shell")&&!t.closest("#mobile_search_toggle_button")&&(n("search_results_dropdown").hidden=!0,document.body.classList.remove("is_mobile_search_open"),n("mobile_search_toggle_button").setAttribute("aria-expanded","false")),!t.closest("#restricted_legend_pill")&&!t.closest("#mobile_zone_legend_toggle_button")&&(n("restricted_legend_pill").classList.remove("is_mobile_open"),n("mobile_zone_legend_toggle_button").setAttribute("aria-expanded","false")),!t.closest("#mobile_starred_quick_popover")&&!t.closest("#mobile_starred_quick_button")&&(n("mobile_starred_quick_popover").hidden=!0,n("mobile_starred_quick_button").setAttribute("aria-expanded","false"));let x=t.closest("[data-legal-doc]");if(x){Za(x.dataset.legalDoc);return}let O=t.closest("[data-district-filter]");if(O){o.selected_district=O.dataset.districtFilter??"All",ua(),ie();return}let z=t.closest("[data-popup-request-spot-id]");if(z){let p=Number(z.dataset.popupRequestSpotId);g?.closePopup(),ht(p,!1),ee("requester");return}let oe=t.closest("[data-route-lat]");if(oe){g?.closePopup(),await zn(Number(oe.dataset.routeLat),Number(oe.dataset.routeLng),oe.dataset.routeName??"spot");return}let G=t.closest("[data-focus-poi-id]");if(G){let p=Number(G.dataset.focusPoiId),b=Number(G.dataset.focusLat),H=Number(G.dataset.focusLng);p>0&&Number.isFinite(b)&&Number.isFinite(H)&&pt(p,b,H);return}let I=t.closest("[data-claim-id]");if(I){if(I.disabled)return;let p=I.textContent??"Claim";I.disabled=!0,I.textContent="Claiming...";try{let b=I.dataset.claimLat!==void 0?Number(I.dataset.claimLat):void 0,H=I.dataset.claimLng!==void 0?Number(I.dataset.claimLng):void 0,F=await ha(b,H);o.user?.is_admin||ne(F,!1);let Tt=await cn({recon_request_id:Number(I.dataset.claimId),scout_latitude:F.latitude,scout_longitude:F.longitude,gps_accuracy_meters:F.accuracy_meters});g?.closePopup(),f("Check claimed \u2014 5 minutes to record"),await E(),await je(),ee("scout");let Q=o.scout_assignments.find(ya=>ya.recon_request_id===Tt.recon_request_id);Q&&(o.user?.is_admin?g?.setView([Q.latitude,Q.longitude],16):await zn(Q.latitude,Q.longitude,Q.location_name))}catch(b){f(b instanceof Error?b.message:"Claim failed.",!0)}finally{I.disabled=!1,I.textContent=p}return}let ce=t.closest("[data-open-camera-id]");if(ce){await Va(Number(ce.dataset.openCameraId),ce.dataset.cameraTag??"queue_length",ce.dataset.cameraVantage??"",ce.dataset.cameraNote??"");return}let ue=t.closest("[data-guard-cancel-id]");if(ue){if(ue.disabled)return;ue.disabled=!0;try{let p=await Ht(Number(ue.dataset.guardCancelId));f(p.message),await E()}catch(p){f(p instanceof Error?p.message:"Cancel failed.",!0)}finally{ue.disabled=!1}return}let A=t.closest("[data-watch-clip-id]");if(A){let p=Number(A.dataset.watchClipId);o.active_review_request_id=p,n("video_review_heading").textContent=A.dataset.watchClipTitle??"Live clip";let b=A.dataset.watchAiSummary??"",H=A.dataset.watchVerdict??"",F=[H?`Scout verdict: ${H}`:"",b,"Muted, faces blurred, 24h TTL"].filter(Boolean);n("video_review_ai_summary").textContent=F.join(" \u2014 ");let Tt=n("blurred_review_video_player");Tt.src=`/api/stream_blurred_recon_video.php?recon_request_id=${p}&t=${Date.now()}`,n("video_review_controls_block").hidden=A.dataset.watchClipStatus!=="submitted";let Q=n("video_review_overlay");Q.hidden=!1,j(Q,n("close_video_review_button"));return}let Ee=t.closest("[data-redeem-type]");if(Ee){let p=n("reward_mobile_number_input").value.trim();try{let b=await pn({redemption_type:Ee.dataset.redeemType,reward_label:Ee.dataset.redeemLabel??"",recipient_mobile_number:p});f(b.voucher_code?`Redeemed! Code: ${b.voucher_code}`:b.message),await E()}catch(b){f(b instanceof Error?b.message:"Redemption failed.",!0)}return}let de=t.closest("[data-copy-code]");if(de){let p=de.dataset.copyCode??"";await navigator.clipboard?.writeText(p).catch(()=>{}),f(`Copied ${p}`);return}let Te=t.closest("[data-review-topup-id]");if(Te){try{await U({action:"review_pass_topup",topup_id:Number(Te.dataset.reviewTopupId),decision:Te.dataset.decision}),f("Top-up reviewed"),await E()}catch(p){f(p instanceof Error?p.message:"Review failed.",!0)}return}let Me=t.closest("[data-review-suggestion-id]");if(Me){try{await U({action:"review_spot_suggestion",suggestion_id:Number(Me.dataset.reviewSuggestionId),decision:Me.dataset.decision}),f("Spot suggestion reviewed"),await E()}catch(p){f(p instanceof Error?p.message:"Review failed.",!0)}return}let k=t.closest("[data-resolve-dispute-id]");if(k){try{await U({action:"resolve_dispute",recon_request_id:Number(k.dataset.resolveDisputeId),resolution:k.dataset.resolution}),f("Dispute resolved"),await E()}catch(p){f(p instanceof Error?p.message:"Resolve failed.",!0)}return}let $=t.closest("[data-fulfill-load-id]");if($){let p=Number($.dataset.fulfillLoadId),b=document.getElementById(`panel_load_ref_${p}`),H=b?.value.trim()??"";if(!H){f("Enter the telco load reference number first.",!0),b?.focus();return}try{await U({action:"fulfill_load_redemption",redemption_id:p,external_fulfillment_reference:H}),f("Prepaid load marked sent"),await E()}catch(F){f(F instanceof Error?F.message:"Update failed.",!0)}}});document.querySelectorAll(".dialog_backdrop").forEach(e=>{e.addEventListener("click",t=>{t.target===e&&(e.id==="camera_studio_overlay"?Re():e.id==="auth_modal_overlay"?Ve():e.id==="legal_doc_overlay"?sn():e.id==="video_review_overlay"?Ze():e.id==="shared_sighting_overlay"?Et():e.hidden=!0)})});document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(Ie){Be(!1);return}if(Re(),!n("shared_sighting_overlay").hidden){Et();return}if(!n("legal_doc_overlay").hidden){sn();return}if(!n("settings_drawer_backdrop").hidden){re(!1);return}if(N?.is_dashboard_open()){N.close_dashboard();return}if(!n("auth_modal_overlay").hidden){Ve();return}Ze()});document.documentElement.classList.contains("is_restoring_app_session")||Qn();we=wn(n("right_side_panel"),n("mobile_sheet_snap_button"),n("workspace_sheet_header"),()=>le(!1));yn();Yt(o.theme_mode);Ae(o.map_layer,!1);le(window.innerWidth>860);"serviceWorker"in navigator&&window.addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js").then(e=>{lt=e}).catch(()=>{})});E().then(()=>{Qa()});navigator.permissions&&navigator.geolocation&&navigator.permissions.query({name:"geolocation"}).then(e=>{e.state==="granted"&&o.authenticated&&Ne().then(t=>ne(t,!1)).catch(()=>{})}).catch(()=>{});

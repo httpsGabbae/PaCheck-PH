@@ -61,4 +61,24 @@ if ($update_action === 'change_password') {
     ]);
 }
 
+if ($update_action === 'update_heat_presence_preference') {
+    ensure_heat_presence_column_exists($database_connection);
+    $share_presence_flag = !empty($request_data['share_coarse_heat_presence']) ? 1 : 0;
+    $update_presence_query = $database_connection->prepare(
+        'UPDATE user_accounts SET share_coarse_heat_presence = :share_flag WHERE user_id = :user_id'
+    );
+    $update_presence_query->execute([
+        ':share_flag' => $share_presence_flag,
+        ':user_id' => $current_user_id,
+    ]);
+
+    send_json_response([
+        'status' => 'updated',
+        'share_coarse_heat_presence' => $share_presence_flag === 1,
+        'message' => $share_presence_flag === 1
+            ? 'Coarse ~1 km Scout Heat Zone presence enabled.'
+            : 'Coarse Scout Heat Zone presence paused.',
+    ]);
+}
+
 send_json_response(['error' => 'Unknown profile action.'], 422);

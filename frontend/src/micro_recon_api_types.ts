@@ -30,6 +30,16 @@ export interface SpotOpenTaskSummary {
   is_own_request: boolean;
 }
 
+export interface FreshSightingPreview {
+  recon_request_id: number;
+  location_name: string;
+  recon_tag: ReconTag;
+  scout_quick_verdict: string;
+  submitted_at: string;
+  minutes_ago: number;
+  ai_match_status?: string | null;
+}
+
 export interface CustomPinnedLocation {
   latitude: number;
   longitude: number;
@@ -38,6 +48,7 @@ export interface CustomPinnedLocation {
   exterior_vantage_note: string;
   verified_by?: string;
   ai_reason?: string;
+  fresh_sighting?: FreshSightingPreview | null;
 }
 
 export type RestrictedZoneKind = 'restricted' | 'private';
@@ -62,9 +73,47 @@ export type CustomPinValidationResult =
     };
 
 export interface LatestSpotSighting {
+  recon_request_id?: number;
   recon_tag: ReconTag;
   scout_quick_verdict: string;
   submitted_at: string;
+  minutes_ago?: number;
+  is_fresh_clip?: boolean;
+  ai_match_status?: string | null;
+}
+
+export interface GuestLiveSightingPreview {
+  sighting_id: number;
+  location_name: string;
+  district_label: string;
+  approx_latitude: number;
+  approx_longitude: number;
+  recon_tag: ReconTag;
+  scout_quick_verdict: string;
+  submitted_at: string;
+  minutes_ago: number;
+  expires_at: string;
+}
+
+export interface ActiveScoutHeatZoneCell {
+  cell_id: string;
+  center_latitude: number;
+  center_longitude: number;
+  radius_meters: number;
+  activity_level: 'active' | 'busy';
+}
+
+export interface SharedSightingPreviewResponse {
+  sighting_id: number;
+  location_name: string;
+  district_label: string;
+  recon_tag: ReconTag;
+  scout_quick_verdict: string;
+  submitted_at: string;
+  minutes_ago: number;
+  expires_at: string;
+  requires_sign_in_for_video: boolean;
+  can_watch_video: boolean;
 }
 
 export interface ApprovedPointOfInterest {
@@ -99,6 +148,7 @@ export interface UserAccountSnapshot {
   scout_approved_streak_count: number;
   total_approved_clips: number;
   is_scout_on_duty: boolean;
+  share_coarse_heat_presence?: boolean;
   is_admin: boolean;
   created_at?: string;
 }
@@ -266,6 +316,29 @@ export interface GpsCoordinateFix {
   longitude: number;
   accuracy_meters: number;
   is_simulated: boolean;
+}
+
+export type DirectionsTravelMode = 'walking' | 'driving' | 'motorcycle';
+
+export interface RouteManeuverStep {
+  instruction: string;
+  distance_meters: number;
+  duration_seconds: number;
+  latitude: number;
+  longitude: number;
+}
+
+export interface DirectionsRouteResponse {
+  route_available: boolean;
+  provider: 'valhalla_osm' | 'mapbox' | 'fallback_direct';
+  fallback_reason?: 'route_exceeds_free_distance_limit' | 'monthly_cap_reached' | 'provider_unavailable';
+  travel_mode: DirectionsTravelMode;
+  distance_meters: number;
+  duration_seconds: number;
+  geometry_lat_lng: Array<[number, number]>;
+  first_step_instruction: string;
+  turn_by_turn_steps: RouteManeuverStep[];
+  monthly_quota_remaining: number;
 }
 
 export interface UploadVideoResponse {

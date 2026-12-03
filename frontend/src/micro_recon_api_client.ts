@@ -1,12 +1,17 @@
 import type {
   AccountActivityResponse,
+  ActiveScoutHeatZoneCell,
   AdminDashboardResponse,
   ApprovedPointOfInterest,
   CustomPinValidationResult,
+  DirectionsRouteResponse,
+  DirectionsTravelMode,
   DisputeReason,
+  GuestLiveSightingPreview,
   NearbyOpenReconRequest,
   ReconTag,
   RestrictedZoneBox,
+  SharedSightingPreviewResponse,
   UploadVideoResponse,
 } from './micro_recon_api_types.js';
 
@@ -66,6 +71,8 @@ async function send_typed_json_request<ResponseShape>(
 export function fetch_approved_points_of_interest(): Promise<{
   points_of_interest: ApprovedPointOfInterest[];
   restricted_zones?: RestrictedZoneBox[];
+  guest_live_sightings?: GuestLiveSightingPreview[];
+  active_scout_heat_zones?: ActiveScoutHeatZoneCell[];
   mapbox_access_token?: string;
 }> {
   return send_typed_json_request('/api/list_active_points_of_interest.php');
@@ -245,12 +252,32 @@ export function fetch_admin_dashboard_overview_and_logs(): Promise<AdminDashboar
 }
 
 export function update_user_profile_or_password(payload: {
-  action: 'update_display_name' | 'change_password';
+  action: 'update_display_name' | 'change_password' | 'update_heat_presence_preference';
   display_name?: string;
   current_password?: string;
   new_password?: string;
-}): Promise<{ status: string; message: string; display_name?: string }> {
+  share_coarse_heat_presence?: boolean;
+}): Promise<{ status: string; message: string; display_name?: string; share_coarse_heat_presence?: boolean }> {
   return send_typed_json_request('/api/update_user_profile_and_password.php', 'POST', payload);
+}
+
+export function convert_scout_points_to_check_passes(pass_count: number): Promise<{
+  status: string;
+  passes_added: number;
+  points_spent: number;
+  check_pass_balance: number;
+  earned_reward_points: number;
+  message: string;
+}> {
+  return send_typed_json_request('/api/convert_scout_points_to_check_passes.php', 'POST', {
+    pass_count,
+  });
+}
+
+export function fetch_shared_sighting_preview(sighting_id: number): Promise<SharedSightingPreviewResponse> {
+  return send_typed_json_request(
+    `/api/get_shared_sighting_preview.php?sighting_id=${encodeURIComponent(String(sighting_id))}`
+  );
 }
 
 export function submit_gcash_pass_bundle_topup(payload: {
@@ -268,4 +295,14 @@ export function submit_community_outdoor_spot_suggestion(payload: {
   longitude: number;
 }): Promise<{ status: string; suggestion_id: number; message: string }> {
   return send_typed_json_request('/api/submit_community_outdoor_spot_suggestion.php', 'POST', payload);
+}
+
+export function fetch_capped_directions_route(payload: {
+  origin_latitude: number;
+  origin_longitude: number;
+  destination_latitude: number;
+  destination_longitude: number;
+  travel_mode: DirectionsTravelMode;
+}): Promise<DirectionsRouteResponse> {
+  return send_typed_json_request('/api/get_capped_directions_route.php', 'POST', payload);
 }
