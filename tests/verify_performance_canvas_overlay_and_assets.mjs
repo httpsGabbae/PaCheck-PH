@@ -29,9 +29,18 @@ let total_png_bytes = 0;
 for (const filename of brand_png_files) {
   const full_path = path.join(web_assets_dir, filename);
   assert.ok(existsSync(full_path), `Brand asset exists in public/web_assets: ${filename}`);
-  const file_bytes = statSync(full_path).size;
+  const png_bytes = readFileSync(full_path);
+  const file_bytes = png_bytes.length;
   total_png_bytes += file_bytes;
   assert.ok(file_bytes <= 16 * 1024, `${filename} must be <= 16 KB (got ${file_bytes} bytes)`);
+  // Verify PNG header preserves transparency (color type 4/6 alpha channel OR indexed tRNS chunk)
+  const png_color_type = png_bytes[25];
+  const has_alpha_channel = png_color_type === 4 || png_color_type === 6;
+  const has_transparency_chunk = png_bytes.includes(Buffer.from('tRNS', 'ascii'));
+  assert.ok(
+    has_alpha_channel || has_transparency_chunk,
+    `${filename} must preserve PNG transparency (got opaque color type ${png_color_type} without tRNS)`
+  );
 }
 assert.ok(total_png_bytes <= 45 * 1024, `Combined brand PNG payload must be <= 45 KB (got ${total_png_bytes} bytes)`);
 

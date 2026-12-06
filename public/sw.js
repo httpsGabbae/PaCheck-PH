@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'pacheck-ph-static-v1';
+const CACHE_VERSION = 'pacheck-ph-static-v2';
 const STATIC_PRECACHE_URLS = [
   '/manifest.webmanifest',
   '/web_assets/pacheck_ph_favicon_icon.png',
