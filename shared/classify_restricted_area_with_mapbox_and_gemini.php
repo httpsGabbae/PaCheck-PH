@@ -50,6 +50,26 @@ function load_external_api_keys_config(): array
     }
 
     $contact_email = trim((string)(getenv('PCPH_CONTACT_EMAIL') ?: ($file_values['contact_email'] ?? 'support@pacheck.ph')));
+    $semaphore_api_key = trim((string)(getenv('PCPH_SEMAPHORE_API_KEY') ?: ($file_values['semaphore_api_key'] ?? '')));
+    $semaphore_sender_name = trim((string)(getenv('PCPH_SEMAPHORE_SENDER_NAME') ?: ($file_values['semaphore_sender_name'] ?? 'PaCheckPH')));
+    $android_sms_retriever_hash = trim((string)(getenv('PCPH_ANDROID_SMS_HASH') ?: ($file_values['android_sms_retriever_hash'] ?? '')));
+    $play_integrity_env = trim((string)(getenv('PCPH_PLAY_INTEGRITY_ENABLED') ?: ''));
+    $play_integrity_enabled = $play_integrity_env !== ''
+        ? in_array(strtolower($play_integrity_env), ['1', 'true', 'yes'], true)
+        : !empty($file_values['play_integrity_enabled']);
+    $play_integrity_package_name = trim((string)(getenv('PCPH_PLAY_INTEGRITY_PACKAGE') ?: ($file_values['play_integrity_package_name'] ?? 'ph.pacheck.app')));
+    $google_service_account_json_path = trim((string)(getenv('PCPH_GOOGLE_SERVICE_ACCOUNT_JSON') ?: ($file_values['google_service_account_json_path'] ?? '')));
+    $fcm_project_id = trim((string)(getenv('PCPH_FCM_PROJECT_ID') ?: ($file_values['fcm_project_id'] ?? '')));
+
+    $trust_cloudflare_env = trim((string)(getenv('PCPH_TRUST_CLOUDFLARE_HEADER') ?: ''));
+    $trust_cloudflare_header = $trust_cloudflare_env !== ''
+        ? in_array(strtolower($trust_cloudflare_env), ['1', 'true', 'yes'], true)
+        : !empty($file_values['trust_cloudflare_header']);
+
+    $fcm_dispatch_env = trim((string)(getenv('PCPH_FCM_DISPATCH_ENABLED') ?: ''));
+    $fcm_dispatch_enabled = $fcm_dispatch_env !== ''
+        ? in_array(strtolower($fcm_dispatch_env), ['1', 'true', 'yes'], true)
+        : !empty($file_values['fcm_dispatch_enabled']);
 
     $cached_config = [
         'app_env' => $app_env_value !== '' ? $app_env_value : 'production',
@@ -62,7 +82,16 @@ function load_external_api_keys_config(): array
         'mapbox_server_token' => $mapbox_server_token !== '' ? $mapbox_server_token : $mapbox_legacy_token,
         'mapbox_permanent_geocoding' => $mapbox_permanent_geocoding,
         'trusted_proxy_ips' => $trusted_proxy_ips,
+        'trust_cloudflare_header' => $trust_cloudflare_header,
         'contact_email' => $contact_email !== '' ? $contact_email : 'support@pacheck.ph',
+        'semaphore_api_key' => $semaphore_api_key,
+        'semaphore_sender_name' => $semaphore_sender_name !== '' ? $semaphore_sender_name : 'PaCheckPH',
+        'android_sms_retriever_hash' => $android_sms_retriever_hash,
+        'play_integrity_enabled' => $play_integrity_enabled,
+        'play_integrity_package_name' => $play_integrity_package_name !== '' ? $play_integrity_package_name : 'ph.pacheck.app',
+        'google_service_account_json_path' => $google_service_account_json_path,
+        'fcm_project_id' => $fcm_project_id,
+        'fcm_dispatch_enabled' => $fcm_dispatch_enabled,
     ];
 
     return $cached_config;

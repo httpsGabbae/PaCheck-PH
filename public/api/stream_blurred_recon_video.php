@@ -3,13 +3,40 @@ declare(strict_types=1);
 
 require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_user.php';
 
-$current_user = require_authenticated_user($database_connection);
-run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
-
 $recon_request_id = (int)($_GET['recon_request_id'] ?? 0);
+$raw_share_token = trim((string)($_GET['share_token'] ?? ''));
 if ($recon_request_id <= 0) {
     send_json_response(['error' => 'Missing check ID.'], 422);
 }
+
+$authorized_via_share_token = false;
+$current_user = null;
+if ($raw_share_token !== '' && preg_match('/^[a-f0-9]{48}$/i', $raw_share_token)) {
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $share_lookup = $database_connection->prepare("
+        SELECT share_link_id
+        FROM temporary_clip_share_links
+        WHERE share_token_hash = :token_hash
+          AND recon_request_id = :recon_request_id
+          AND revoked_at IS NULL
+          AND expires_at > :current_time
+        LIMIT 1
+    ");
+    $share_lookup->execute([
+        ':token_hash' => hash('sha256', $raw_share_token),
+        ':recon_request_id' => $recon_request_id,
+        ':current_time' => date('Y-m-d H:i:s'),
+    ]);
+    $authorized_via_share_token = (bool)$share_lookup->fetch();
+}
+
+if (!$authorized_via_share_token) {
+    $current_user = require_authenticated_user($database_connection);
+}
+if (session_status() === PHP_SESSION_ACTIVE) {
+    session_write_close();
+}
+run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
 $video_lookup_query = $database_connection->prepare("
     SELECT recon_request_id, requester_user_id, claimed_by_scout_id, request_status,
@@ -24,14 +51,24 @@ if (!$recon_record || empty($recon_record['blurred_video_filename'])) {
     send_json_response(['error' => 'Clip not found or already deleted after 24 hours.'], 404);
 }
 
-$current_user_id = (int)$current_user['user_id'];
-$is_admin_user = (int)$current_user['is_admin'] === 1;
-$is_authorized_viewer = $is_admin_user
-    || (int)$recon_record['requester_user_id'] === $current_user_id
-    || (int)$recon_record['claimed_by_scout_id'] === $current_user_id;
+if (!$authorized_via_share_token) {
+    $current_user_id = (int)$current_user['user_id'];
+    $is_admin_user = (int)$current_user['is_admin'] === 1;
+    $is_authorized_viewer = $is_admin_user
+        || (int)$recon_record['requester_user_id'] === $current_user_id
+        || (int)$recon_record['claimed_by_scout_id'] === $current_user_id;
 
-if (!$is_authorized_viewer) {
-    send_json_response(['error' => 'You are not allowed to view this clip.'], 403);
+    if (!$is_authorized_viewer) {
+        send_json_response(['error' => 'You are not allowed to view this clip.'], 403);
+    }
+
+    $scout_contributor_id = isset($recon_record['claimed_by_scout_id']) ? (int)$recon_record['claimed_by_scout_id'] : 0;
+    if (!$is_admin_user && $scout_contributor_id > 0 && $scout_contributor_id !== $current_user_id) {
+        $blocked_ids = load_blocked_user_ids_for_viewer($database_connection, $current_user_id);
+        if (in_array($scout_contributor_id, $blocked_ids, true)) {
+            send_json_response(['error' => 'This clip is hidden because you blocked this contributor.'], 403);
+        }
+    }
 }
 
 if ((string)$recon_record['video_expires_at'] <= date('Y-m-d H:i:s')) {

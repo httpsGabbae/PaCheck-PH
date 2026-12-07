@@ -57,6 +57,23 @@ if ((int)$uploaded_video['size'] <= 1024 || (int)$uploaded_video['size'] > $max_
     send_json_response(['error' => 'Video size must be between 1 KB and 4 MB.'], 422);
 }
 
+$tmp_upload_path = (string)$uploaded_video['tmp_name'];
+$detected_mime_type = '';
+if (function_exists('finfo_open')) {
+    $file_info_handle = @finfo_open(FILEINFO_MIME_TYPE);
+    if ($file_info_handle !== false) {
+        $detected_mime_type = strtolower((string)@finfo_file($file_info_handle, $tmp_upload_path));
+        @finfo_close($file_info_handle);
+    }
+}
+$file_magic_header = (string)@file_get_contents($tmp_upload_path, false, null, 0, 16);
+$has_mp4_or_webm_magic = (strlen($file_magic_header) >= 8 && substr($file_magic_header, 4, 4) === 'ftyp')
+    || str_starts_with($file_magic_header, "\x1A\x45\xDF\xA3");
+$allowed_video_mimes = ['video/mp4', 'video/webm', 'video/x-matroska', 'video/quicktime'];
+if (!in_array($detected_mime_type, $allowed_video_mimes, true) && !$has_mp4_or_webm_magic) {
+    send_json_response(['error' => 'Only valid MP4 or WebM video recordings are accepted.'], 422);
+}
+
 $is_local_dev = is_local_development_environment();
 // shortcut: allow up to 500m desktop Wi-Fi geolocation accuracy strictly when PCPH_APP_ENV=local; keep strict 100m GPS accuracy in production.
 $max_allowed_gps_accuracy_meters = $is_local_dev ? 500 : 100;
@@ -83,8 +100,8 @@ $lookup_claim_query->execute([
 ]);
 $active_claim = $lookup_claim_query->fetch();
 
-if (!$active_claim) {
-    send_json_response(['error' => 'Claimed check is no longer active.'], 409);
+if (!$active_claim || (string)$active_claim['claim_expires_at'] <= $current_manila_time) {
+    send_json_response(['error' => 'Claimed check is no longer active or its upload timer expired.'], 409);
 }
 
 if (!hash_equals((string)$active_claim['recording_session_token'], $recording_session_token)) {
@@ -95,20 +112,23 @@ if ((string)$active_claim['recording_token_expires_at'] < $current_manila_time) 
     send_json_response(['error' => '60-second live capture window expired. Record a fresh clip.'], 403);
 }
 
-if (!$is_admin_user) {
+$upload_distance_from_spot_meters = null;
+if ($scout_latitude !== null && $scout_longitude !== null) {
     $distance_meters = calculate_distance_in_meters(
         (float)$scout_latitude,
         (float)$scout_longitude,
         (float)$active_claim['latitude'],
         (float)$active_claim['longitude']
     );
-    if ($distance_meters > (int)$active_claim['allowed_radius_meters']) {
+    $upload_distance_from_spot_meters = (int)round($distance_meters);
+    if (!$is_admin_user && $distance_meters > (int)$active_claim['allowed_radius_meters']) {
         send_json_response(['error' => 'You moved outside the approved spot radius before uploading.'], 403);
     }
 }
 
 $unique_file_id = bin2hex(random_bytes(12));
 $temporary_raw_video_path = $raw_uploads_directory . '/raw_' . $unique_file_id . '.bin';
+$temporary_stderr_log_path = $raw_uploads_directory . '/stderr_' . $unique_file_id . '.log';
 $final_blurred_filename = 'recon_' . $recon_request_id . '_' . $unique_file_id . '.mp4';
 $final_blurred_video_path = $blurred_videos_directory . '/' . $final_blurred_filename;
 
@@ -164,7 +184,7 @@ try {
     $descriptor_spec = [
         0 => ['pipe', 'r'],
         1 => ['pipe', 'w'],
-        2 => ['pipe', 'w'],
+        2 => ['file', $temporary_stderr_log_path, 'w'],
     ];
     $worker_process = proc_open($command_arguments, $descriptor_spec, $worker_pipes);
     if (!is_resource($worker_process)) {
@@ -173,16 +193,17 @@ try {
 
     fclose($worker_pipes[0]);
     $worker_stdout = stream_get_contents($worker_pipes[1]);
-    $worker_stderr = stream_get_contents($worker_pipes[2]);
     fclose($worker_pipes[1]);
-    fclose($worker_pipes[2]);
     proc_close($worker_process);
 
     $worker_result = json_decode(trim((string)$worker_stdout), true);
 } finally {
-    // Always delete raw unblurred video immediately (RA 10173 data minimization).
+    // Always delete raw unblurred video and stderr scratch file immediately (RA 10173 data minimization).
     if (is_file($temporary_raw_video_path)) {
         @unlink($temporary_raw_video_path);
+    }
+    if (is_file($temporary_stderr_log_path)) {
+        @unlink($temporary_stderr_log_path);
     }
     $database_connection = open_micro_recon_sqlite_connection($sqlite_database_path);
 }
@@ -198,6 +219,7 @@ if (!is_array($worker_result) || ($worker_result['status'] ?? '') !== 'approved'
     if (str_starts_with($rejection_reason, 'explicit_content_detected')) {
         $suspend_query = $database_connection->prepare('UPDATE user_accounts SET is_account_suspended = 1 WHERE user_id = :user_id');
         $suspend_query->execute([':user_id' => $scout_user_id]);
+        revoke_all_mobile_auth_tokens_for_user($database_connection, $scout_user_id, null);
         $reopen_query = $database_connection->prepare("
             UPDATE recon_requests
             SET request_status = 'open', claimed_by_scout_id = NULL, claimed_at = NULL, claim_expires_at = NULL,
@@ -254,6 +276,7 @@ $mark_submitted_query = $database_connection->prepare("
         ai_match_score = :ai_match_score,
         ai_match_summary = :ai_match_summary,
         device_orientation_delta_degrees = :orientation_delta,
+        recording_distance_meters = :recording_distance_meters,
         processing_started_at = NULL,
         recording_session_token = NULL,
         recording_token_expires_at = NULL,
@@ -268,9 +291,16 @@ $mark_submitted_query->execute([
     ':ai_match_score' => $ai_match_score,
     ':ai_match_summary' => $ai_match_summary,
     ':orientation_delta' => $orientation_delta,
+    ':recording_distance_meters' => $upload_distance_from_spot_meters,
     ':submitted_at' => $submitted_at_time,
     ':recon_request_id' => $recon_request_id,
 ]);
+if ($mark_submitted_query->rowCount() !== 1) {
+    if (is_file($final_blurred_video_path)) {
+        @unlink($final_blurred_video_path);
+    }
+    send_json_response(['error' => 'Upload timed out or this check was reassigned while processing. Please retry.'], 409);
+}
 
 send_json_response([
     'status' => 'submitted',

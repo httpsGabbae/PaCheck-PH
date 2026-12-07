@@ -11,11 +11,25 @@ $request_data = read_json_request_body();
 $auth_action = trim((string)($request_data['action'] ?? 'login'));
 
 if ($auth_action === 'logout') {
-    require_valid_csrf_and_origin_for_post(true, isset($_SESSION['authenticated_user_id']));
-    $_SESSION = [];
-    session_destroy();
+    $resolved_user_id = resolve_authenticated_user_id_from_session_or_bearer($database_connection);
+    require_valid_csrf_and_origin_for_post(true, isset($_SESSION['authenticated_user_id']) && ($GLOBALS['pcph_request_auth_mode'] ?? '') !== 'bearer');
+    revoke_active_mobile_auth_token($database_connection);
+    $push_token_to_clear = trim((string)($request_data['fcm_registration_token'] ?? ''));
+    if ($resolved_user_id !== null && $push_token_to_clear !== '') {
+        ensure_mobile_support_tables_exist($database_connection);
+        $database_connection->prepare('DELETE FROM mobile_push_tokens WHERE user_id = :user_id AND fcm_registration_token = :token')
+            ->execute([':user_id' => $resolved_user_id, ':token' => $push_token_to_clear]);
+    }
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        $_SESSION = [];
+        session_destroy();
+    }
     send_json_response(['status' => 'signed_out']);
 }
+
+$client_type = trim((string)($request_data['client_type'] ?? 'web'));
+$device_label = trim((string)($request_data['device_label'] ?? 'Android'));
+$should_issue_mobile_tokens = ($client_type === 'android_mobile');
 
 require_valid_csrf_and_origin_for_post(true, false);
 
@@ -31,8 +45,8 @@ if (!$is_fixed_admin_login && !preg_match('/^09\d{9}$/', $mobile_number)) {
     send_json_response(['error' => 'Enter a valid 11-digit Philippine mobile number starting with 09.'], 422);
 }
 
-if (strlen($raw_password) < 6) {
-    send_json_response(['error' => 'Password must be at least 6 characters long.'], 422);
+if (strlen($raw_password) < 6 || strlen($raw_password) > 72) {
+    send_json_response(['error' => 'Password must be between 6 and 72 characters long.'], 422);
 }
 
 $current_manila_time = date('Y-m-d H:i:s');
@@ -100,14 +114,22 @@ if ($auth_action === 'register') {
     $_SESSION['authenticated_user_id'] = $new_user_id;
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
-    send_json_response([
+    $register_payload = [
         'status' => 'registered',
         'user_id' => $new_user_id,
         'display_name' => $display_name,
         'check_pass_balance' => $starting_beta_passes,
         'earned_reward_points' => 0,
         'csrf_token' => $_SESSION['csrf_token'],
-    ], 201);
+    ];
+    if ($should_issue_mobile_tokens) {
+        $register_payload['mobile_tokens'] = issue_mobile_access_and_refresh_tokens(
+            $database_connection,
+            $new_user_id,
+            $device_label
+        );
+    }
+    send_json_response($register_payload, 201);
 }
 
 $failed_login_account_bucket = 'login_fail_acct:' . $mobile_number;
@@ -154,7 +176,7 @@ session_regenerate_id(true);
 $_SESSION['authenticated_user_id'] = (int)$matched_user['user_id'];
 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
-send_json_response([
+$login_payload = [
     'status' => 'signed_in',
     'user_id' => (int)$matched_user['user_id'],
     'display_name' => $matched_user['display_name'],
@@ -162,4 +184,12 @@ send_json_response([
     'earned_reward_points' => (int)$matched_user['earned_reward_points'],
     'is_admin' => (int)$matched_user['is_admin'] === 1,
     'csrf_token' => $_SESSION['csrf_token'],
-]);
+];
+if ($should_issue_mobile_tokens) {
+    $login_payload['mobile_tokens'] = issue_mobile_access_and_refresh_tokens(
+        $database_connection,
+        (int)$matched_user['user_id'],
+        $device_label
+    );
+}
+send_json_response($login_payload);

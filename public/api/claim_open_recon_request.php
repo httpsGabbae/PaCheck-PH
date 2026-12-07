@@ -53,7 +53,7 @@ if (!$is_admin_user && $gps_accuracy_meters > $max_allowed_gps_accuracy_meters) 
 }
 
 $lookup_query = $database_connection->prepare("
-    SELECT r.recon_request_id, r.requester_user_id, r.request_status, r.request_expires_at,
+    SELECT r.recon_request_id, r.requester_user_id, r.parent_request_id, r.request_status, r.request_expires_at,
            p.location_name, p.exterior_vantage_note, p.latitude, p.longitude, p.allowed_radius_meters,
            req.last_ip_address AS requester_ip_address,
            req.device_fingerprint_hash AS requester_device_hash
@@ -70,6 +70,17 @@ if (!$target_request) {
 }
 if ((int)$target_request['requester_user_id'] === $scout_user_id) {
     send_json_response(['error' => 'You cannot claim your own live check request.'], 403);
+}
+$mutually_blocked_user_ids = load_mutually_blocked_user_ids($database_connection, $scout_user_id);
+if (in_array((int)$target_request['requester_user_id'], $mutually_blocked_user_ids, true)) {
+    send_json_response(['error' => 'You cannot claim requests from a blocked account.'], 403);
+}
+if (!empty($target_request['parent_request_id']) && !$is_admin_user) {
+    $parent_scout_check = $database_connection->prepare('SELECT claimed_by_scout_id FROM recon_requests WHERE recon_request_id = :parent_id');
+    $parent_scout_check->execute([':parent_id' => (int)$target_request['parent_request_id']]);
+    if ((int)$parent_scout_check->fetchColumn() === $scout_user_id) {
+        send_json_response(['error' => 'An independent Scout must record this second viewing angle.'], 403);
+    }
 }
 
 $scout_device_hash = (string)($current_user['device_fingerprint_hash'] ?? '');

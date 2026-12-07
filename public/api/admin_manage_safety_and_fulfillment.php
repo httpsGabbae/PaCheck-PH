@@ -145,6 +145,10 @@ if ($admin_action === 'resolve_dispute') {
             }
             $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
                 ->execute([':passes' => (int)$disputed_row['pass_cost_count'], ':uid' => (int)$disputed_row['requester_user_id']]);
+            if (!empty($disputed_row['claimed_by_scout_id'])) {
+                $database_connection->prepare('UPDATE user_accounts SET scout_approved_streak_count = 0 WHERE user_id = :scout_uid')
+                    ->execute([':scout_uid' => (int)$disputed_row['claimed_by_scout_id']]);
+            }
             $database_connection->prepare("
                 INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, created_at)
                 VALUES (:uid, 'check_pass', 'request_refund', :passes, :id, :created_at)
@@ -186,6 +190,75 @@ if ($admin_action === 'fulfill_load_redemption') {
         send_json_response(['error' => 'Pending load redemption not found.'], 404);
     }
     send_json_response(['status' => 'fulfilled', 'redemption_id' => $redemption_id]);
+}
+
+if ($admin_action === 'reject_load_redemption') {
+    $redemption_id = (int)($request_data['redemption_id'] ?? 0);
+    $rejection_reason = trim((string)($request_data['reason'] ?? 'Unable to complete load delivery'));
+    if ($redemption_id <= 0) {
+        send_json_response(['error' => 'Provide a valid redemption ID to reject.'], 422);
+    }
+
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $lookup_redemption = $database_connection->prepare("
+            SELECT redemption_id, scout_user_id, point_cost, reward_label
+            FROM reward_redemption_requests
+            WHERE redemption_id = :redemption_id AND fulfillment_status = 'pending'
+        ");
+        $lookup_redemption->execute([':redemption_id' => $redemption_id]);
+        $pending_redemption = $lookup_redemption->fetch();
+        if (!$pending_redemption) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Pending load redemption not found.'], 404);
+        }
+
+        $reject_query = $database_connection->prepare("
+            UPDATE reward_redemption_requests
+            SET fulfillment_status = 'rejected',
+                external_fulfillment_reference = :reason_note,
+                fulfilled_at = :resolved_at
+            WHERE redemption_id = :redemption_id AND fulfillment_status = 'pending'
+        ");
+        $reject_query->execute([
+            ':reason_note' => mb_substr($rejection_reason, 0, 80),
+            ':resolved_at' => $current_manila_time,
+            ':redemption_id' => $redemption_id,
+        ]);
+        if ($reject_query->rowCount() !== 1) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Redemption was already processed.'], 409);
+        }
+
+        $refund_points = (int)$pending_redemption['point_cost'];
+        $scout_uid = (int)$pending_redemption['scout_user_id'];
+        $database_connection->prepare('UPDATE user_accounts SET earned_reward_points = earned_reward_points + :points WHERE user_id = :uid')
+            ->execute([':points' => $refund_points, ':uid' => $scout_uid]);
+        $database_connection->prepare("
+            INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, external_payment_reference, created_at)
+            VALUES (:uid, 'scout_reward_points', 'redemption_refund', :points, :ref, :created_at)
+        ")->execute([
+            ':uid' => $scout_uid,
+            ':points' => $refund_points,
+            ':ref' => 'REDEMPTION_REJECT_' . $redemption_id,
+            ':created_at' => $current_manila_time,
+        ]);
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $reject_error) {
+        if ($database_connection->inTransaction()) {
+            $database_connection->exec('ROLLBACK');
+        }
+        send_json_response(['error' => 'Could not reject and refund load redemption.'], 500);
+    }
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'warning',
+        'admin_console',
+        "Load redemption #{$redemption_id} rejected and {$pending_redemption['point_cost']} pts refunded",
+        mb_substr($rejection_reason, 0, 120)
+    );
+    send_json_response(['status' => 'rejected', 'redemption_id' => $redemption_id]);
 }
 
 if ($admin_action === 'add_voucher_codes') {
@@ -432,6 +505,13 @@ if ($admin_action === 'toggle_user_suspension') {
     $database_connection->prepare('UPDATE user_accounts SET is_account_suspended = :suspended WHERE user_id = :user_id')
         ->execute([':suspended' => $should_suspend, ':user_id' => $target_user_id]);
 
+    if ($should_suspend === 1) {
+        revoke_all_mobile_auth_tokens_for_user($database_connection, $target_user_id, null);
+        ensure_mobile_support_tables_exist($database_connection);
+        $database_connection->prepare('DELETE FROM mobile_push_tokens WHERE user_id = :user_id')
+            ->execute([':user_id' => $target_user_id]);
+    }
+
     $status_verb = $should_suspend === 1 ? 'suspended' : 'restored';
     record_system_error_or_event_log(
         $database_connection,
@@ -463,6 +543,157 @@ if ($admin_action === 'toggle_spot_active') {
         "Spot #{$point_of_interest_id} " . ($is_active === 1 ? 'activated' : 'paused')
     );
     send_json_response(['status' => 'updated', 'point_of_interest_id' => $point_of_interest_id, 'is_active' => $is_active === 1]);
+}
+
+if ($admin_action === 'review_restricted_area_appeal') {
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $appeal_id = (int)($request_data['appeal_id'] ?? 0);
+    $decision = trim((string)($request_data['decision'] ?? ''));
+    $resolution_note = trim((string)($request_data['admin_resolution_note'] ?? ''));
+    if ($appeal_id <= 0 || !in_array($decision, ['approved_public', 'confirmed_restricted', 'confirmed_private'], true)) {
+        send_json_response(['error' => 'Provide valid appeal_id and decision (approved_public, confirmed_restricted, confirmed_private).'], 422);
+    }
+
+    $lookup_appeal = $database_connection->prepare('SELECT * FROM restricted_area_appeals WHERE appeal_id = :id');
+    $lookup_appeal->execute([':id' => $appeal_id]);
+    $appeal_row = $lookup_appeal->fetch();
+    if (!$appeal_row) {
+        send_json_response(['error' => 'Restricted-area appeal not found.'], 404);
+    }
+
+    $database_connection->prepare("
+        UPDATE restricted_area_appeals
+        SET appeal_status = :status,
+            reviewed_by_admin_id = :admin_id,
+            admin_resolution_note = :note,
+            reviewed_at = :reviewed_at
+        WHERE appeal_id = :id
+    ")->execute([
+        ':status' => $decision,
+        ':admin_id' => (int)$current_user['user_id'],
+        ':note' => mb_substr($resolution_note ?: "Reviewed as {$decision}", 0, 220),
+        ':reviewed_at' => $current_manila_time,
+        ':id' => $appeal_id,
+    ]);
+
+    $zone_is_allowed = $decision === 'approved_public';
+    $zone_kind = $decision === 'approved_public' ? 'public' : ($decision === 'confirmed_private' ? 'private' : 'restricted');
+    $zone_bounds = $zone_is_allowed
+        ? null
+        : build_bounds_from_radius_meters((float)$appeal_row['latitude'], (float)$appeal_row['longitude'], 35);
+    save_cached_restricted_area_verdict(
+        $database_connection,
+        (float)$appeal_row['latitude'],
+        (float)$appeal_row['longitude'],
+        $zone_is_allowed,
+        $zone_kind,
+        (string)$appeal_row['location_label'],
+        'Philippines',
+        $resolution_note ?: "Admin verified classification: {$zone_kind}",
+        $zone_bounds,
+        'admin_appeal_review'
+    );
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Restricted-area appeal #{$appeal_id} resolved as {$decision}",
+        (string)$appeal_row['location_label']
+    );
+    send_json_response(['status' => 'reviewed', 'appeal_id' => $appeal_id, 'decision' => $decision]);
+}
+
+if ($admin_action === 'manual_resolve_request') {
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $recon_request_id = (int)($request_data['recon_request_id'] ?? 0);
+    $resolution = trim((string)($request_data['resolution'] ?? ''));
+    $reason_note = trim((string)($request_data['reason'] ?? ''));
+    if ($recon_request_id <= 0 || !in_array($resolution, ['refund_and_expire', 'force_approve'], true) || mb_strlen($reason_note) < 5) {
+        send_json_response(['error' => 'Provide recon_request_id, resolution (refund_and_expire or force_approve), and a clear reason (5+ chars).'], 422);
+    }
+
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $req_lookup = $database_connection->prepare('SELECT * FROM recon_requests WHERE recon_request_id = :id');
+        $req_lookup->execute([':id' => $recon_request_id]);
+        $target_req = $req_lookup->fetch();
+        if (!$target_req || in_array((string)$target_req['request_status'], ['approved', 'expired', 'cancelled_unsafe'], true)) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Request not found or already in a final state.'], 409);
+        }
+
+        if ($resolution === 'refund_and_expire') {
+            $database_connection->prepare("
+                UPDATE recon_requests
+                SET request_status = 'expired', resolved_at = :now, withdrawal_reason = :reason
+                WHERE recon_request_id = :id
+            ")->execute([':now' => $current_manila_time, ':reason' => mb_substr($reason_note, 0, 80), ':id' => $recon_request_id]);
+            $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
+                ->execute([':passes' => (int)$target_req['pass_cost_count'], ':uid' => (int)$target_req['requester_user_id']]);
+            $database_connection->prepare("
+                INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, external_payment_reference, created_at)
+                VALUES (:uid, 'check_pass', 'request_refund', :passes, :id, :ref, :created_at)
+            ")->execute([
+                ':uid' => (int)$target_req['requester_user_id'],
+                ':passes' => (int)$target_req['pass_cost_count'],
+                ':id' => $recon_request_id,
+                ':ref' => 'ADMIN_MANUAL_RESOLVE',
+                ':created_at' => $current_manila_time,
+            ]);
+        } else {
+            if (empty($target_req['claimed_by_scout_id'])) {
+                $database_connection->exec('ROLLBACK');
+                send_json_response(['error' => 'Cannot force-approve a request with no assigned Scout.'], 422);
+            }
+            $database_connection->prepare("
+                UPDATE recon_requests SET request_status = 'approved', resolved_at = :now WHERE recon_request_id = :id
+            ")->execute([':now' => $current_manila_time, ':id' => $recon_request_id]);
+            award_scout_clip_points_and_streak_bonus(
+                $database_connection,
+                (int)$target_req['claimed_by_scout_id'],
+                $recon_request_id,
+                (int)$target_req['scout_reward_points'],
+                $current_manila_time
+            );
+        }
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $manual_err) {
+        if ($database_connection->inTransaction()) {
+            $database_connection->exec('ROLLBACK');
+        }
+        send_json_response(['error' => 'Could not manually resolve request.'], 500);
+    }
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'warning',
+        'admin_console',
+        "Admin manually resolved request #{$recon_request_id} ({$resolution})",
+        mb_substr($reason_note, 0, 200)
+    );
+    send_json_response(['status' => 'resolved', 'recon_request_id' => $recon_request_id, 'resolution' => $resolution]);
+}
+
+if ($admin_action === 'moderate_community_update') {
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $update_id = (int)($request_data['update_id'] ?? 0);
+    $new_status = trim((string)($request_data['moderation_status'] ?? ''));
+    if ($update_id <= 0 || !in_array($new_status, ['active', 'removed'], true)) {
+        send_json_response(['error' => 'Provide valid update_id and moderation_status (active or removed).'], 422);
+    }
+    $mod_query = $database_connection->prepare('UPDATE community_street_updates SET moderation_status = :status WHERE update_id = :id');
+    $mod_query->execute([':status' => $new_status, ':id' => $update_id]);
+    if ($mod_query->rowCount() !== 1) {
+        send_json_response(['error' => 'Community street update not found.'], 404);
+    }
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Community street update #{$update_id} set to {$new_status}"
+    );
+    send_json_response(['status' => 'updated', 'update_id' => $update_id, 'moderation_status' => $new_status]);
 }
 
 if ($admin_action === 'clear_system_logs') {

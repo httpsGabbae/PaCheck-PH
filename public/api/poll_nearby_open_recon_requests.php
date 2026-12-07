@@ -92,10 +92,14 @@ $pair_count_query = $database_connection->prepare("
 $scout_ip_address = get_client_ip_address();
 $scout_device_hash = (string)($current_user['device_fingerprint_hash'] ?? '');
 $is_local_dev = is_local_development_environment();
+$mutually_blocked_user_ids = load_mutually_blocked_user_ids($database_connection, $scout_user_id);
 
 $nearby_open_requests = [];
 $own_nearby_request_count = 0;
 foreach ($open_requests_query->fetchAll() as $open_row) {
+    if (in_array((int)$open_row['requester_user_id'], $mutually_blocked_user_ids, true)) {
+        continue;
+    }
     $distance_meters = $has_valid_gps
         ? calculate_distance_in_meters(
             (float)$scout_latitude,
@@ -105,10 +109,10 @@ foreach ($open_requests_query->fetchAll() as $open_row) {
         )
         : 0.0;
 
-    // Admins have national location visibility across the Philippines for testing; regular scouts stay within radar radius.
+    // Admins have national location visibility across the Philippines for testing; regular scouts stay within their chosen radius.
     if (!$is_admin_user) {
-        $radar_limit_meters = max(500.0, (float)$open_row['allowed_radius_meters'] + 300.0);
-        if ($distance_meters > $radar_limit_meters) {
+        $preferred_radius_meters = (float)max(200, min(1000, (int)($current_user['preferred_scout_radius_meters'] ?? 500)));
+        if ($distance_meters > $preferred_radius_meters) {
             continue;
         }
     }

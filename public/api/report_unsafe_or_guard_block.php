@@ -11,6 +11,20 @@ $current_user = require_authenticated_user($database_connection);
 require_valid_csrf_and_origin_for_post(true, true);
 $request_data = read_json_request_body();
 $recon_request_id = (int)($request_data['recon_request_id'] ?? 0);
+$raw_withdrawal_reason = trim((string)($request_data['reason'] ?? 'guard_asked_to_stop'));
+$allowed_withdrawal_reasons = [
+    'guard_asked_to_stop',
+    'property_owner_objection',
+    'unsafe_surroundings',
+    'harassment',
+    'suspicious_activity',
+    'unsafe_weather',
+    'poor_network',
+    'personal_emergency',
+];
+$withdrawal_reason = in_array($raw_withdrawal_reason, $allowed_withdrawal_reasons, true)
+    ? $raw_withdrawal_reason
+    : 'guard_asked_to_stop';
 $scout_user_id = (int)$current_user['user_id'];
 $current_manila_time = date('Y-m-d H:i:s');
 
@@ -41,12 +55,14 @@ try {
     $cancel_query = $database_connection->prepare("
         UPDATE recon_requests
         SET request_status = 'cancelled_unsafe',
+            withdrawal_reason = :withdrawal_reason,
             recording_session_token = NULL,
             recording_token_expires_at = NULL,
             resolved_at = :resolved_at
         WHERE recon_request_id = :recon_request_id AND request_status = 'claimed'
     ");
     $cancel_query->execute([
+        ':withdrawal_reason' => $withdrawal_reason,
         ':resolved_at' => $current_manila_time,
         ':recon_request_id' => $recon_request_id,
     ]);
@@ -80,12 +96,14 @@ try {
         ':created_at' => $current_manila_time,
     ]);
 
-    $increment_guard_count = $database_connection->prepare("
-        UPDATE approved_points_of_interest
-        SET guard_cancellation_count = guard_cancellation_count + 1
-        WHERE point_of_interest_id = :point_of_interest_id
-    ");
-    $increment_guard_count->execute([':point_of_interest_id' => (int)$claimed_request['point_of_interest_id']]);
+    if (in_array($withdrawal_reason, ['guard_asked_to_stop', 'property_owner_objection'], true)) {
+        $increment_guard_count = $database_connection->prepare("
+            UPDATE approved_points_of_interest
+            SET guard_cancellation_count = guard_cancellation_count + 1
+            WHERE point_of_interest_id = :point_of_interest_id
+        ");
+        $increment_guard_count->execute([':point_of_interest_id' => (int)$claimed_request['point_of_interest_id']]);
+    }
 
     $database_connection->exec('COMMIT');
 } catch (Throwable $database_error) {
@@ -93,7 +111,17 @@ try {
     send_json_response(['error' => 'Could not cancel the check safely.'], 500);
 }
 
+record_system_error_or_event_log(
+    $database_connection,
+    'info',
+    'scout_safety_withdrawal',
+    "Scout safely withdrew from check #{$recon_request_id} ({$withdrawal_reason})",
+    "point_of_interest_id={$claimed_request['point_of_interest_id']}",
+    $scout_user_id
+);
+
 send_json_response([
     'status' => 'cancelled_unsafe',
+    'reason' => $withdrawal_reason,
     'message' => 'Cancelled with zero penalty. Stay safe—the requester pass has been returned.',
 ]);

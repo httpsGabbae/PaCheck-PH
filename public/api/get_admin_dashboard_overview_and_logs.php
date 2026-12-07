@@ -260,6 +260,89 @@ $ai_restricted_zones = $database_connection->query("
     LIMIT 100
 ")->fetchAll();
 
+// 12. Coverage Gap Analytics, Transaction Reconciliation, Appeals & Live Operations Overview
+ensure_extended_platform_tables_and_columns($database_connection);
+
+$coverage_gap_analytics = $database_connection->query("
+    SELECT p.point_of_interest_id, p.location_name, p.district_label, p.latitude, p.longitude,
+           COUNT(r.recon_request_id) AS total_requests_30d,
+           SUM(CASE WHEN r.request_status = 'expired' THEN 1 ELSE 0 END) AS expired_requests_30d,
+           SUM(CASE WHEN r.request_status IN ('submitted', 'approved') THEN 1 ELSE 0 END) AS fulfilled_requests_30d,
+           MAX(r.submitted_at) AS last_fulfilled_at
+    FROM approved_points_of_interest p
+    LEFT JOIN recon_requests r
+      ON r.point_of_interest_id = p.point_of_interest_id
+     AND r.created_at >= datetime('now', '+8 hours', '-30 days')
+    WHERE p.is_active = 1
+    GROUP BY p.point_of_interest_id
+    HAVING total_requests_30d > 0
+    ORDER BY expired_requests_30d DESC, fulfilled_requests_30d ASC, total_requests_30d DESC
+    LIMIT 20
+")->fetchAll();
+
+$reconciliation_rows = $database_connection->query("
+    SELECT u.user_id, u.display_name, u.check_pass_balance, u.earned_reward_points,
+           COALESCE(SUM(CASE WHEN l.bucket_type = 'check_pass' THEN l.amount_delta ELSE 0 END), 0) AS ledger_pass_sum,
+           COALESCE(SUM(CASE WHEN l.bucket_type = 'scout_reward_points' THEN l.amount_delta ELSE 0 END), 0) AS ledger_points_sum
+    FROM user_accounts u
+    LEFT JOIN account_activity_ledger l ON l.user_id = u.user_id
+    WHERE u.is_account_suspended = 0
+    GROUP BY u.user_id
+")->fetchAll();
+$reconciliation_mismatches = [];
+foreach ($reconciliation_rows as $recon_row) {
+    $pass_diff = (int)$recon_row['check_pass_balance'] - (int)$recon_row['ledger_pass_sum'];
+    $points_diff = (int)$recon_row['earned_reward_points'] - (int)$recon_row['ledger_points_sum'];
+    if ($pass_diff !== 0 || $points_diff !== 0) {
+        $reconciliation_mismatches[] = [
+            'user_id' => (int)$recon_row['user_id'],
+            'display_name' => (string)$recon_row['display_name'],
+            'pass_balance_delta' => $pass_diff,
+            'points_balance_delta' => $points_diff,
+        ];
+    }
+}
+
+$pending_restricted_area_appeals = $database_connection->query("
+    SELECT a.appeal_id, a.latitude, a.longitude, a.location_label, a.current_classification,
+           a.requester_explanation, a.appeal_status, a.created_at, u.display_name AS submitted_by_name
+    FROM restricted_area_appeals a
+    JOIN user_accounts u ON u.user_id = a.submitted_by_user_id
+    WHERE a.appeal_status = 'pending'
+    ORDER BY a.created_at ASC
+    LIMIT 40
+")->fetchAll();
+
+$flagged_community_updates = $database_connection->query("
+    SELECT c.update_id, c.location_name, c.district_label, c.update_category, c.summary_note,
+           c.report_count, c.moderation_status, c.created_at, u.display_name AS author_name
+    FROM community_street_updates c
+    JOIN user_accounts u ON u.user_id = c.author_user_id
+    WHERE c.moderation_status IN ('active', 'flagged') AND c.report_count > 0
+    ORDER BY c.report_count DESC, c.created_at DESC
+    LIMIT 30
+")->fetchAll();
+
+$active_ops_requests = $database_connection->query("
+    SELECT r.recon_request_id, r.request_status, r.recon_tag, r.created_at, r.request_expires_at,
+           p.location_name, p.district_label, p.latitude, p.longitude
+    FROM recon_requests r
+    JOIN approved_points_of_interest p ON p.point_of_interest_id = r.point_of_interest_id
+    WHERE r.request_status IN ('open', 'claimed', 'processing_video', 'disputed')
+    ORDER BY r.recon_request_id DESC
+    LIMIT 60
+")->fetchAll();
+
+$online_scouts_for_ops = $database_connection->prepare("
+    SELECT user_id, last_known_latitude, last_known_longitude
+    FROM user_accounts
+    WHERE is_scout_on_duty = 1 AND is_account_suspended = 0
+      AND last_known_latitude IS NOT NULL AND last_known_longitude IS NOT NULL
+      AND last_location_updated_at >= :cutoff
+");
+$online_scouts_for_ops->execute([':cutoff' => date('Y-m-d H:i:s', time() - 900)]);
+$coarse_ops_scout_zones = build_k_anonymous_scout_heat_zones($online_scouts_for_ops->fetchAll(), 1);
+
 $safety_status = [
     'is_typhoon_pause_enabled' => get_safety_setting_value($database_connection, 'is_typhoon_pause_enabled', '0') === '1',
     'curfew_start_hour' => (int)get_safety_setting_value($database_connection, 'curfew_start_hour', '22'),
@@ -310,6 +393,18 @@ send_json_response([
         'pending_pass_topups' => $pending_pass_topups,
         'pending_spot_suggestions' => $pending_spot_suggestions,
         'pending_load_redemptions' => $pending_load_redemptions,
+        'pending_restricted_area_appeals' => $pending_restricted_area_appeals,
+        'flagged_community_updates' => $flagged_community_updates,
+    ],
+    'coverage_gap_analytics' => $coverage_gap_analytics,
+    'transaction_reconciliation' => [
+        'checked_accounts' => count($reconciliation_rows),
+        'mismatched_account_count' => count($reconciliation_mismatches),
+        'mismatches' => array_slice($reconciliation_mismatches, 0, 25),
+    ],
+    'live_operations_overview' => [
+        'active_requests' => $active_ops_requests,
+        'coarse_active_scout_zones' => $coarse_ops_scout_zones,
     ],
     'recent_system_logs' => $recent_system_logs,
     'users_directory' => $users_directory,

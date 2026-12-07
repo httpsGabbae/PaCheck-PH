@@ -1,5 +1,6 @@
-const CACHE_VERSION = 'pacheck-ph-static-v2';
+const CACHE_VERSION = 'pacheck-ph-static-v3';
 const STATIC_PRECACHE_URLS = [
+  '/',
   '/manifest.webmanifest',
   '/web_assets/pacheck_ph_favicon_icon.png',
   '/web_assets/pacheck_ph_pin_mark.png',
@@ -36,7 +37,18 @@ self.addEventListener('fetch', (fetchEvent) => {
     return;
   }
   if (fetchEvent.request.mode === 'navigate') {
-    fetchEvent.respondWith(fetch(fetchEvent.request).catch(() => caches.match('/')));
+    fetchEvent.respondWith(
+      fetch(fetchEvent.request).catch(async () => {
+        const cachedShell = await caches.match('/');
+        return (
+          cachedShell ||
+          new Response('PaCheck PH is offline. Reconnect to view live street checks.', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+          })
+        );
+      })
+    );
     return;
   }
   if (requestUrl.pathname.startsWith('/web_assets/')) {

@@ -40,10 +40,17 @@ RUN { \
         echo "date.timezone = Asia/Manila"; \
     } > /usr/local/etc/php/conf.d/pacheck_ph_production.ini
 
-RUN { \
+RUN a2enmod headers \
+    && { \
         echo "ServerTokens Prod"; \
         echo "ServerSignature Off"; \
         echo "ServerName localhost"; \
+        echo 'SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1'; \
+        echo 'Header always set X-Content-Type-Options "nosniff"'; \
+        echo 'Header always set X-Frame-Options "DENY"'; \
+        echo 'Header always set Referrer-Policy "strict-origin-when-cross-origin"'; \
+        echo 'Header always set Permissions-Policy "microphone=(), payment=(), usb=()"'; \
+        echo 'Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTP:X-Forwarded-Proto} == '\''https'\'' || %{HTTPS} == '\''on'\''"'; \
     } > /etc/apache2/conf-available/pacheck_ph_security.conf \
     && a2enconf pacheck_ph_security
 

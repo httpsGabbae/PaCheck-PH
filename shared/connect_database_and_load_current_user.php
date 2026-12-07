@@ -10,6 +10,7 @@ $blurred_videos_directory = $private_storage_directory . '/blurred_recon_videos'
 $sqlite_database_path = $private_storage_directory . '/micro_recon_database.sqlite';
 
 require_once __DIR__ . '/classify_restricted_area_with_mapbox_and_gemini.php';
+require_once __DIR__ . '/pacheck_ph_extended_platform_helpers.php';
 
 function is_local_development_environment(): bool
 {
@@ -17,33 +18,39 @@ function is_local_development_environment(): bool
     return ($config['app_env'] ?? 'production') === 'local';
 }
 
-function is_request_from_trusted_proxy(): bool
+function is_ip_address_in_trusted_proxy_list(string $candidate_ip_address): bool
 {
-    $remote_address = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
-    if ($remote_address === '') {
+    $trimmed_ip = trim($candidate_ip_address);
+    if ($trimmed_ip === '' || filter_var($trimmed_ip, FILTER_VALIDATE_IP) === false) {
         return false;
     }
     $config = load_external_api_keys_config();
     $configured_trusted_proxies = is_array($config['trusted_proxy_ips'] ?? null) ? $config['trusted_proxy_ips'] : [];
-    if (in_array($remote_address, $configured_trusted_proxies, true)) {
+    if (in_array($trimmed_ip, $configured_trusted_proxies, true)) {
         return true;
     }
-    if (in_array('private', $configured_trusted_proxies, true) && filter_var($remote_address, FILTER_VALIDATE_IP) !== false) {
+    if (in_array('private', $configured_trusted_proxies, true)) {
         $is_public_internet_address = filter_var(
-            $remote_address,
+            $trimmed_ip,
             FILTER_VALIDATE_IP,
             FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE
         ) !== false;
         if (!$is_public_internet_address) {
             return true;
         }
-        $ipv4_integer = ip2long($remote_address);
+        $ipv4_integer = ip2long($trimmed_ip);
         if ($ipv4_integer !== false) {
             // Also trust RFC 6598 CGNAT proxy range (100.64.0.0/10), used by Railway and cloud edge proxies.
             return ($ipv4_integer & 0xFFC00000) === ip2long('100.64.0.0');
         }
     }
     return false;
+}
+
+function is_request_from_trusted_proxy(): bool
+{
+    $remote_address = trim((string)($_SERVER['REMOTE_ADDR'] ?? ''));
+    return is_ip_address_in_trusted_proxy_list($remote_address);
 }
 
 function is_https_request(): bool
@@ -115,7 +122,558 @@ function ensure_heat_presence_column_exists(PDO $database_connection): void
     if (!in_array('share_coarse_heat_presence', $user_columns, true)) {
         $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN share_coarse_heat_presence INTEGER NOT NULL DEFAULT 1');
     }
+    if (!in_array('mobile_verified_at', $user_columns, true)) {
+        $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN mobile_verified_at TEXT NULL');
+    }
     $has_checked_heat_column = true;
+}
+
+function ensure_mobile_support_tables_exist(PDO $database_connection): void
+{
+    static $has_checked_mobile_tables = false;
+    if ($has_checked_mobile_tables) {
+        return;
+    }
+    ensure_heat_presence_column_exists($database_connection);
+    $database_connection->exec("
+        CREATE TABLE IF NOT EXISTS mobile_auth_tokens (
+            token_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            token_family_id TEXT NOT NULL,
+            access_token_hash TEXT NOT NULL UNIQUE,
+            refresh_token_hash TEXT NOT NULL UNIQUE,
+            device_label TEXT NULL,
+            access_expires_at TEXT NOT NULL,
+            refresh_expires_at TEXT NOT NULL,
+            revoked_at TEXT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES user_accounts(user_id)
+        );
+        CREATE INDEX IF NOT EXISTS index_mobile_tokens_user_family ON mobile_auth_tokens (user_id, token_family_id);
+
+        CREATE TABLE IF NOT EXISTS otp_verification_challenges (
+            challenge_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            mobile_number TEXT NOT NULL,
+            purpose TEXT NOT NULL CHECK (purpose IN ('login', 'register')),
+            otp_code_hash TEXT NOT NULL,
+            attempt_count INTEGER NOT NULL DEFAULT 0,
+            expires_at TEXT NOT NULL,
+            consumed_at TEXT NULL,
+            client_ip_address TEXT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS index_otp_challenges_mobile_created ON otp_verification_challenges (mobile_number, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS blocked_contributors (
+            blocker_user_id INTEGER NOT NULL,
+            blocked_user_id INTEGER NOT NULL,
+            reason_note TEXT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (blocker_user_id, blocked_user_id),
+            FOREIGN KEY (blocker_user_id) REFERENCES user_accounts(user_id),
+            FOREIGN KEY (blocked_user_id) REFERENCES user_accounts(user_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS mobile_push_tokens (
+            push_token_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            fcm_registration_token TEXT NOT NULL UNIQUE,
+            platform TEXT NOT NULL DEFAULT 'android',
+            updated_at TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (user_id) REFERENCES user_accounts(user_id)
+        );
+        CREATE INDEX IF NOT EXISTS index_mobile_push_user ON mobile_push_tokens (user_id);
+    ");
+    $has_checked_mobile_tables = true;
+}
+
+function extract_bearer_token_from_request_headers(): ?string
+{
+    $raw_authorization_header = trim((string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''));
+    if ($raw_authorization_header === '' && function_exists('getallheaders')) {
+        $all_headers = getallheaders();
+        if (is_array($all_headers)) {
+            foreach ($all_headers as $header_name => $header_value) {
+                if (strtolower((string)$header_name) === 'authorization') {
+                    $raw_authorization_header = trim((string)$header_value);
+                    break;
+                }
+            }
+        }
+    }
+    if ($raw_authorization_header === '' || !preg_match('/^Bearer\s+([A-Za-z0-9._~+\/-]{24,256})$/i', $raw_authorization_header, $token_matches)) {
+        return null;
+    }
+    return $token_matches[1];
+}
+
+function resolve_authenticated_user_id_from_session_or_bearer(PDO $database_connection): ?int
+{
+    $raw_bearer_token = extract_bearer_token_from_request_headers();
+    if ($raw_bearer_token !== null) {
+        ensure_mobile_support_tables_exist($database_connection);
+        $hashed_access_token = hash('sha256', $raw_bearer_token);
+        $lookup_token_query = $database_connection->prepare("
+            SELECT token_id, user_id, access_expires_at, revoked_at
+            FROM mobile_auth_tokens
+            WHERE access_token_hash = :access_token_hash
+            LIMIT 1
+        ");
+        $lookup_token_query->execute([':access_token_hash' => $hashed_access_token]);
+        $matched_token_row = $lookup_token_query->fetch();
+
+        $current_manila_time = date('Y-m-d H:i:s');
+        if (
+            $matched_token_row
+            && empty($matched_token_row['revoked_at'])
+            && (string)$matched_token_row['access_expires_at'] > $current_manila_time
+        ) {
+            $GLOBALS['pcph_request_auth_mode'] = 'bearer';
+            $GLOBALS['pcph_active_mobile_token_id'] = (int)$matched_token_row['token_id'];
+            $GLOBALS['pcph_authenticated_user_id'] = (int)$matched_token_row['user_id'];
+            return (int)$matched_token_row['user_id'];
+        }
+
+        // Reject invalid/expired Bearer headers instead of silently falling back to a stale cookie session.
+        $GLOBALS['pcph_request_auth_mode'] = 'bearer_invalid';
+        return null;
+    }
+
+    $session_user_id = $_SESSION['authenticated_user_id'] ?? null;
+    if (is_int($session_user_id) || ctype_digit((string)$session_user_id)) {
+        $GLOBALS['pcph_request_auth_mode'] = 'session';
+        $GLOBALS['pcph_authenticated_user_id'] = (int)$session_user_id;
+        return (int)$session_user_id;
+    }
+    return null;
+}
+
+function issue_mobile_access_and_refresh_tokens(
+    PDO $database_connection,
+    int $user_id,
+    string $device_label = 'Android',
+    ?string $existing_family_id = null
+): array {
+    ensure_mobile_support_tables_exist($database_connection);
+    $raw_access_token = bin2hex(random_bytes(32));
+    $raw_refresh_token = bin2hex(random_bytes(36));
+    $token_family_id = $existing_family_id ?: bin2hex(random_bytes(16));
+    $current_manila_time = date('Y-m-d H:i:s');
+    $access_expires_at = date('Y-m-d H:i:s', time() + 86400);
+    $refresh_expires_at = date('Y-m-d H:i:s', time() + (30 * 86400));
+    $clean_device_label = mb_substr(trim($device_label) ?: 'Android', 0, 80);
+
+    $insert_token_query = $database_connection->prepare("
+        INSERT INTO mobile_auth_tokens
+            (user_id, token_family_id, access_token_hash, refresh_token_hash, device_label, access_expires_at, refresh_expires_at, created_at)
+        VALUES
+            (:user_id, :token_family_id, :access_token_hash, :refresh_token_hash, :device_label, :access_expires_at, :refresh_expires_at, :created_at)
+    ");
+    $insert_token_query->execute([
+        ':user_id' => $user_id,
+        ':token_family_id' => $token_family_id,
+        ':access_token_hash' => hash('sha256', $raw_access_token),
+        ':refresh_token_hash' => hash('sha256', $raw_refresh_token),
+        ':device_label' => $clean_device_label,
+        ':access_expires_at' => $access_expires_at,
+        ':refresh_expires_at' => $refresh_expires_at,
+        ':created_at' => $current_manila_time,
+    ]);
+
+    return [
+        'access_token' => $raw_access_token,
+        'refresh_token' => $raw_refresh_token,
+        'access_expires_at' => $access_expires_at,
+        'refresh_expires_at' => $refresh_expires_at,
+        'token_type' => 'Bearer',
+    ];
+}
+
+function revoke_active_mobile_auth_token(PDO $database_connection): void
+{
+    $active_token_id = (int)($GLOBALS['pcph_active_mobile_token_id'] ?? 0);
+    if ($active_token_id <= 0) {
+        $raw_bearer = extract_bearer_token_from_request_headers();
+        if ($raw_bearer === null) {
+            return;
+        }
+        ensure_mobile_support_tables_exist($database_connection);
+        $revoke_by_hash = $database_connection->prepare("
+            UPDATE mobile_auth_tokens
+            SET revoked_at = :revoked_at
+            WHERE access_token_hash = :access_token_hash AND revoked_at IS NULL
+        ");
+        $revoke_by_hash->execute([
+            ':revoked_at' => date('Y-m-d H:i:s'),
+            ':access_token_hash' => hash('sha256', $raw_bearer),
+        ]);
+        return;
+    }
+
+    ensure_mobile_support_tables_exist($database_connection);
+    $revoke_query = $database_connection->prepare("
+        UPDATE mobile_auth_tokens
+        SET revoked_at = :revoked_at
+        WHERE token_id = :token_id AND revoked_at IS NULL
+    ");
+    $revoke_query->execute([
+        ':revoked_at' => date('Y-m-d H:i:s'),
+        ':token_id' => $active_token_id,
+    ]);
+}
+
+function revoke_all_mobile_auth_tokens_for_user(
+    PDO $database_connection,
+    int $user_id,
+    ?int $keep_token_id = null
+): void {
+    if ($user_id <= 0) {
+        return;
+    }
+    ensure_mobile_support_tables_exist($database_connection);
+    $revoked_at = date('Y-m-d H:i:s');
+    if ($keep_token_id !== null && $keep_token_id > 0) {
+        $revoke_others_query = $database_connection->prepare("
+            UPDATE mobile_auth_tokens
+            SET revoked_at = :revoked_at
+            WHERE user_id = :user_id AND token_id != :keep_token_id AND revoked_at IS NULL
+        ");
+        $revoke_others_query->execute([
+            ':revoked_at' => $revoked_at,
+            ':user_id' => $user_id,
+            ':keep_token_id' => $keep_token_id,
+        ]);
+        return;
+    }
+    $revoke_all_query = $database_connection->prepare("
+        UPDATE mobile_auth_tokens
+        SET revoked_at = :revoked_at
+        WHERE user_id = :user_id AND revoked_at IS NULL
+    ");
+    $revoke_all_query->execute([
+        ':revoked_at' => $revoked_at,
+        ':user_id' => $user_id,
+    ]);
+}
+
+function load_blocked_user_ids_for_viewer(PDO $database_connection, int $viewer_user_id): array
+{
+    if ($viewer_user_id <= 0) {
+        return [];
+    }
+    ensure_mobile_support_tables_exist($database_connection);
+    $blocked_query = $database_connection->prepare("
+        SELECT blocked_user_id FROM blocked_contributors WHERE blocker_user_id = :viewer_id
+    ");
+    $blocked_query->execute([':viewer_id' => $viewer_user_id]);
+    return array_map('intval', $blocked_query->fetchAll(PDO::FETCH_COLUMN));
+}
+
+function load_mutually_blocked_user_ids(PDO $database_connection, int $viewer_user_id): array
+{
+    if ($viewer_user_id <= 0) {
+        return [];
+    }
+    ensure_mobile_support_tables_exist($database_connection);
+    $blocked_query = $database_connection->prepare("
+        SELECT blocked_user_id AS peer_user_id FROM blocked_contributors WHERE blocker_user_id = :viewer_id
+        UNION
+        SELECT blocker_user_id AS peer_user_id FROM blocked_contributors WHERE blocked_user_id = :viewer_id_reverse
+    ");
+    $blocked_query->execute([
+        ':viewer_id' => $viewer_user_id,
+        ':viewer_id_reverse' => $viewer_user_id,
+    ]);
+    return array_map('intval', $blocked_query->fetchAll(PDO::FETCH_COLUMN));
+}
+
+function create_google_service_account_oauth_token(string $service_account_json_path, string $oauth_scope): ?string
+{
+    if ($service_account_json_path === '' || !is_file($service_account_json_path)) {
+        return null;
+    }
+
+    $cache_file_path = dirname(__DIR__) . '/private_storage/.google_oauth_cache_' . sha1($service_account_json_path . '|' . $oauth_scope) . '.json';
+    if (is_file($cache_file_path)) {
+        $cached_token_data = json_decode((string)@file_get_contents($cache_file_path), true);
+        if (
+            is_array($cached_token_data)
+            && !empty($cached_token_data['access_token'])
+            && (int)($cached_token_data['expires_at_epoch'] ?? 0) > (time() + 120)
+        ) {
+            return (string)$cached_token_data['access_token'];
+        }
+    }
+
+    $service_account = json_decode((string)@file_get_contents($service_account_json_path), true);
+    if (!is_array($service_account) || empty($service_account['client_email']) || empty($service_account['private_key'])) {
+        return null;
+    }
+
+    $base64url_encode = static function (string $input): string {
+        return rtrim(strtr(base64_encode($input), '+/', '-_'), '=');
+    };
+    $now_epoch = time();
+    $jwt_header = $base64url_encode((string)json_encode(['alg' => 'RS256', 'typ' => 'JWT']));
+    $jwt_claims = $base64url_encode((string)json_encode([
+        'iss' => (string)$service_account['client_email'],
+        'scope' => $oauth_scope,
+        'aud' => 'https://oauth2.googleapis.com/token',
+        'iat' => $now_epoch,
+        'exp' => $now_epoch + 3600,
+    ]));
+    $signing_input = $jwt_header . '.' . $jwt_claims;
+    $signature_bytes = '';
+    if (!@openssl_sign($signing_input, $signature_bytes, (string)$service_account['private_key'], OPENSSL_ALGO_SHA256)) {
+        return null;
+    }
+    $signed_jwt = $signing_input . '.' . $base64url_encode($signature_bytes);
+
+    $curl_handle = curl_init('https://oauth2.googleapis.com/token');
+    configure_verified_https_curl($curl_handle, 4);
+    curl_setopt($curl_handle, CURLOPT_POST, true);
+    curl_setopt($curl_handle, CURLOPT_POSTFIELDS, http_build_query([
+        'grant_type' => 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        'assertion' => $signed_jwt,
+    ]));
+    $raw_response = curl_exec($curl_handle);
+    $http_status = (int)curl_getinfo($curl_handle, CURLINFO_HTTP_CODE);
+    curl_close($curl_handle);
+
+    if ($raw_response === false || $http_status !== 200) {
+        return null;
+    }
+    $decoded = json_decode((string)$raw_response, true);
+    if (!is_array($decoded) || empty($decoded['access_token'])) {
+        return null;
+    }
+    $fresh_access_token = (string)$decoded['access_token'];
+    $expires_in_seconds = max(300, min(3600, (int)($decoded['expires_in'] ?? 3600)));
+    @file_put_contents(
+        $cache_file_path,
+        json_encode([
+            'access_token' => $fresh_access_token,
+            'expires_at_epoch' => time() + $expires_in_seconds,
+        ]),
+        LOCK_EX
+    );
+    return $fresh_access_token;
+}
+
+function verify_play_integrity_token_if_enabled(
+    string $integrity_token,
+    array $api_config,
+    string $expected_mobile_number = ''
+): array {
+    if (empty($api_config['play_integrity_enabled']) || is_local_development_environment()) {
+        return ['allowed' => true, 'mode' => 'skipped_non_enforced'];
+    }
+    if (trim($integrity_token) === '') {
+        return ['allowed' => false, 'error' => 'Device integrity verification is required before sending an SMS code.'];
+    }
+
+    $package_name = (string)($api_config['play_integrity_package_name'] ?? 'ph.pacheck.app');
+    $service_account_path = (string)($api_config['google_service_account_json_path'] ?? '');
+    $oauth_token = create_google_service_account_oauth_token(
+        $service_account_path,
+        'https://www.googleapis.com/auth/playintegrity'
+    );
+    if ($oauth_token === null) {
+        return ['allowed' => false, 'error' => 'Device integrity verifier is temporarily unavailable.'];
+    }
+
+    $decode_url = 'https://playintegrity.googleapis.com/v1/' . rawurlencode($package_name) . ':decodeIntegrityToken';
+    $curl_handle = curl_init($decode_url);
+    configure_verified_https_curl($curl_handle, 5);
+    curl_setopt($curl_handle, CURLOPT_POST, true);
+    curl_setopt($curl_handle, CURLOPT_HTTPHEADER, [
+        'Authorization: Bearer ' . $oauth_token,
+        'Content-Type: application/json',
+    ]);
+    curl_setopt($curl_handle, CURLOPT_POSTFIELDS, json_encode(['integrity_token' => $integrity_token]));
+    $raw_response = curl_exec($curl_handle);
+    $http_status = (int)curl_getinfo($curl_handle, CURLINFO_HTTP_CODE);
+    curl_close($curl_handle);
+
+    if ($raw_response === false || $http_status !== 200) {
+        return ['allowed' => false, 'error' => 'Could not verify device integrity. Please update the app and retry.'];
+    }
+
+    $decoded = json_decode((string)$raw_response, true);
+    $payload = is_array($decoded['tokenPayloadExternal'] ?? null) ? $decoded['tokenPayloadExternal'] : [];
+    $request_details = is_array($payload['requestDetails'] ?? null) ? $payload['requestDetails'] : [];
+    $reported_package = (string)($request_details['requestPackageName'] ?? '');
+    $reported_timestamp_ms = (int)($request_details['timestampMillis'] ?? 0);
+    $now_ms = (int)round(microtime(true) * 1000);
+
+    if ($reported_package !== $package_name) {
+        return ['allowed' => false, 'error' => 'Device integrity package mismatch. Please use the official PaCheck PH app.'];
+    }
+    if ($reported_timestamp_ms <= 0 || abs($now_ms - $reported_timestamp_ms) > 180000) {
+        return ['allowed' => false, 'error' => 'Device integrity check expired. Please retry sending the code.'];
+    }
+
+    if ($expected_mobile_number !== '') {
+        $reported_request_hash = (string)($request_details['requestHash'] ?? $request_details['nonce'] ?? '');
+        $current_minute_bucket = intdiv(time(), 60);
+        $valid_hashes = [
+            hash('sha256', "pacheck_otp:{$expected_mobile_number}:{$current_minute_bucket}"),
+            hash('sha256', "pacheck_otp:{$expected_mobile_number}:" . ($current_minute_bucket - 1)),
+            hash('sha256', "pacheck_otp:{$expected_mobile_number}:" . ($current_minute_bucket + 1)),
+        ];
+        $hash_matches_mobile = false;
+        foreach ($valid_hashes as $candidate_hash) {
+            if ($reported_request_hash !== '' && hash_equals($candidate_hash, $reported_request_hash)) {
+                $hash_matches_mobile = true;
+                break;
+            }
+        }
+        if (!$hash_matches_mobile) {
+            return ['allowed' => false, 'error' => 'Device integrity token did not match this verification request. Please retry.'];
+        }
+    }
+
+    $app_verdict = (string)($payload['appIntegrity']['appRecognitionVerdict'] ?? '');
+    $device_verdicts = is_array($payload['deviceIntegrity']['deviceRecognitionVerdict'] ?? null)
+        ? $payload['deviceIntegrity']['deviceRecognitionVerdict']
+        : [];
+    $is_recognized_app = ($app_verdict === 'PLAY_RECOGNIZED');
+    $is_valid_device = in_array('MEETS_DEVICE_INTEGRITY', $device_verdicts, true);
+
+    if (!$is_recognized_app || !$is_valid_device) {
+        return ['allowed' => false, 'error' => 'Please use the official PaCheck PH Android app on a certified device.'];
+    }
+    return ['allowed' => true, 'mode' => 'play_integrity_verified'];
+}
+
+function dispatch_fcm_nearby_scout_alerts(
+    PDO $database_connection,
+    int $requester_user_id,
+    int $recon_request_id,
+    string $location_name,
+    float $spot_latitude,
+    float $spot_longitude
+): int {
+    $api_config = load_external_api_keys_config();
+    $fcm_dispatch_enabled = !empty($api_config['fcm_dispatch_enabled']);
+    $fcm_project_id = (string)($api_config['fcm_project_id'] ?? '');
+    $service_account_path = (string)($api_config['google_service_account_json_path'] ?? '');
+    if (!$fcm_dispatch_enabled || $fcm_project_id === '' || $service_account_path === '' || !is_file($service_account_path)) {
+        return 0;
+    }
+
+    ensure_mobile_support_tables_exist($database_connection);
+    $blocked_peer_ids = load_mutually_blocked_user_ids($database_connection, $requester_user_id);
+    $active_cutoff_time = date('Y-m-d H:i:s', time() - 900);
+    $candidate_query = $database_connection->prepare("
+        SELECT u.user_id, u.last_known_latitude, u.last_known_longitude, pt.fcm_registration_token
+        FROM user_accounts u
+        JOIN mobile_push_tokens pt ON pt.user_id = u.user_id
+        WHERE u.is_scout_on_duty = 1
+          AND u.is_account_suspended = 0
+          AND u.user_id != :requester_user_id
+          AND u.last_known_latitude IS NOT NULL
+          AND u.last_known_longitude IS NOT NULL
+          AND u.last_location_updated_at >= :active_cutoff_time
+        LIMIT 25
+    ");
+    $candidate_query->execute([
+        ':requester_user_id' => $requester_user_id,
+        ':active_cutoff_time' => $active_cutoff_time,
+    ]);
+
+    $eligible_targets = [];
+    foreach ($candidate_query->fetchAll() as $candidate_row) {
+        if (in_array((int)$candidate_row['user_id'], $blocked_peer_ids, true)) {
+            continue;
+        }
+        $distance_meters = calculate_distance_in_meters(
+            $spot_latitude,
+            $spot_longitude,
+            (float)$candidate_row['last_known_latitude'],
+            (float)$candidate_row['last_known_longitude']
+        );
+        if ($distance_meters > 500.0) {
+            continue;
+        }
+        $eligible_targets[] = [
+            'token' => (string)$candidate_row['fcm_registration_token'],
+            'distance_meters' => (int)round($distance_meters),
+        ];
+    }
+    if (empty($eligible_targets)) {
+        return 0;
+    }
+
+    $oauth_token = create_google_service_account_oauth_token(
+        $service_account_path,
+        'https://www.googleapis.com/auth/firebase.messaging'
+    );
+    if ($oauth_token === null) {
+        return 0;
+    }
+
+    $fcm_endpoint = 'https://fcm.googleapis.com/v1/projects/' . rawurlencode($fcm_project_id) . '/messages:send';
+    $multi_handle = curl_multi_init();
+    $active_handles = [];
+    foreach ($eligible_targets as $target_entry) {
+        $curl_handle = curl_init($fcm_endpoint);
+        configure_verified_https_curl($curl_handle, 2);
+        curl_setopt($curl_handle, CURLOPT_TIMEOUT_MS, 1500);
+        curl_setopt($curl_handle, CURLOPT_POST, true);
+        curl_setopt($curl_handle, CURLOPT_HTTPHEADER, [
+            'Authorization: Bearer ' . $oauth_token,
+            'Content-Type: application/json',
+        ]);
+        curl_setopt($curl_handle, CURLOPT_POSTFIELDS, json_encode([
+            'message' => [
+                'token' => $target_entry['token'],
+                'notification' => [
+                    'title' => 'Nearby street check (+15 pts)',
+                    'body' => "{$location_name} ({$target_entry['distance_meters']}m away)",
+                ],
+                'data' => [
+                    'recon_request_id' => (string)$recon_request_id,
+                    'location_name' => $location_name,
+                ],
+            ],
+        ]));
+        curl_multi_add_handle($multi_handle, $curl_handle);
+        $active_handles[] = ['handle' => $curl_handle, 'token' => $target_entry['token']];
+    }
+
+    $running_count = null;
+    do {
+        $multi_status = curl_multi_exec($multi_handle, $running_count);
+        if ($running_count > 0) {
+            curl_multi_select($multi_handle, 0.2);
+        }
+    } while ($running_count > 0 && $multi_status === CURLM_OK);
+
+    $sent_count = 0;
+    $invalid_tokens_to_prune = [];
+    foreach ($active_handles as $handle_entry) {
+        $curl_handle = $handle_entry['handle'];
+        $fcm_body = (string)curl_multi_getcontent($curl_handle);
+        $fcm_status = (int)curl_getinfo($curl_handle, CURLINFO_HTTP_CODE);
+        if ($fcm_status >= 200 && $fcm_status < 300) {
+            $sent_count++;
+        } elseif ($fcm_status === 404 || $fcm_status === 410 || str_contains($fcm_body, 'UNREGISTERED')) {
+            $invalid_tokens_to_prune[] = $handle_entry['token'];
+        }
+        curl_multi_remove_handle($multi_handle, $curl_handle);
+        curl_close($curl_handle);
+    }
+    curl_multi_close($multi_handle);
+
+    if (!empty($invalid_tokens_to_prune)) {
+        $prune_token_query = $database_connection->prepare('DELETE FROM mobile_push_tokens WHERE fcm_registration_token = :token');
+        foreach (array_unique($invalid_tokens_to_prune) as $dead_token) {
+            $prune_token_query->execute([':token' => $dead_token]);
+        }
+    }
+    return $sent_count;
 }
 
 function build_k_anonymous_scout_heat_zones(array $online_scout_rows, int $minimum_scouts_per_cell = 3): array
@@ -224,11 +782,31 @@ function enforce_sqlite_rate_limit(
     int $window_seconds,
     string $error_message = 'Too many requests. Please slow down and try again shortly.'
 ): void {
-    if (check_sqlite_rate_limit_exceeded($database_connection, $bucket_key, $max_requests, $window_seconds)) {
-        header('Retry-After: ' . max(5, min($window_seconds, 60)));
-        send_json_response(['error' => $error_message], 429);
+    ensure_rate_limit_table_exists($database_connection);
+    $started_transaction = false;
+    if (!$database_connection->inTransaction()) {
+        $database_connection->exec('BEGIN IMMEDIATE');
+        $started_transaction = true;
     }
-    record_sqlite_rate_limit_event($database_connection, $bucket_key, $window_seconds);
+    try {
+        $exceeded = check_sqlite_rate_limit_exceeded($database_connection, $bucket_key, $max_requests, $window_seconds);
+        if ($exceeded) {
+            if ($started_transaction) {
+                $database_connection->exec('ROLLBACK');
+            }
+            header('Retry-After: ' . max(5, min($window_seconds, 60)));
+            send_json_response(['error' => $error_message], 429);
+        }
+        record_sqlite_rate_limit_event($database_connection, $bucket_key, $window_seconds);
+        if ($started_transaction) {
+            $database_connection->exec('COMMIT');
+        }
+    } catch (Throwable $rate_limit_error) {
+        if ($started_transaction && $database_connection->inTransaction()) {
+            $database_connection->exec('ROLLBACK');
+        }
+        throw $rate_limit_error;
+    }
 }
 
 function try_consume_nominatim_slot(PDO $database_connection): bool
@@ -261,10 +839,14 @@ function require_valid_csrf_and_origin_for_post(
     $server_host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
     if ($origin_header !== '' && $server_host !== '') {
         $origin_parts = parse_url($origin_header);
+        $origin_scheme = strtolower((string)($origin_parts['scheme'] ?? ''));
+        $expected_scheme = is_https_request() ? 'https' : 'http';
         $origin_host = strtolower((string)($origin_parts['host'] ?? ''));
         $origin_port = isset($origin_parts['port']) ? ':' . $origin_parts['port'] : '';
         $origin_host_with_port = $origin_host . $origin_port;
-        if ($origin_host_with_port !== $server_host && $origin_host !== $server_host) {
+        $scheme_matches = ($origin_scheme === $expected_scheme);
+        $host_matches = ($origin_host_with_port === $server_host || $origin_host === $server_host);
+        if (!$scheme_matches || !$host_matches) {
             send_json_response(['error' => 'Cross-origin request blocked.'], 403);
         }
     }
@@ -276,7 +858,7 @@ function require_valid_csrf_and_origin_for_post(
         }
     }
 
-    if ($require_csrf_token) {
+    if ($require_csrf_token && (($GLOBALS['pcph_request_auth_mode'] ?? '') !== 'bearer')) {
         $expected_token = (string)($_SESSION['csrf_token'] ?? '');
         $provided_token = trim((string)($_SERVER['HTTP_X_PCPH_CSRF_TOKEN'] ?? ''));
         if ($expected_token === '' || $provided_token === '' || !hash_equals($expected_token, $provided_token)) {
@@ -319,7 +901,9 @@ function record_system_error_or_event_log(
         ensure_system_error_logs_table_exists($database_connection);
         $normalized_severity = in_array($severity, ['error', 'warning', 'info'], true) ? $severity : 'info';
         $resolved_user_id = $actor_user_id;
-        if ($resolved_user_id === null && isset($_SESSION['authenticated_user_id']) && ctype_digit((string)$_SESSION['authenticated_user_id'])) {
+        if ($resolved_user_id === null && isset($GLOBALS['pcph_authenticated_user_id']) && (int)$GLOBALS['pcph_authenticated_user_id'] > 0) {
+            $resolved_user_id = (int)$GLOBALS['pcph_authenticated_user_id'];
+        } elseif ($resolved_user_id === null && isset($_SESSION['authenticated_user_id']) && ctype_digit((string)$_SESSION['authenticated_user_id'])) {
             $resolved_user_id = (int)$_SESSION['authenticated_user_id'];
         }
         $insert_log_query = $database_connection->prepare("
@@ -378,6 +962,7 @@ function send_json_response(array $response_payload, int $http_status_code = 200
     http_response_code($http_status_code);
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
+    header('X-PCPH-API-Version: ' . PCPH_API_VERSION);
     echo json_encode($response_payload, JSON_UNESCAPED_UNICODE);
     exit;
 }
@@ -395,21 +980,23 @@ function read_json_request_body(): array
 function require_authenticated_user(PDO $database_connection): array
 {
     ensure_heat_presence_column_exists($database_connection);
-    $logged_in_user_id = $_SESSION['authenticated_user_id'] ?? null;
-    if (!is_int($logged_in_user_id) && !ctype_digit((string)$logged_in_user_id)) {
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $logged_in_user_id = resolve_authenticated_user_id_from_session_or_bearer($database_connection);
+    if ($logged_in_user_id === null || $logged_in_user_id <= 0) {
         send_json_response(['error' => 'Sign in with your mobile number first.'], 401);
     }
 
     $lookup_user_query = $database_connection->prepare("
         SELECT user_id, mobile_number, display_name, check_pass_balance, earned_reward_points,
                scout_approved_streak_count, total_approved_clips,
-               is_scout_on_duty, share_coarse_heat_presence, last_known_latitude, last_known_longitude, last_location_updated_at,
+               is_scout_on_duty, share_coarse_heat_presence, preferred_scout_radius_meters, mobile_verified_at,
+               last_known_latitude, last_known_longitude, last_location_updated_at,
                last_ip_address, device_fingerprint_hash, dispute_count_last_30_days,
                is_account_suspended, is_admin, created_at
         FROM user_accounts
         WHERE user_id = :user_id
     ");
-    $lookup_user_query->execute([':user_id' => (int)$logged_in_user_id]);
+    $lookup_user_query->execute([':user_id' => $logged_in_user_id]);
     $current_user = $lookup_user_query->fetch();
 
     if (!$current_user) {
@@ -469,15 +1056,31 @@ function get_client_ip_address(): string
 {
     $remote_addr = trim((string)($_SERVER['REMOTE_ADDR'] ?? '127.0.0.1'));
     if (is_request_from_trusted_proxy()) {
-        $cf_ip = trim((string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
-        if ($cf_ip !== '' && filter_var($cf_ip, FILTER_VALIDATE_IP)) {
-            return $cf_ip;
+        $config = load_external_api_keys_config();
+        if (!empty($config['trust_cloudflare_header'])) {
+            $cf_ip = trim((string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+            if ($cf_ip !== '' && filter_var($cf_ip, FILTER_VALIDATE_IP) !== false) {
+                return $cf_ip;
+            }
         }
         $forwarded_for = trim((string)($_SERVER['HTTP_X_FORWARDED_FOR'] ?? ''));
         if ($forwarded_for !== '') {
-            $first_hop = trim(explode(',', $forwarded_for)[0]);
-            if ($first_hop !== '' && filter_var($first_hop, FILTER_VALIDATE_IP)) {
-                return $first_hop;
+            // Walk from rightmost hop so client-forged leftmost X-Forwarded-For values cannot spoof IP rate limits.
+            $forwarded_hops = array_values(array_filter(array_map('trim', explode(',', $forwarded_for))));
+            for ($hop_index = count($forwarded_hops) - 1; $hop_index >= 0; $hop_index--) {
+                $candidate_hop = $forwarded_hops[$hop_index];
+                if (filter_var($candidate_hop, FILTER_VALIDATE_IP) === false) {
+                    continue;
+                }
+                if (!is_ip_address_in_trusted_proxy_list($candidate_hop)) {
+                    return $candidate_hop;
+                }
+            }
+            for ($hop_index = count($forwarded_hops) - 1; $hop_index >= 0; $hop_index--) {
+                $candidate_hop = $forwarded_hops[$hop_index];
+                if (filter_var($candidate_hop, FILTER_VALIDATE_IP) !== false) {
+                    return $candidate_hop;
+                }
             }
         }
     }
@@ -757,7 +1360,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                 : ($zone_kind === 'private' ? 'Private Residential Area' : 'Restricted Area');
             $cache_district_label = $allow_mapbox_geocode_persistence ? $city_or_town : 'Philippines';
 
-            if ($active_database instanceof PDO) {
+            if ($active_database instanceof PDO && $allow_mapbox_geocode_persistence) {
                 save_cached_restricted_area_verdict(
                     $active_database,
                     $latitude,
@@ -797,7 +1400,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                 : sprintf('Public Street Spot (%.4f, %.4f)', $latitude, $longitude));
         $persisted_district_label = $allow_mapbox_geocode_persistence ? $clean_district_label : 'Philippines';
 
-        if ($active_database instanceof PDO) {
+        if ($active_database instanceof PDO && $allow_mapbox_geocode_persistence) {
             save_cached_restricted_area_verdict(
                 $active_database,
                 $latitude,
@@ -1299,6 +1902,30 @@ function run_lightweight_expiry_maintenance(
         ");
         $clear_filename_query->execute([':recon_request_id' => $expired_video_row['recon_request_id']]);
     }
+
+    // Prune stale ephemeral security records to prevent unbounded SQLite growth.
+    ensure_rate_limit_table_exists($database_connection);
+    $database_connection->prepare('DELETE FROM api_rate_limit_events WHERE created_at_epoch < :cutoff_epoch')
+        ->execute([':cutoff_epoch' => time() - 172800]);
+    ensure_mobile_support_tables_exist($database_connection);
+    $stale_token_cutoff = date('Y-m-d H:i:s', time() - (7 * 86400));
+    $database_connection->prepare("
+        DELETE FROM mobile_auth_tokens
+        WHERE refresh_expires_at <= :cutoff_time
+           OR (revoked_at IS NOT NULL AND revoked_at <= :revoked_cutoff)
+    ")->execute([
+        ':cutoff_time' => $stale_token_cutoff,
+        ':revoked_cutoff' => $stale_token_cutoff,
+    ]);
+    $stale_otp_cutoff = date('Y-m-d H:i:s', time() - 86400);
+    $database_connection->prepare("
+        DELETE FROM otp_verification_challenges
+        WHERE expires_at <= :cutoff_time
+           OR (consumed_at IS NOT NULL AND consumed_at <= :consumed_cutoff)
+    ")->execute([
+        ':cutoff_time' => $stale_otp_cutoff,
+        ':consumed_cutoff' => $stale_otp_cutoff,
+    ]);
     } finally {
         if (is_resource($lock_file_handle)) {
             @flock($lock_file_handle, LOCK_UN);

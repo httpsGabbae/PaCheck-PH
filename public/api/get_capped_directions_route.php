@@ -208,11 +208,10 @@ function fetch_valhalla_free_directions_route(
 
     $valhalla_endpoint = trim((string)(getenv('PCPH_VALHALLA_ROUTE_URL') ?: 'https://valhalla1.openstreetmap.de/route'));
     $curl_handle = curl_init($valhalla_endpoint);
+    configure_verified_https_curl($curl_handle, 8);
     curl_setopt_array($curl_handle, [
-        CURLOPT_RETURNTRANSFER => true,
         CURLOPT_POST => true,
         CURLOPT_POSTFIELDS => $request_payload,
-        CURLOPT_TIMEOUT => 8,
         CURLOPT_CONNECTTIMEOUT => 4,
         CURLOPT_HTTPHEADER => [
             'Content-Type: application/json',
@@ -298,9 +297,8 @@ function fetch_mapbox_directions_route(
         '?geometries=geojson&overview=full&steps=true&language=en&access_token=' . rawurlencode($mapbox_server_token);
 
     $curl_handle = curl_init($request_url);
+    configure_verified_https_curl($curl_handle, 6);
     curl_setopt_array($curl_handle, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_TIMEOUT => 6,
         CURLOPT_CONNECTTIMEOUT => 3,
         CURLOPT_HTTPHEADER => ['Accept: application/json'],
     ]);

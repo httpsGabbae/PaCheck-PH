@@ -36,8 +36,8 @@ if ($update_action === 'change_password') {
     $current_password = (string)($request_data['current_password'] ?? '');
     $new_password = (string)($request_data['new_password'] ?? '');
 
-    if (strlen($new_password) < 6 || strlen($new_password) > 128) {
-        send_json_response(['error' => 'New password must be at least 6 characters long.'], 422);
+    if (strlen($new_password) < 6 || strlen($new_password) > 72) {
+        send_json_response(['error' => 'New password must be between 6 and 72 characters long.'], 422);
     }
 
     $hash_lookup = $database_connection->prepare('SELECT password_hash FROM user_accounts WHERE user_id = :user_id');
@@ -54,7 +54,18 @@ if ($update_action === 'change_password') {
         ':user_id' => $current_user_id,
     ]);
 
-    session_regenerate_id(true);
+    $keep_current_mobile_token_id = (($GLOBALS['pcph_request_auth_mode'] ?? '') === 'bearer')
+        ? (int)($GLOBALS['pcph_active_mobile_token_id'] ?? 0)
+        : null;
+    revoke_all_mobile_auth_tokens_for_user(
+        $database_connection,
+        $current_user_id,
+        ($keep_current_mobile_token_id !== null && $keep_current_mobile_token_id > 0) ? $keep_current_mobile_token_id : null
+    );
+
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
     send_json_response([
         'status' => 'password_updated',
         'message' => 'Password changed successfully.',
@@ -78,6 +89,25 @@ if ($update_action === 'update_heat_presence_preference') {
         'message' => $share_presence_flag === 1
             ? 'Coarse ~1 km Scout Heat Zone presence enabled.'
             : 'Coarse Scout Heat Zone presence paused.',
+    ]);
+}
+
+if ($update_action === 'update_scout_radius') {
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $requested_radius = (int)($request_data['preferred_scout_radius_meters'] ?? 500);
+    if (!in_array($requested_radius, [200, 500, 1000], true)) {
+        send_json_response(['error' => 'Choose a preferred Scout radius of 200m, 500m, or 1000m (1 km).'], 422);
+    }
+    $database_connection->prepare('UPDATE user_accounts SET preferred_scout_radius_meters = :radius WHERE user_id = :user_id')
+        ->execute([
+            ':radius' => $requested_radius,
+            ':user_id' => $current_user_id,
+        ]);
+
+    send_json_response([
+        'status' => 'updated',
+        'preferred_scout_radius_meters' => $requested_radius,
+        'message' => "Scout radar radius set to {$requested_radius} meters.",
     ]);
 }
 

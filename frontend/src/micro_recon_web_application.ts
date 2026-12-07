@@ -2808,7 +2808,7 @@ function render_header_and_safety(): void {
     get_element<HTMLElement>('rewards_pass_stat').textContent = String(application_state.user.check_pass_balance);
     get_element<HTMLElement>('rewards_points_stat').textContent = String(application_state.user.earned_reward_points);
     admin_tab.hidden = !application_state.user.is_admin;
-    const nav_admin_launch = document.getElementById('nav_open_admin_dashboard_button') as HTMLButtonElement | null;
+    const nav_admin_launch = document.getElementById('open_admin_dashboard_nav_button') as HTMLButtonElement | null;
     if (nav_admin_launch) {
       nav_admin_launch.hidden = !application_state.user.is_admin;
     }
@@ -4014,7 +4014,7 @@ get_element<HTMLButtonElement>('open_admin_dashboard_panel_button').addEventList
   }
 });
 
-const nav_admin_button_el = document.getElementById('nav_open_admin_dashboard_button') as HTMLButtonElement | null;
+const nav_admin_button_el = document.getElementById('open_admin_dashboard_nav_button') as HTMLButtonElement | null;
 nav_admin_button_el?.addEventListener('click', async () => {
   if (!admin_dashboard_controller && application_state.user?.is_admin) {
     const controller = await ensure_admin_dashboard_controller_loaded();

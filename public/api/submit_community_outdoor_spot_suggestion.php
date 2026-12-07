@@ -9,6 +9,13 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 $current_user = require_authenticated_user($database_connection);
 require_valid_csrf_and_origin_for_post(true, true);
+enforce_sqlite_rate_limit(
+    $database_connection,
+    'spot_suggestion_user:' . (int)$current_user['user_id'],
+    5,
+    3600,
+    'Too many spot suggestions submitted recently. Please wait before suggesting another.'
+);
 $request_data = read_json_request_body();
 
 $location_name = trim((string)($request_data['location_name'] ?? ''));

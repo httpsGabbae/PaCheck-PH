@@ -180,6 +180,7 @@ def main() -> None:
     sharpness_samples = []
     motion_deltas = []
     previous_gray_frame = None
+    last_captured_frame = None
     sampled_keyframes = []
     closeup_portrait_frame_count = 0
     total_blurred_face_boxes = 0
@@ -231,8 +232,9 @@ def main() -> None:
                 motion_deltas.append(frame_difference)
             previous_gray_frame = grayscale_frame
 
-            if total_frame_count % 12 == 0 and len(sampled_keyframes) < 4:
+            if total_frame_count % 6 == 0:
                 sampled_keyframes.append(current_frame.copy())
+            last_captured_frame = current_frame.copy()
 
             _, detected_faces = face_detector.detect(current_frame)
             if detected_faces is not None and len(detected_faces) > 0:
@@ -289,6 +291,15 @@ def main() -> None:
 
         if closeup_portrait_frame_count >= 3:
             output_result_and_exit({"status": "rejected", "reason": "closeup_person_portrait_not_allowed"}, 0)
+
+        # Evaluate up to 8 evenly spaced keyframes across the entire clip duration (including end) so late frames cannot evade moderation.
+        if last_captured_frame is not None and (not sampled_keyframes or (total_frame_count - 1) % 6 != 0):
+            sampled_keyframes.append(last_captured_frame)
+        if len(sampled_keyframes) > 8:
+            evenly_spaced_indices = [
+                int(round(slot * (len(sampled_keyframes) - 1) / 7.0)) for slot in range(8)
+            ]
+            sampled_keyframes = [sampled_keyframes[index] for index in dict.fromkeys(evenly_spaced_indices)]
 
         nsfw_passed, nsfw_status = run_explicit_content_check(sampled_keyframes)
         if not nsfw_passed:

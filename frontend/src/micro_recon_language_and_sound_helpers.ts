@@ -209,6 +209,9 @@ export function play_gentle_notification_ping(pitch_hz = 740): void {
 
     oscillator.connect(gain_node);
     gain_node.connect(audio_context.destination);
+    oscillator.onended = () => {
+      void audio_context.close().catch(() => undefined);
+    };
     oscillator.start();
     oscillator.stop(audio_context.currentTime + 0.25);
   } catch {

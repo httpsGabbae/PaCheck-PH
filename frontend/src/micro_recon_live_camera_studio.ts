@@ -154,20 +154,26 @@ export class LiveCameraCaptureStudio {
       this.callbacks.on_progress_change(Math.round(10 + ratio * 60), `Recording muted clip... ${remaining_seconds}s left`);
     }, 100);
 
-    const recorded_video_blob = await new Promise<Blob>((resolve) => {
-      media_recorder.onstop = () => {
-        resolve(new Blob(recorded_chunks, { type: selected_mime_type || 'video/webm' }));
-      };
-      media_recorder.start(250);
-      window.setTimeout(() => {
-        if (media_recorder.state !== 'inactive') {
-          media_recorder.stop();
-        }
-      }, capture_duration_ms);
-    });
-
-    window.clearInterval(progress_timer_id);
-    window.removeEventListener('deviceorientation', handle_device_orientation);
+    let recorded_video_blob: Blob;
+    try {
+      recorded_video_blob = await new Promise<Blob>((resolve, reject) => {
+        media_recorder.onstop = () => {
+          resolve(new Blob(recorded_chunks, { type: selected_mime_type || 'video/webm' }));
+        };
+        media_recorder.onerror = () => {
+          reject(new Error('Camera recording was interrupted. Please try recording again.'));
+        };
+        media_recorder.start(250);
+        window.setTimeout(() => {
+          if (media_recorder.state !== 'inactive') {
+            media_recorder.stop();
+          }
+        }, capture_duration_ms);
+      });
+    } finally {
+      window.clearInterval(progress_timer_id);
+      window.removeEventListener('deviceorientation', handle_device_orientation);
+    }
 
     if (recorded_video_blob.size <= 1024) {
       throw new Error('Recorded clip was empty. Allow camera access and hold steady for 3 seconds.');

@@ -90,6 +90,8 @@ foreach ($recent_spot_clips_query->fetchAll() as $recent_row) {
     }
 }
 
+$nearby_alternative_spots = find_nearby_alternative_public_spots($database_connection, $latitude, $longitude);
+
 send_json_response([
     'allowed' => true,
     'latitude' => round($latitude, 6),
@@ -100,4 +102,5 @@ send_json_response([
     'verified_by' => $validation['verified_by'] ?? 'verified',
     'ai_reason' => $validation['ai_reason'] ?? '',
     'fresh_sighting' => $fresh_sighting,
+    'nearby_alternative_spots' => $nearby_alternative_spots,
 ]);

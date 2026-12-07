@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Delete Account &amp; Personal Data — PaCheck PH</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.65; color: #16221c; background: #f4f7f5; margin: 0; padding: 32px 16px; }
+    main { max-width: 640px; margin: 0 auto; background: #fff; padding: 32px; border-radius: 16px; box-shadow: 0 4px 24px rgba(16,32,24,0.06); }
+    h1, h2 { color: #991b1b; }
+    label { display: block; margin-top: 12px; font-weight: 600; }
+    input { width: 100%; padding: 10px 12px; margin-top: 4px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
+    button { margin-top: 16px; background: #b91c1c; color: #fff; border: 0; border-radius: 8px; padding: 12px 18px; font-weight: 600; cursor: pointer; }
+    .status { margin-top: 14px; padding: 12px; border-radius: 8px; display: none; }
+    .ok { background: #dcfce7; color: #14532d; display: block; }
+    .err { background: #fee2e2; color: #991b1b; display: block; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Delete Your PaCheck PH Account</h1>
+    <p>Deleting your account permanently removes your mobile number, display name, active mobile sessions, saved locations, blocked list, and uploaded clips. Remaining Check Passes and Scout Points are forfeited and cannot be recovered.</p>
+
+    <h2>Option 1: In the Android App</h2>
+    <p>Open <strong>PaCheck PH</strong> &rarr; <strong>Account</strong> tab &rarr; tap <strong>Delete Account &amp; Data</strong> &rarr; type <code>DELETE</code> to confirm.</p>
+
+    <h2>Option 2: Web Self-Service Deletion</h2>
+    <p>Sign in on <a href="/">PaCheck PH Web</a> first, then confirm deletion below (or email <a href="mailto:support@pacheck.ph">support@pacheck.ph</a> from your registered account details).</p>
+
+    <form id="delete_account_form">
+      <label for="confirmation_text">Type <code>DELETE</code> to confirm</label>
+      <input id="confirmation_text" required placeholder="DELETE" autocomplete="off" />
+
+      <label for="current_password">Current Password (if you signed up with a password)</label>
+      <input id="current_password" type="password" autocomplete="current-password" />
+
+      <button type="submit">Permanently Delete My Account</button>
+    </form>
+    <div id="delete_status_box" class="status"></div>
+  </main>
+
+  <script>
+    const statusBox = document.getElementById('delete_status_box');
+    document.getElementById('delete_account_form').addEventListener('submit', async (event) => {
+      event.preventDefault();
+      statusBox.className = 'status';
+      try {
+        const accountResp = await fetch('/api/get_current_user_account_and_activity.php');
+        const accountJson = await accountResp.json();
+        if (!accountJson.authenticated) {
+          statusBox.textContent = 'Please sign in on the main PaCheck PH page first, then return here to confirm deletion.';
+          statusBox.className = 'status err';
+          return;
+        }
+        const deleteResp = await fetch('/api/delete_user_account.php', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-PCPH-CSRF-Token': accountJson.csrf_token || '',
+          },
+          body: JSON.stringify({
+            confirmation_text: document.getElementById('confirmation_text').value,
+            current_password: document.getElementById('current_password').value,
+          }),
+        });
+        const deleteJson = await deleteResp.json();
+        if (!deleteResp.ok) {
+          statusBox.textContent = deleteJson.error || 'Could not delete account.';
+          statusBox.className = 'status err';
+          return;
+        }
+        statusBox.textContent = deleteJson.message || 'Account permanently deleted.';
+        statusBox.className = 'status ok';
+      } catch {
+        statusBox.textContent = 'Network error. Please retry.';
+        statusBox.className = 'status err';
+      }
+    });
+  </script>
+</body>
+</html>

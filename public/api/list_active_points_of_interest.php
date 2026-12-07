@@ -5,11 +5,15 @@ require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_us
 
 $api_keys_config = load_external_api_keys_config();
 $public_mapbox_token = (string)($api_keys_config['mapbox_public_token'] ?? '');
-$current_session_user_id = isset($_SESSION['authenticated_user_id']) ? (int)$_SESSION['authenticated_user_id'] : 0;
+$current_session_user_id = (int)(resolve_authenticated_user_id_from_session_or_bearer($database_connection) ?? 0);
 
 // Release PHP session file lock immediately so parallel GET polls execute concurrently.
 if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
+}
+
+if (($GLOBALS['pcph_request_auth_mode'] ?? '') === 'bearer_invalid') {
+    send_json_response(['error' => 'Access token expired or invalid. Refresh your session to continue.'], 401);
 }
 
 // Unauthenticated landing visitors receive public map token + strictly anonymized recent sightings metadata only
@@ -68,6 +72,7 @@ if ($current_session_user_id <= 0) {
     ]);
 }
 
+require_authenticated_user($database_connection);
 ensure_heat_presence_column_exists($database_connection);
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
@@ -107,6 +112,8 @@ foreach ($all_recent_scouts as $scout_row) {
 }
 $active_scout_heat_zones = build_k_anonymous_scout_heat_zones($heat_zone_opted_in_scouts, 3);
 
+$mutually_blocked_user_ids = load_mutually_blocked_user_ids($database_connection, $current_session_user_id);
+
 $open_tasks_query = $database_connection->prepare("
     SELECT recon_request_id, requester_user_id, point_of_interest_id, recon_tag, requester_note, scout_reward_points, request_expires_at
     FROM recon_requests
@@ -116,6 +123,9 @@ $open_tasks_query = $database_connection->prepare("
 $open_tasks_query->execute([':current_time' => date('Y-m-d H:i:s')]);
 $open_tasks_by_location = [];
 foreach ($open_tasks_query->fetchAll() as $task_row) {
+    if (in_array((int)$task_row['requester_user_id'], $mutually_blocked_user_ids, true)) {
+        continue;
+    }
     $poi_key = (int)$task_row['point_of_interest_id'];
     $open_tasks_by_location[$poi_key][] = [
         'recon_request_id' => (int)$task_row['recon_request_id'],
@@ -129,7 +139,7 @@ foreach ($open_tasks_query->fetchAll() as $task_row) {
 
 $recent_sightings_cutoff = date('Y-m-d H:i:s', time() - 3600);
 $recent_sightings_query = $database_connection->prepare("
-    SELECT recon_request_id, point_of_interest_id, recon_tag, scout_quick_verdict, ai_match_status, submitted_at
+    SELECT recon_request_id, point_of_interest_id, claimed_by_scout_id, recon_tag, scout_quick_verdict, ai_match_status, submitted_at
     FROM recon_requests
     WHERE request_status IN ('submitted', 'approved')
       AND submitted_at >= :cutoff_time
@@ -138,6 +148,10 @@ $recent_sightings_query = $database_connection->prepare("
 $recent_sightings_query->execute([':cutoff_time' => $recent_sightings_cutoff]);
 $latest_sighting_by_location = [];
 foreach ($recent_sightings_query->fetchAll() as $sighting_row) {
+    $scout_id = isset($sighting_row['claimed_by_scout_id']) ? (int)$sighting_row['claimed_by_scout_id'] : 0;
+    if ($scout_id > 0 && in_array($scout_id, $mutually_blocked_user_ids, true)) {
+        continue;
+    }
     $poi_key = (int)$sighting_row['point_of_interest_id'];
     if (!isset($latest_sighting_by_location[$poi_key])) {
         $submitted_epoch = strtotime((string)$sighting_row['submitted_at']) ?: time();

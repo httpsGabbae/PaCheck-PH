@@ -23,12 +23,18 @@ $voucher_catalog_query = $database_connection->query("
 $available_egc_catalog = $voucher_catalog_query->fetchAll();
 
 $csrf_token = get_or_create_session_csrf_token();
-$session_user_id = $_SESSION['authenticated_user_id'] ?? null;
+$resolved_user_id = resolve_authenticated_user_id_from_session_or_bearer($database_connection);
 if (session_status() === PHP_SESSION_ACTIVE) {
     session_write_close();
 }
 
-if ($session_user_id === null) {
+if ($resolved_user_id === null) {
+    if (($GLOBALS['pcph_request_auth_mode'] ?? '') === 'bearer_invalid') {
+        send_json_response([
+            'authenticated' => false,
+            'error' => 'Access token expired or invalid. Refresh your session to continue.',
+        ], 401);
+    }
     send_json_response([
         'authenticated' => false,
         'csrf_token' => $csrf_token,
@@ -39,15 +45,22 @@ if ($session_user_id === null) {
 
 $current_user = require_authenticated_user($database_connection);
 $current_user_id = (int)$current_user['user_id'];
+$blocked_contributor_ids = load_blocked_user_ids_for_viewer($database_connection, $current_user_id);
 
 $requester_history_query = $database_connection->prepare("
-    SELECT r.recon_request_id, r.point_of_interest_id, p.location_name, p.district_label,
-           r.recon_tag, r.requester_note, r.scout_quick_verdict, r.request_status, r.ai_match_status, r.ai_match_score,
-           r.ai_match_summary, r.created_at, r.request_expires_at, r.submitted_at,
+    SELECT r.recon_request_id, r.point_of_interest_id, r.parent_request_id, r.claimed_by_scout_id,
+           sc.display_name AS scout_display_name,
+           p.location_name, p.district_label,
+           r.recon_tag, r.requester_note, r.scout_quick_verdict, r.request_status,
+           r.withdrawal_reason, r.dispute_reason, r.recording_distance_meters,
+           r.ai_match_status, r.ai_match_score,
+           r.ai_match_summary, r.created_at, r.claimed_at, r.processing_started_at,
+           r.request_expires_at, r.submitted_at, r.resolved_at,
            r.video_expires_at,
            CASE WHEN r.blurred_video_filename IS NOT NULL AND r.video_expires_at > :current_time THEN 1 ELSE 0 END AS has_playable_video
     FROM recon_requests r
     JOIN approved_points_of_interest p ON p.point_of_interest_id = r.point_of_interest_id
+    LEFT JOIN user_accounts sc ON sc.user_id = r.claimed_by_scout_id
     WHERE r.requester_user_id = :user_id
     ORDER BY r.recon_request_id DESC
     LIMIT 20
@@ -56,7 +69,20 @@ $requester_history_query->execute([
     ':current_time' => date('Y-m-d H:i:s'),
     ':user_id' => $current_user_id,
 ]);
-$requester_requests = $requester_history_query->fetchAll();
+$requester_requests = array_values(array_map(
+    static function (array $row): array {
+        $row['lifecycle_timeline'] = build_request_lifecycle_timeline($row);
+        $row['freshness'] = compute_clip_freshness_metadata($row);
+        return $row;
+    },
+    array_filter(
+        $requester_history_query->fetchAll(),
+        static function (array $row) use ($blocked_contributor_ids): bool {
+            $scout_id = isset($row['claimed_by_scout_id']) ? (int)$row['claimed_by_scout_id'] : 0;
+            return $scout_id <= 0 || !in_array($scout_id, $blocked_contributor_ids, true);
+        }
+    )
+));
 
 $scout_active_and_recent_query = $database_connection->prepare("
     SELECT r.recon_request_id, r.point_of_interest_id, p.location_name, p.exterior_vantage_note,
@@ -152,6 +178,28 @@ if ((int)$current_user['is_admin'] === 1) {
     ];
 }
 
+$blocked_list_query = $database_connection->prepare("
+    SELECT b.blocked_user_id, u.display_name, b.reason_note, b.created_at
+    FROM blocked_contributors b
+    JOIN user_accounts u ON u.user_id = b.blocked_user_id
+    WHERE b.blocker_user_id = :user_id
+    ORDER BY b.created_at DESC
+");
+$blocked_list_query->execute([':user_id' => $current_user_id]);
+$blocked_contributors = $blocked_list_query->fetchAll();
+
+$saved_locations_query = $database_connection->prepare("
+    SELECT saved_location_id, label, district_label, latitude, longitude, point_of_interest_id, created_at
+    FROM saved_user_locations
+    WHERE user_id = :user_id
+    ORDER BY saved_location_id DESC
+    LIMIT 25
+");
+$saved_locations_query->execute([':user_id' => $current_user_id]);
+$saved_locations = $saved_locations_query->fetchAll();
+
+$scout_reputation = build_scout_reputation_and_badges($database_connection, $current_user);
+
 send_json_response([
     'authenticated' => true,
     'csrf_token' => $csrf_token,
@@ -165,15 +213,21 @@ send_json_response([
         'total_approved_clips' => (int)$current_user['total_approved_clips'],
         'is_scout_on_duty' => (int)$current_user['is_scout_on_duty'] === 1,
         'share_coarse_heat_presence' => (int)($current_user['share_coarse_heat_presence'] ?? 1) === 1,
+        'preferred_scout_radius_meters' => (int)($current_user['preferred_scout_radius_meters'] ?? 500),
+        'mobile_verified_at' => $current_user['mobile_verified_at'] ?? null,
         'is_admin' => (int)$current_user['is_admin'] === 1,
         'created_at' => $current_user['created_at'],
     ],
+    'scout_reputation' => $scout_reputation,
     'safety_status' => $safety_status,
+    'prepaid_load_catalog' => get_authoritative_prepaid_load_catalog(),
     'available_egc_catalog' => $available_egc_catalog,
     'requester_requests' => $requester_requests,
     'scout_assignments' => $scout_assignments,
     'reward_redemptions' => $reward_redemptions,
     'pass_topup_requests' => $pass_topup_requests,
     'account_ledger_entries' => $account_ledger_entries,
+    'blocked_contributors' => $blocked_contributors,
+    'saved_locations' => $saved_locations,
     'admin_queues' => $admin_queues,
 ]);

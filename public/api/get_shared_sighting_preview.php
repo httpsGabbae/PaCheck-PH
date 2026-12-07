@@ -85,7 +85,7 @@ if (PHP_SAPI !== 'cli' || realpath((string)($_SERVER['SCRIPT_FILENAME'] ?? '')) 
         send_json_response(['error' => 'Use GET to preview a 24-hour sighting link.'], 405);
     }
 
-    $viewer_user_id = isset($_SESSION['authenticated_user_id']) ? (int)$_SESSION['authenticated_user_id'] : 0;
+    $viewer_user_id = (int)(resolve_authenticated_user_id_from_session_or_bearer($database_connection) ?? 0);
     if (session_status() === PHP_SESSION_ACTIVE) {
         session_write_close();
     }

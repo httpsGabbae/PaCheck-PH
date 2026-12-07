@@ -22,12 +22,15 @@ if ($recon_request_id <= 0 || !in_array($decision, ['approve', 'dispute'], true)
 
 $database_connection->exec('BEGIN IMMEDIATE');
 try {
+    $allowed_lookup_statuses = $decision === 'approve'
+        ? "request_status = 'submitted'"
+        : "request_status IN ('submitted', 'approved') AND dispute_reason IS NULL";
     $lookup_query = $database_connection->prepare("
         SELECT recon_request_id, claimed_by_scout_id, scout_reward_points, request_status
         FROM recon_requests
         WHERE recon_request_id = :recon_request_id
           AND requester_user_id = :requester_user_id
-          AND request_status = 'submitted'
+          AND {$allowed_lookup_statuses}
     ");
     $lookup_query->execute([
         ':recon_request_id' => $recon_request_id,
@@ -100,7 +103,9 @@ try {
     $mark_disputed_query = $database_connection->prepare("
         UPDATE recon_requests
         SET request_status = 'disputed', dispute_reason = :dispute_reason
-        WHERE recon_request_id = :recon_request_id AND request_status = 'submitted'
+        WHERE recon_request_id = :recon_request_id
+          AND request_status IN ('submitted', 'approved')
+          AND dispute_reason IS NULL
     ");
     $mark_disputed_query->execute([
         ':dispute_reason' => $dispute_reason,

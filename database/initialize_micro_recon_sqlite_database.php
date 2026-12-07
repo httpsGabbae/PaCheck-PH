@@ -95,6 +95,9 @@ CREATE TABLE IF NOT EXISTS recon_requests (
 
 CREATE INDEX IF NOT EXISTS index_open_recon_requests ON recon_requests (request_status, request_expires_at);
 CREATE INDEX IF NOT EXISTS index_claimed_recon_requests ON recon_requests (request_status, claim_expires_at);
+CREATE INDEX IF NOT EXISTS index_recon_requests_requester ON recon_requests (requester_user_id, recon_request_id DESC);
+CREATE INDEX IF NOT EXISTS index_recon_requests_scout ON recon_requests (claimed_by_scout_id, recon_request_id DESC);
+CREATE INDEX IF NOT EXISTS index_recon_requests_poi_status ON recon_requests (point_of_interest_id, request_status, submitted_at DESC);
 
 CREATE TABLE IF NOT EXISTS account_activity_ledger (
     ledger_entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -209,15 +212,70 @@ CREATE TABLE IF NOT EXISTS api_rate_limit_events (
 );
 
 CREATE INDEX IF NOT EXISTS index_rate_limit_bucket_time ON api_rate_limit_events (bucket_key, created_at_epoch);
+
+CREATE TABLE IF NOT EXISTS mobile_auth_tokens (
+    token_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    token_family_id TEXT NOT NULL,
+    access_token_hash TEXT NOT NULL UNIQUE,
+    refresh_token_hash TEXT NOT NULL UNIQUE,
+    device_label TEXT NULL,
+    access_expires_at TEXT NOT NULL,
+    refresh_expires_at TEXT NOT NULL,
+    revoked_at TEXT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES user_accounts(user_id)
+);
+
+CREATE INDEX IF NOT EXISTS index_mobile_tokens_user_family ON mobile_auth_tokens (user_id, token_family_id);
+
+CREATE TABLE IF NOT EXISTS otp_verification_challenges (
+    challenge_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    mobile_number TEXT NOT NULL,
+    purpose TEXT NOT NULL CHECK (purpose IN ('login', 'register')),
+    otp_code_hash TEXT NOT NULL,
+    attempt_count INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT NULL,
+    client_ip_address TEXT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS index_otp_challenges_mobile_created ON otp_verification_challenges (mobile_number, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS blocked_contributors (
+    blocker_user_id INTEGER NOT NULL,
+    blocked_user_id INTEGER NOT NULL,
+    reason_note TEXT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (blocker_user_id, blocked_user_id),
+    FOREIGN KEY (blocker_user_id) REFERENCES user_accounts(user_id),
+    FOREIGN KEY (blocked_user_id) REFERENCES user_accounts(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS mobile_push_tokens (
+    push_token_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    fcm_registration_token TEXT NOT NULL UNIQUE,
+    platform TEXT NOT NULL DEFAULT 'android',
+    updated_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (user_id) REFERENCES user_accounts(user_id)
+);
+
+CREATE INDEX IF NOT EXISTS index_mobile_push_user ON mobile_push_tokens (user_id);
 ");
 
-// Safe v1 -> v3 column upgrades when re-running against an existing SQLite file.
+// Safe v1 -> v4 column upgrades when re-running against an existing SQLite file.
 $existing_user_columns = array_column($database_connection->query('PRAGMA table_info(user_accounts)')->fetchAll(), 'name');
 if (!in_array('scout_approved_streak_count', $existing_user_columns, true)) {
     $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN scout_approved_streak_count INTEGER NOT NULL DEFAULT 0');
 }
 if (!in_array('total_approved_clips', $existing_user_columns, true)) {
     $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN total_approved_clips INTEGER NOT NULL DEFAULT 0');
+}
+if (!in_array('mobile_verified_at', $existing_user_columns, true)) {
+    $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN mobile_verified_at TEXT NULL');
 }
 $existing_request_columns = array_column($database_connection->query('PRAGMA table_info(recon_requests)')->fetchAll(), 'name');
 if (!in_array('scout_quick_verdict', $existing_request_columns, true)) {
