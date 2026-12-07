@@ -53,7 +53,7 @@ if (mb_strlen($location_label) < 2 || mb_strlen($explanation) < 10 || mb_strlen(
     send_json_response(['error' => 'Provide a location label and a brief explanation (10–260 characters) of why this is a public street.'], 422);
 }
 
-$note_safety_error = validate_requester_note_safety($location_label . ' ' . $explanation);
+$note_safety_error = validate_requester_note_safety($location_label . ' ' . $explanation, 380);
 if ($note_safety_error !== null) {
     send_json_response(['error' => $note_safety_error], 422);
 }

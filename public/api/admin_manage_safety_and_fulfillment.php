@@ -146,6 +146,12 @@ if ($admin_action === 'resolve_dispute') {
             $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
                 ->execute([':passes' => (int)$disputed_row['pass_cost_count'], ':uid' => (int)$disputed_row['requester_user_id']]);
             if (!empty($disputed_row['claimed_by_scout_id'])) {
+                clawback_scout_clip_points_if_previously_awarded(
+                    $database_connection,
+                    (int)$disputed_row['claimed_by_scout_id'],
+                    $recon_request_id,
+                    $current_manila_time
+                );
                 $database_connection->prepare('UPDATE user_accounts SET scout_approved_streak_count = 0 WHERE user_id = :scout_uid')
                     ->execute([':scout_uid' => (int)$disputed_row['claimed_by_scout_id']]);
             }
@@ -581,6 +587,22 @@ if ($admin_action === 'review_restricted_area_appeal') {
     $zone_bounds = $zone_is_allowed
         ? null
         : build_bounds_from_radius_meters((float)$appeal_row['latitude'], (float)$appeal_row['longitude'], 35);
+    if ($zone_is_allowed) {
+        ensure_ai_restricted_area_cache_table($database_connection);
+        $database_connection->prepare("
+            DELETE FROM ai_restricted_area_cache
+            WHERE is_allowed = 0
+              AND verified_by != 'admin_appeal_review'
+              AND south_lat IS NOT NULL AND east_lng IS NOT NULL
+              AND south_lat <= :lat_max AND north_lat >= :lat_min
+              AND west_lng <= :lng_max AND east_lng >= :lng_min
+        ")->execute([
+            ':lat_max' => (float)$appeal_row['latitude'] + 0.0001,
+            ':lat_min' => (float)$appeal_row['latitude'] - 0.0001,
+            ':lng_max' => (float)$appeal_row['longitude'] + 0.0001,
+            ':lng_min' => (float)$appeal_row['longitude'] - 0.0001,
+        ]);
+    }
     save_cached_restricted_area_verdict(
         $database_connection,
         (float)$appeal_row['latitude'],
@@ -631,6 +653,14 @@ if ($admin_action === 'manual_resolve_request') {
             ")->execute([':now' => $current_manila_time, ':reason' => mb_substr($reason_note, 0, 80), ':id' => $recon_request_id]);
             $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
                 ->execute([':passes' => (int)$target_req['pass_cost_count'], ':uid' => (int)$target_req['requester_user_id']]);
+            if (!empty($target_req['claimed_by_scout_id'])) {
+                clawback_scout_clip_points_if_previously_awarded(
+                    $database_connection,
+                    (int)$target_req['claimed_by_scout_id'],
+                    $recon_request_id,
+                    $current_manila_time
+                );
+            }
             $database_connection->prepare("
                 INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, external_payment_reference, created_at)
                 VALUES (:uid, 'check_pass', 'request_refund', :passes, :id, :ref, :created_at)

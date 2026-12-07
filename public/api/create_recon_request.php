@@ -99,6 +99,26 @@ if ($point_of_interest_id > 0) {
         send_json_response(['error' => (string)($pin_check['error'] ?? 'Location is not allowed.')], $error_status);
     }
 
+    // Block creating a new custom pin over a spot that was paused for Scout safety (is_active = 0) within 45 meters.
+    $paused_spots = $database_connection->query("
+        SELECT point_of_interest_id, location_name, latitude, longitude
+        FROM approved_points_of_interest
+        WHERE is_active = 0
+    ")->fetchAll();
+    foreach ($paused_spots as $paused_spot) {
+        $paused_distance = calculate_distance_in_meters(
+            $custom_latitude,
+            $custom_longitude,
+            (float)$paused_spot['latitude'],
+            (float)$paused_spot['longitude']
+        );
+        if ($paused_distance <= 45.0) {
+            send_json_response([
+                'error' => 'This spot is temporarily paused for Scout safety. Please choose a nearby public street.',
+            ], 403);
+        }
+    }
+
     // Reuse an existing public spot if within 45 meters so duplicate pins do not clutter the map.
     $existing_spots = $database_connection->query("
         SELECT point_of_interest_id, location_name, latitude, longitude

@@ -24,7 +24,7 @@ $database_connection->exec('BEGIN IMMEDIATE');
 try {
     $allowed_lookup_statuses = $decision === 'approve'
         ? "request_status = 'submitted'"
-        : "request_status IN ('submitted', 'approved') AND dispute_reason IS NULL";
+        : "request_status IN ('submitted', 'approved') AND dispute_reason IS NULL AND (video_expires_at IS NULL OR video_expires_at > :current_time)";
     $lookup_query = $database_connection->prepare("
         SELECT recon_request_id, claimed_by_scout_id, scout_reward_points, request_status
         FROM recon_requests
@@ -32,10 +32,14 @@ try {
           AND requester_user_id = :requester_user_id
           AND {$allowed_lookup_statuses}
     ");
-    $lookup_query->execute([
+    $lookup_params = [
         ':recon_request_id' => $recon_request_id,
         ':requester_user_id' => $requester_user_id,
-    ]);
+    ];
+    if ($decision !== 'approve') {
+        $lookup_params[':current_time'] = $current_manila_time;
+    }
+    $lookup_query->execute($lookup_params);
     $submitted_request = $lookup_query->fetch();
 
     if (!$submitted_request) {
@@ -125,6 +129,17 @@ try {
     $sync_disputes->execute([
         ':rolling_count' => $rolling_dispute_count + 1,
         ':requester_user_id' => $requester_user_id,
+    ]);
+
+    // Immediately revoke any temporary private share links for a disputed/reported clip.
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $database_connection->prepare("
+        UPDATE temporary_clip_share_links
+        SET revoked_at = :revoked_at
+        WHERE recon_request_id = :recon_request_id AND revoked_at IS NULL
+    ")->execute([
+        ':revoked_at' => $current_manila_time,
+        ':recon_request_id' => $recon_request_id,
     ]);
 
     $database_connection->exec('COMMIT');

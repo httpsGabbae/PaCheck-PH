@@ -64,8 +64,14 @@ if ($action === 'save') {
         ? (int)$request_data['point_of_interest_id']
         : null;
 
-    if (mb_strlen($label) < 2 || mb_strlen($label) > 80 || $latitude === null || $longitude === null) {
-        send_json_response(['error' => 'Provide a spot label (2–80 chars) and valid coordinates.'], 422);
+    if (
+        mb_strlen($label) < 2 || mb_strlen($label) > 80
+        || $latitude === null || $longitude === null
+        || !is_finite($latitude) || !is_finite($longitude)
+        || $latitude < 4.4 || $latitude > 21.5
+        || $longitude < 116.0 || $longitude > 127.6
+    ) {
+        send_json_response(['error' => 'Provide a spot label (2–80 chars) and valid Philippine coordinates.'], 422);
     }
 
     $count_query = $database_connection->prepare('SELECT COUNT(*) FROM saved_user_locations WHERE user_id = :user_id');

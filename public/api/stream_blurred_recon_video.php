@@ -14,12 +14,18 @@ $current_user = null;
 if ($raw_share_token !== '' && preg_match('/^[a-f0-9]{48}$/i', $raw_share_token)) {
     ensure_extended_platform_tables_and_columns($database_connection);
     $share_lookup = $database_connection->prepare("
-        SELECT share_link_id
-        FROM temporary_clip_share_links
-        WHERE share_token_hash = :token_hash
-          AND recon_request_id = :recon_request_id
-          AND revoked_at IS NULL
-          AND expires_at > :current_time
+        SELECT l.share_link_id
+        FROM temporary_clip_share_links l
+        JOIN user_accounts creator ON creator.user_id = l.created_by_user_id
+        JOIN recon_requests r ON r.recon_request_id = l.recon_request_id
+        LEFT JOIN user_accounts scout ON scout.user_id = r.claimed_by_scout_id
+        WHERE l.share_token_hash = :token_hash
+          AND l.recon_request_id = :recon_request_id
+          AND l.revoked_at IS NULL
+          AND l.expires_at > :current_time
+          AND r.request_status IN ('submitted', 'approved')
+          AND creator.is_account_suspended = 0
+          AND (scout.user_id IS NULL OR scout.is_account_suspended = 0)
         LIMIT 1
     ");
     $share_lookup->execute([

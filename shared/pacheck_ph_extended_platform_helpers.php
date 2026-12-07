@@ -95,6 +95,15 @@ function ensure_extended_platform_tables_and_columns(PDO $database_connection): 
         );
         CREATE INDEX IF NOT EXISTS index_community_updates_active ON community_street_updates (moderation_status, expires_at DESC);
 
+        CREATE TABLE IF NOT EXISTS community_street_update_reports (
+            update_id INTEGER NOT NULL,
+            reporter_user_id INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (update_id, reporter_user_id),
+            FOREIGN KEY (update_id) REFERENCES community_street_updates(update_id),
+            FOREIGN KEY (reporter_user_id) REFERENCES user_accounts(user_id)
+        );
+
         CREATE TABLE IF NOT EXISTS weather_context_cache (
             grid_cell_key TEXT PRIMARY KEY,
             temperature_c REAL NOT NULL,
@@ -114,15 +123,30 @@ function get_authoritative_prepaid_load_catalog(): array
     return [
         [
             'reward_label' => 'Globe/Smart/DITO 50 PHP Load',
-            'point_cost' => 80,
+            'point_cost' => 50,
             'redemption_type' => 'prepaid_mobile_load',
         ],
         [
             'reward_label' => 'Globe/Smart/DITO 100 PHP Load',
-            'point_cost' => 150,
+            'point_cost' => 100,
             'redemption_type' => 'prepaid_mobile_load',
         ],
     ];
+}
+
+function get_supported_prepaid_load_point_cost_map(): array
+{
+    $cost_map = [
+        'Globe / TM 30 PHP Load' => 30,
+        'Smart / TNT 30 PHP Load' => 30,
+        'DITO 30 PHP Load' => 30,
+        'Globe / TM 50 PHP Load' => 50,
+        'Smart / TNT 50 PHP Load' => 50,
+    ];
+    foreach (get_authoritative_prepaid_load_catalog() as $catalog_item) {
+        $cost_map[(string)$catalog_item['reward_label']] = (int)$catalog_item['point_cost'];
+    }
+    return $cost_map;
 }
 
 function build_request_lifecycle_timeline(array $recon_row): array

@@ -22,7 +22,7 @@ if ($recon_request_id <= 0) {
 }
 
 $clip_query = $database_connection->prepare("
-    SELECT recon_request_id, requester_user_id, blurred_video_filename, video_expires_at
+    SELECT recon_request_id, requester_user_id, request_status, blurred_video_filename, video_expires_at
     FROM recon_requests
     WHERE recon_request_id = :recon_request_id
 ");
@@ -49,6 +49,10 @@ if ($action === 'revoke') {
         'status' => 'revoked',
         'message' => 'All active private share links for this clip have been revoked.',
     ]);
+}
+
+if (!in_array((string)$clip_row['request_status'], ['submitted', 'approved'], true)) {
+    send_json_response(['error' => 'Only active verified clips can be shared via temporary links.'], 409);
 }
 
 $current_manila_time = date('Y-m-d H:i:s');

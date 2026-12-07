@@ -13,6 +13,7 @@ if ((int)$current_user['is_admin'] !== 1) {
 }
 
 ensure_system_error_logs_table_exists($database_connection);
+ensure_extended_platform_tables_and_columns($database_connection);
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
 $current_manila_time = date('Y-m-d H:i:s');
@@ -39,7 +40,7 @@ $request_summary = $database_connection->query("
         SUM(CASE WHEN request_status = 'submitted' THEN 1 ELSE 0 END) AS submitted_requests,
         SUM(CASE WHEN request_status = 'approved' THEN 1 ELSE 0 END) AS approved_requests,
         SUM(CASE WHEN request_status = 'disputed' THEN 1 ELSE 0 END) AS disputed_requests,
-        SUM(CASE WHEN request_status = 'cancelled_unsafe' THEN 1 ELSE 0 END) AS unsafe_cancelled_requests,
+        SUM(CASE WHEN request_status = 'cancelled_unsafe' AND COALESCE(withdrawal_reason, '') != 'requester_cancelled' THEN 1 ELSE 0 END) AS unsafe_cancelled_requests,
         SUM(CASE WHEN request_status = 'expired' THEN 1 ELSE 0 END) AS expired_requests
     FROM recon_requests
 ")->fetch() ?: [];
@@ -116,7 +117,7 @@ $daily_series_query = $database_connection->prepare("
         substr(created_at, 1, 10) AS request_date,
         COUNT(*) AS total_count,
         SUM(CASE WHEN request_status = 'approved' THEN 1 ELSE 0 END) AS approved_count,
-        SUM(CASE WHEN request_status IN ('disputed', 'cancelled_unsafe') THEN 1 ELSE 0 END) AS flagged_count
+        SUM(CASE WHEN request_status = 'disputed' OR (request_status = 'cancelled_unsafe' AND COALESCE(withdrawal_reason, '') != 'requester_cancelled') THEN 1 ELSE 0 END) AS flagged_count
     FROM recon_requests
     WHERE substr(created_at, 1, 10) >= :start_date
     GROUP BY substr(created_at, 1, 10)
@@ -184,13 +185,14 @@ $disputed_clips = $database_connection->query("
 ")->fetchAll();
 
 $unsafe_cancelled_reports = $database_connection->query("
-    SELECT r.recon_request_id, r.recon_tag, r.dispute_reason, r.resolved_at, r.created_at,
+    SELECT r.recon_request_id, r.recon_tag, r.dispute_reason, r.withdrawal_reason, r.resolved_at, r.created_at,
            p.location_name, p.district_label,
            scout.display_name AS scout_name
     FROM recon_requests r
     JOIN approved_points_of_interest p ON p.point_of_interest_id = r.point_of_interest_id
     LEFT JOIN user_accounts scout ON scout.user_id = r.claimed_by_scout_id
     WHERE r.request_status = 'cancelled_unsafe'
+      AND COALESCE(r.withdrawal_reason, '') != 'requester_cancelled'
     ORDER BY COALESCE(r.resolved_at, r.created_at) DESC
     LIMIT 30
 ")->fetchAll();

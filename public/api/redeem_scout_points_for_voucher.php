@@ -25,14 +25,8 @@ if (!preg_match('/^09\d{9}$/', $recipient_mobile)) {
     send_json_response(['error' => 'Enter a valid 11-digit Philippine mobile number starting with 09.'], 422);
 }
 
-// Prepaid mobile load catalog (strictly non-cash telco load).
-$prepaid_load_catalog = [
-    'Globe / TM 30 PHP Load' => 30,
-    'Smart / TNT 30 PHP Load' => 30,
-    'DITO 30 PHP Load' => 30,
-    'Globe / TM 50 PHP Load' => 50,
-    'Smart / TNT 50 PHP Load' => 50,
-];
+// Prepaid mobile load catalog (strictly non-cash telco load), shared across Web and Android.
+$prepaid_load_catalog = get_supported_prepaid_load_point_cost_map();
 
 // Use BEGIN IMMEDIATE in SQLite so two concurrent redemptions cannot double-spend points or claim the same eGC code.
 $database_connection->exec('BEGIN IMMEDIATE');

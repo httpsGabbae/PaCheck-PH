@@ -38,7 +38,7 @@ if (empty($pin_validation['allowed'])) {
     send_json_response(['error' => (string)($pin_validation['error'] ?? 'That location cannot be suggested.')], $error_status);
 }
 
-$note_safety_error = validate_requester_note_safety($location_name . ' ' . $exterior_vantage_note);
+$note_safety_error = validate_requester_note_safety($location_name . ' ' . $exterior_vantage_note, 320);
 if ($note_safety_error !== null) {
     send_json_response(['error' => $note_safety_error], 422);
 }

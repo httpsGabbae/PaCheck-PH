@@ -121,6 +121,15 @@ assert_p25(count($pois) >= 2, 'At least 2 seeded POIs required for comparison & 
 $poi_one = $pois[0];
 $poi_two = $pois[1];
 
+$bad_saved_coords = p25_api_call('POST', "{$base_url}/api/manage_saved_locations.php", [
+    'action' => 'save',
+    'label' => 'Invalid Far Pin',
+    'district_label' => 'Outside PH',
+    'latitude' => 88.5,
+    'longitude' => 170.2,
+], $req_token);
+assert_p25($bad_saved_coords['status'] === 422, 'Saving coordinates outside Philippine bounds must return 422.');
+
 $save_loc = p25_api_call('POST', "{$base_url}/api/manage_saved_locations.php", [
     'action' => 'save',
     'label' => $poi_one['location_name'],
@@ -206,15 +215,15 @@ assert_p25($same_scout_second_claim['status'] === 403, 'Same Scout must be block
 // Clean up open second angle via cancel
 p25_api_call('POST', "{$base_url}/api/cancel_open_recon_request.php", ['recon_request_id' => $second_angle_id], $req_token);
 
-// 6. Restricted Area Appeal + Admin Dashboard Coverage Gaps / Reconciliation / Appeal Review
+// 6. Restricted Area Appeal (>120 combined chars) + Admin Dashboard Coverage Gaps / Reconciliation / Appeal Review
 $appeal_create = p25_api_call('POST', "{$base_url}/api/restricted_area_appeals.php", [
     'latitude' => 14.5551,
     'longitude' => 121.0252,
-    'location_label' => 'Ayala Ave Sidewalk',
+    'location_label' => 'Ayala Avenue Public Pedestrian Sidewalk Corner',
     'current_classification' => 'uncertain',
-    'requester_explanation' => 'This is a public pedestrian sidewalk along Ayala Avenue outside any private compound.',
+    'requester_explanation' => 'This is a wide public pedestrian sidewalk along Ayala Avenue right beside the public crosswalk and bus loading bay outside any private compound.',
 ], $req_token);
-assert_p25($appeal_create['status'] === 201, 'Restricted-area appeal submission should succeed.');
+assert_p25($appeal_create['status'] === 201, 'Restricted-area appeal submission (>120 combined chars) should succeed.');
 $appeal_id = (int)$appeal_create['body']['appeal_id'];
 
 $admin_dash = p25_api_call('GET', "{$base_url}/api/get_admin_dashboard_overview_and_logs.php", null, $admin_token);
@@ -261,21 +270,51 @@ $valid_community_post = p25_api_call('POST', "{$base_url}/api/community_street_u
     'district_label' => $poi_one['district_label'],
     'latitude' => $poi_one['latitude'],
     'longitude' => $poi_one['longitude'],
-    'summary_note' => 'Construction barriers blocking eastbound pedestrian ramp near corner.',
+    'summary_note' => 'Construction barriers are blocking the eastbound pedestrian ramp near the main street corner, requiring wheelchair users to detour around the crosswalk.',
     'point_of_interest_id' => $poi_one['point_of_interest_id'],
 ], $req_token);
-assert_p25($valid_community_post['status'] === 201, 'Valid accessibility community observation must succeed.');
+assert_p25($valid_community_post['status'] === 201, 'Valid accessibility community observation (>120 combined chars) must succeed.');
 $update_id = (int)$valid_community_post['body']['update_id'];
 
 $community_feed = p25_api_call('GET', "{$base_url}/api/community_street_updates.php", null, $scout_token);
 assert_p25($community_feed['status'] === 200 && !empty($community_feed['body']['community_updates']), 'Community feed must return active updates.');
 assert_p25(($community_feed['body']['community_updates'][0]['is_verified_scout_video'] ?? true) === false, 'Community updates must explicitly set is_verified_scout_video=false.');
 
-$report_update = p25_api_call('POST', "{$base_url}/api/community_street_updates.php", [
+// Verify per-user report deduplication: 3 reports from the same Scout must NOT auto-flag/hide the update.
+$report_update_1 = p25_api_call('POST', "{$base_url}/api/community_street_updates.php", [
     'action' => 'report',
     'update_id' => $update_id,
 ], $scout_token);
-assert_p25($report_update['status'] === 200, 'Reporting a community update must succeed.');
+assert_p25($report_update_1['status'] === 200 && ($report_update_1['body']['already_reported'] ?? true) === false, 'First report of community update must succeed.');
+
+$report_update_2 = p25_api_call('POST', "{$base_url}/api/community_street_updates.php", [
+    'action' => 'report',
+    'update_id' => $update_id,
+], $scout_token);
+$report_update_3 = p25_api_call('POST', "{$base_url}/api/community_street_updates.php", [
+    'action' => 'report',
+    'update_id' => $update_id,
+], $scout_token);
+assert_p25($report_update_2['status'] === 200 && ($report_update_2['body']['already_reported'] ?? false) === true, 'Duplicate report from same user must be deduplicated.');
+assert_p25($report_update_3['status'] === 200 && ($report_update_3['body']['already_reported'] ?? false) === true, 'Third report from same user must remain deduplicated.');
+
+$feed_after_dup_reports = p25_api_call('GET', "{$base_url}/api/community_street_updates.php", null, $scout_token);
+$still_visible = array_filter(
+    $feed_after_dup_reports['body']['community_updates'] ?? [],
+    static fn(array $item): bool => (int)($item['update_id'] ?? 0) === $update_id
+);
+assert_p25(count($still_visible) === 1, 'Update must stay visible when only 1 unique user reported it repeatedly.');
+
+// 8b. Verify unified mobile prepaid load catalog label is accepted (0 pts -> 402 insufficient points, NOT 422 unknown label)
+$mobile_load_label_check = p25_api_call('POST', "{$base_url}/api/redeem_scout_points_for_voucher.php", [
+    'redemption_type' => 'prepaid_mobile_load',
+    'reward_label' => 'Globe/Smart/DITO 50 PHP Load',
+    'recipient_mobile_number' => $scout_mobile,
+], $scout_token);
+assert_p25(
+    $mobile_load_label_check['status'] === 402,
+    'Mobile prepaid load label must pass catalog validation (returning 402 for 0 pts, not 422; got ' . $mobile_load_label_check['status'] . ').'
+);
 
 $moderate_update = p25_api_call('POST', "{$base_url}/api/admin_manage_safety_and_fulfillment.php", [
     'action' => 'moderate_community_update',

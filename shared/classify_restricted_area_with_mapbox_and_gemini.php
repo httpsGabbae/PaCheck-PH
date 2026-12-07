@@ -133,8 +133,52 @@ function lookup_cached_restricted_area_verdict(PDO $database_connection, float $
 {
     ensure_ai_restricted_area_cache_table($database_connection);
     $expiry_cutoff = date('Y-m-d H:i:s', time() - (7 * 86400));
+    $cell_key = build_coordinate_cell_key($latitude, $longitude);
 
-    // First enforce bounding-box containment (with a small ~8m border-snap margin so hairline edge taps never slip through).
+    // Honor human admin appeal resolutions first (no 7-day cache expiry) so an approved public street is never shadowed by older automated boxes.
+    $admin_override_query = $database_connection->prepare("
+        SELECT is_allowed, zone_kind, zone_label, district_label, reason_text,
+               south_lat, north_lat, west_lng, east_lng, verified_by
+        FROM ai_restricted_area_cache
+        WHERE coordinate_cell_key = :cell_key
+          AND verified_by = 'admin_appeal_review'
+        LIMIT 1
+    ");
+    $admin_override_query->execute([':cell_key' => $cell_key]);
+    $admin_override_row = $admin_override_query->fetch();
+    if ($admin_override_row) {
+        if ((int)$admin_override_row['is_allowed'] === 1) {
+            $zone_label = (string)$admin_override_row['zone_label'];
+            $district_label = (string)$admin_override_row['district_label'];
+            return [
+                'allowed' => true,
+                'location_name' => $zone_label,
+                'district_label' => $district_label,
+                'exterior_vantage_note' => "Film from the public exterior near {$zone_label} ({$district_label}). Stay off private property.",
+                'verified_by' => 'admin_appeal_review_cached',
+                'ai_reason' => (string)$admin_override_row['reason_text'],
+            ];
+        }
+        $override_bounds = ($admin_override_row['south_lat'] !== null && $admin_override_row['east_lng'] !== null)
+            ? [
+                (float)$admin_override_row['south_lat'],
+                (float)$admin_override_row['north_lat'],
+                (float)$admin_override_row['west_lng'],
+                (float)$admin_override_row['east_lng'],
+            ]
+            : build_visible_restricted_box_bounds($latitude, $longitude, null);
+        $override_kind = ((string)$admin_override_row['zone_kind'] === 'private') ? 'private' : 'restricted';
+        return [
+            'allowed' => false,
+            'error' => (string)$admin_override_row['reason_text'],
+            'restricted_zone_kind' => $override_kind,
+            'restricted_zone_label' => (string)$admin_override_row['zone_label'],
+            'restricted_zone_bounds' => $override_bounds,
+            'verified_by' => 'admin_appeal_review_cached',
+        ];
+    }
+
+    // Next enforce bounding-box containment (with a small ~8m border-snap margin so hairline edge taps never slip through).
     // Compare directly against REAL columns so SQLite always uses numeric affinity.
     $border_margin_degrees = 0.00008;
     $box_containment_query = $database_connection->prepare("
@@ -178,7 +222,6 @@ function lookup_cached_restricted_area_verdict(PDO $database_connection, float $
         ];
     }
 
-    $cell_key = build_coordinate_cell_key($latitude, $longitude);
     $lookup_query = $database_connection->prepare("
         SELECT is_allowed, zone_kind, zone_label, district_label, reason_text,
                south_lat, north_lat, west_lng, east_lng, verified_by

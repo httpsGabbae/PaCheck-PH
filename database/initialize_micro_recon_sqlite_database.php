@@ -320,6 +320,11 @@ $insert_user_query = $database_connection->prepare("
         (:mobile_number, :password_hash, :display_name, :check_pass_balance, :earned_reward_points, :is_admin, :created_at)
 ");
 
+$insert_seed_ledger_query = $database_connection->prepare("
+    INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, external_payment_reference, created_at)
+    VALUES (:user_id, :bucket_type, :entry_type, :amount_delta, :reference, :created_at)
+");
+
 // Bootstrap an initial admin account ONLY when zero admin accounts exist yet; never overwrite an existing admin password.
 $existing_admin_count = (int)$database_connection->query('SELECT COUNT(*) FROM user_accounts WHERE is_admin = 1')->fetchColumn();
 if ($existing_admin_count === 0) {
@@ -343,6 +348,16 @@ if ($existing_admin_count === 0) {
         ':is_admin' => 1,
         ':created_at' => $current_manila_time,
     ]);
+    if ($insert_user_query->rowCount() === 1) {
+        $insert_seed_ledger_query->execute([
+            ':user_id' => (int)$database_connection->lastInsertId(),
+            ':bucket_type' => 'check_pass',
+            ':entry_type' => 'beta_grant',
+            ':amount_delta' => 20,
+            ':reference' => 'seed_initial_admin_passes',
+            ':created_at' => $current_manila_time,
+        ]);
+    }
 }
 
 // Seed demo accounts and starter beta vouchers strictly when PCPH_APP_ENV=local.
@@ -363,6 +378,29 @@ if ($is_local_dev_env) {
             ':is_admin' => $account_row[5],
             ':created_at' => $current_manila_time,
         ]);
+        if ($insert_user_query->rowCount() === 1) {
+            $seeded_user_id = (int)$database_connection->lastInsertId();
+            if ($account_row[3] > 0) {
+                $insert_seed_ledger_query->execute([
+                    ':user_id' => $seeded_user_id,
+                    ':bucket_type' => 'check_pass',
+                    ':entry_type' => 'beta_grant',
+                    ':amount_delta' => $account_row[3],
+                    ':reference' => 'seed_local_demo_passes',
+                    ':created_at' => $current_manila_time,
+                ]);
+            }
+            if ($account_row[4] > 0) {
+                $insert_seed_ledger_query->execute([
+                    ':user_id' => $seeded_user_id,
+                    ':bucket_type' => 'scout_reward_points',
+                    ':entry_type' => 'scout_clip_reward',
+                    ':amount_delta' => $account_row[4],
+                    ':reference' => 'seed_local_demo_points',
+                    ':created_at' => $current_manila_time,
+                ]);
+            }
+        }
     }
 
     $starter_beta_vouchers = [

@@ -39,8 +39,53 @@ $current_manila_time = date('Y-m-d H:i:s');
 $video_files_to_unlink = [];
 
 ensure_mobile_support_tables_exist($database_connection);
+ensure_extended_platform_tables_and_columns($database_connection);
 $database_connection->exec('BEGIN IMMEDIATE');
 try {
+    // Refund requesters if the deleting Scout has unapproved submitted clips whose video will be erased.
+    $scout_submitted_query = $database_connection->prepare("
+        SELECT recon_request_id, requester_user_id, pass_cost_count
+        FROM recon_requests
+        WHERE claimed_by_scout_id = :scout_id AND request_status = 'submitted'
+    ");
+    $scout_submitted_query->execute([':scout_id' => $current_user_id]);
+    foreach ($scout_submitted_query->fetchAll() as $submitted_row) {
+        $database_connection->prepare("
+            UPDATE recon_requests SET request_status = 'expired', resolved_at = :now WHERE recon_request_id = :id
+        ")->execute([':now' => $current_manila_time, ':id' => (int)$submitted_row['recon_request_id']]);
+        $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = check_pass_balance + :passes WHERE user_id = :uid')
+            ->execute([':passes' => (int)$submitted_row['pass_cost_count'], ':uid' => (int)$submitted_row['requester_user_id']]);
+        $database_connection->prepare("
+            INSERT INTO account_activity_ledger (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, created_at)
+            VALUES (:uid, 'check_pass', 'request_refund', :passes, :id, :now)
+        ")->execute([
+            ':uid' => (int)$submitted_row['requester_user_id'],
+            ':passes' => (int)$submitted_row['pass_cost_count'],
+            ':id' => (int)$submitted_row['recon_request_id'],
+            ':now' => $current_manila_time,
+        ]);
+    }
+
+    // Settle honest Scout rewards if the deleting Requester already received submitted clips.
+    $requester_submitted_query = $database_connection->prepare("
+        SELECT recon_request_id, claimed_by_scout_id, scout_reward_points
+        FROM recon_requests
+        WHERE requester_user_id = :req_id AND request_status = 'submitted' AND claimed_by_scout_id IS NOT NULL
+    ");
+    $requester_submitted_query->execute([':req_id' => $current_user_id]);
+    foreach ($requester_submitted_query->fetchAll() as $req_submitted) {
+        $database_connection->prepare("
+            UPDATE recon_requests SET request_status = 'approved', resolved_at = :now WHERE recon_request_id = :id
+        ")->execute([':now' => $current_manila_time, ':id' => (int)$req_submitted['recon_request_id']]);
+        award_scout_clip_points_and_streak_bonus(
+            $database_connection,
+            (int)$req_submitted['claimed_by_scout_id'],
+            (int)$req_submitted['recon_request_id'],
+            (int)$req_submitted['scout_reward_points'],
+            $current_manila_time
+        );
+    }
+
     $owned_videos_query = $database_connection->prepare("
         SELECT recon_request_id, blurred_video_filename
         FROM recon_requests
@@ -64,11 +109,11 @@ try {
         ':scout_id' => $current_user_id,
     ]);
 
-    // Cancel active open requests created by this user and release active scout claims.
+    // Cancel active open/in-progress requests created by this user and release active scout claims.
     $database_connection->prepare("
         UPDATE recon_requests
         SET request_status = 'expired', resolved_at = :resolved_at
-        WHERE requester_user_id = :user_id AND request_status = 'open'
+        WHERE requester_user_id = :user_id AND request_status IN ('open', 'claimed', 'processing_video')
     ")->execute([
         ':resolved_at' => $current_manila_time,
         ':user_id' => $current_user_id,
@@ -94,6 +139,29 @@ try {
         ->execute([':uid1' => $current_user_id, ':uid2' => $current_user_id]);
     $database_connection->prepare('DELETE FROM otp_verification_challenges WHERE mobile_number = :mobile_number')
         ->execute([':mobile_number' => $original_mobile_number]);
+    $database_connection->prepare('DELETE FROM saved_user_locations WHERE user_id = :user_id')
+        ->execute([':user_id' => $current_user_id]);
+    $database_connection->prepare("
+        DELETE FROM temporary_clip_share_links
+        WHERE created_by_user_id = :uid1
+           OR recon_request_id IN (
+               SELECT recon_request_id FROM recon_requests
+               WHERE requester_user_id = :uid2 OR claimed_by_scout_id = :uid3
+           )
+    ")->execute([':uid1' => $current_user_id, ':uid2' => $current_user_id, ':uid3' => $current_user_id]);
+    $database_connection->prepare("UPDATE community_street_updates SET moderation_status = 'removed' WHERE author_user_id = :user_id")
+        ->execute([':user_id' => $current_user_id]);
+    $database_connection->prepare("
+        UPDATE manual_pass_bundle_topups
+        SET topup_status = 'rejected', reviewed_at = :now
+        WHERE user_id = :user_id AND topup_status = 'pending'
+    ")->execute([':now' => $current_manila_time, ':user_id' => $current_user_id]);
+    $database_connection->prepare("
+        UPDATE reward_redemption_requests
+        SET fulfillment_status = CASE WHEN fulfillment_status = 'pending' THEN 'rejected' ELSE fulfillment_status END,
+            recipient_mobile_number = 'deleted'
+        WHERE scout_user_id = :user_id
+    ")->execute([':user_id' => $current_user_id]);
 
     $anonymized_identifier = 'deleted_' . $current_user_id . '_' . bin2hex(random_bytes(4));
     $unusable_password_hash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);

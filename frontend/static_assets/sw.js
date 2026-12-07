@@ -61,7 +61,10 @@ self.addEventListener('fetch', (fetchEvent) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match(fetchEvent.request))
+        .catch(async () => {
+          const cachedAsset = await caches.match(fetchEvent.request);
+          return cachedAsset || new Response('', { status: 503 });
+        })
     );
   }
 });

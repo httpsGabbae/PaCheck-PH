@@ -84,24 +84,49 @@ if ($action === 'report') {
         'Too many reports submitted in a short window.'
     );
 
-    $database_connection->prepare("
-        UPDATE community_street_updates
-        SET report_count = report_count + 1,
-            moderation_status = CASE WHEN report_count + 1 >= 3 THEN 'flagged' ELSE moderation_status END
+    $existing_update_query = $database_connection->prepare("
+        SELECT update_id FROM community_street_updates
         WHERE update_id = :id AND moderation_status != 'removed'
-    ")->execute([':id' => $update_id]);
+    ");
+    $existing_update_query->execute([':id' => $update_id]);
+    if (!$existing_update_query->fetch()) {
+        send_json_response(['error' => 'Community observation not found or already removed.'], 404);
+    }
 
-    record_system_error_or_event_log(
-        $database_connection,
-        'warning',
-        'community_updates',
-        "Community street update #{$update_id} reported for moderation review",
-        '',
-        $current_user_id
-    );
+    $dedupe_insert = $database_connection->prepare("
+        INSERT OR IGNORE INTO community_street_update_reports (update_id, reporter_user_id, created_at)
+        VALUES (:id, :reporter_id, :created_at)
+    ");
+    $dedupe_insert->execute([
+        ':id' => $update_id,
+        ':reporter_id' => $current_user_id,
+        ':created_at' => date('Y-m-d H:i:s'),
+    ]);
+
+    if ($dedupe_insert->rowCount() === 1) {
+        $database_connection->prepare("
+            UPDATE community_street_updates
+            SET report_count = report_count + 1,
+                moderation_status = CASE WHEN report_count + 1 >= 3 THEN 'flagged' ELSE moderation_status END
+            WHERE update_id = :id AND moderation_status != 'removed'
+        ")->execute([':id' => $update_id]);
+
+        record_system_error_or_event_log(
+            $database_connection,
+            'warning',
+            'community_updates',
+            "Community street update #{$update_id} reported for moderation review",
+            '',
+            $current_user_id
+        );
+    }
+
     send_json_response([
         'status' => 'reported',
-        'message' => 'Observation flagged for moderation review.',
+        'already_reported' => $dedupe_insert->rowCount() === 0,
+        'message' => $dedupe_insert->rowCount() === 0
+            ? 'You already reported this observation.'
+            : 'Observation flagged for moderation review.',
     ]);
 }
 
@@ -134,7 +159,7 @@ if ($action === 'create') {
         send_json_response(['error' => 'Provide valid Philippine coordinates for this observation.'], 422);
     }
 
-    $note_safety_error = validate_requester_note_safety($location_name . ' ' . $summary_note);
+    $note_safety_error = validate_requester_note_safety($location_name . ' ' . $summary_note, 260);
     if ($note_safety_error !== null) {
         send_json_response(['error' => $note_safety_error], 422);
     }

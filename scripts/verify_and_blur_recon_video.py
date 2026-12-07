@@ -170,12 +170,22 @@ def main() -> None:
         output_result_and_exit({"status": "rejected", "reason": "cannot_open_video_stream"}, 0)
 
     source_fps = video_reader.get(cv2.CAP_PROP_FPS)
-    target_fps = source_fps if 5.0 <= source_fps <= 30.0 else 15.0
+    if 30.0 < source_fps <= 65.0:
+        frame_stride = 2
+        target_fps = source_fps / 2.0
+    elif 5.0 <= source_fps <= 30.0:
+        frame_stride = 1
+        target_fps = source_fps
+    else:
+        frame_stride = 1
+        target_fps = 15.0
 
     temporary_uncompressed_path = blurred_output_mp4_path + ".processing.avi"
     video_writer = None
 
+    raw_frames_read = 0
     total_frame_count = 0
+    last_frame_pos_msec = 0.0
     brightness_samples = []
     sharpness_samples = []
     motion_deltas = []
@@ -192,6 +202,14 @@ def main() -> None:
             read_ok, current_frame = video_reader.read()
             if not read_ok or current_frame is None:
                 break
+
+            pos_msec = float(video_reader.get(cv2.CAP_PROP_POS_MSEC) or 0.0)
+            if pos_msec > last_frame_pos_msec:
+                last_frame_pos_msec = pos_msec
+
+            raw_frames_read += 1
+            if frame_stride > 1 and ((raw_frames_read - 1) % frame_stride != 0):
+                continue
 
             frame_height, frame_width = current_frame.shape[:2]
             if frame_width > 640:
@@ -232,9 +250,10 @@ def main() -> None:
                 motion_deltas.append(frame_difference)
             previous_gray_frame = grayscale_frame
 
+            frame_snapshot = current_frame.copy()
             if total_frame_count % 6 == 0:
-                sampled_keyframes.append(current_frame.copy())
-            last_captured_frame = current_frame.copy()
+                sampled_keyframes.append(frame_snapshot)
+            last_captured_frame = frame_snapshot
 
             _, detected_faces = face_detector.detect(current_frame)
             if detected_faces is not None and len(detected_faces) > 0:
@@ -265,7 +284,10 @@ def main() -> None:
             output_result_and_exit({"status": "rejected", "reason": "too_few_video_frames"}, 0)
 
         if clip_duration_seconds <= 0.0:
-            clip_duration_seconds = float(total_frame_count) / max(5.0, float(target_fps))
+            if last_frame_pos_msec > 100.0:
+                clip_duration_seconds = last_frame_pos_msec / 1000.0
+            else:
+                clip_duration_seconds = float(total_frame_count) / max(5.0, float(target_fps))
         if clip_duration_seconds < 1.5 or clip_duration_seconds > 6.5:
             output_result_and_exit(
                 {

@@ -15,11 +15,11 @@ try {
     $active_open_requests = (int)$database_connection->query("
         SELECT COUNT(*) FROM recon_requests WHERE request_status IN ('open', 'claimed', 'processing_video')
     ")->fetchColumn();
-    $expired_videos_pending = (int)$database_connection->prepare("
+    $expired_videos_query = $database_connection->prepare("
         SELECT COUNT(*) FROM recon_requests WHERE blurred_video_filename IS NOT NULL AND video_expires_at <= :now
-    ")->execute([':now' => date('Y-m-d H:i:s')]) ? (int)$database_connection->query("
-        SELECT COUNT(*) FROM recon_requests WHERE blurred_video_filename IS NOT NULL AND video_expires_at <= '" . date('Y-m-d H:i:s') . "'
-    ")->fetchColumn() : 0;
+    ");
+    $expired_videos_query->execute([':now' => date('Y-m-d H:i:s')]);
+    $expired_videos_pending = (int)$expired_videos_query->fetchColumn();
 } catch (Throwable $db_health_error) {
     $database_ok = false;
 }

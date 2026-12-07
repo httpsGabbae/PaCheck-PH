@@ -1087,14 +1087,14 @@ function get_client_ip_address(): string
     return $remote_addr !== '' ? $remote_addr : '127.0.0.1';
 }
 
-function validate_requester_note_safety(string $raw_note): ?string
+function validate_requester_note_safety(string $raw_note, int $max_length = 120): ?string
 {
     $trimmed_note = trim($raw_note);
     if ($trimmed_note === '') {
         return null;
     }
-    if (mb_strlen($trimmed_note) > 120) {
-        return 'Keep your note under 120 characters.';
+    if (mb_strlen($trimmed_note) > $max_length) {
+        return "Keep your note under {$max_length} characters.";
     }
 
     // Block phone numbers, house/unit/lot addresses, and Philippine license plate patterns.
@@ -1645,6 +1645,30 @@ function award_scout_clip_points_and_streak_bonus(
     int $base_reward_points,
     string $timestamp
 ): array {
+    // Prevent double-awarding points if a previously approved clip is disputed and later upheld.
+    $existing_award_query = $database_connection->prepare("
+        SELECT COALESCE(SUM(amount_delta), 0)
+        FROM account_activity_ledger
+        WHERE user_id = :user_id
+          AND bucket_type = 'scout_reward_points'
+          AND entry_type = 'scout_clip_reward'
+          AND related_recon_request_id = :recon_request_id
+    ");
+    $existing_award_query->execute([
+        ':user_id' => $scout_user_id,
+        ':recon_request_id' => $recon_request_id,
+    ]);
+    if ((int)$existing_award_query->fetchColumn() > 0) {
+        $current_streak_query = $database_connection->prepare('SELECT scout_approved_streak_count FROM user_accounts WHERE user_id = :user_id');
+        $current_streak_query->execute([':user_id' => $scout_user_id]);
+        return [
+            'base_points' => 0,
+            'streak_bonus_points' => 0,
+            'new_streak_count' => (int)$current_streak_query->fetchColumn(),
+            'already_awarded' => true,
+        ];
+    }
+
     $streak_lookup = $database_connection->prepare('SELECT scout_approved_streak_count FROM user_accounts WHERE user_id = :user_id');
     $streak_lookup->execute([':user_id' => $scout_user_id]);
     $previous_streak = (int)$streak_lookup->fetchColumn();
@@ -1698,6 +1722,64 @@ function award_scout_clip_points_and_streak_bonus(
         'streak_bonus_points' => $earned_streak_bonus,
         'new_streak_count' => $new_streak_count,
     ];
+}
+
+function clawback_scout_clip_points_if_previously_awarded(
+    PDO $database_connection,
+    int $scout_user_id,
+    int $recon_request_id,
+    string $timestamp
+): int {
+    if ($scout_user_id <= 0) {
+        return 0;
+    }
+    $prior_points_query = $database_connection->prepare("
+        SELECT COALESCE(SUM(amount_delta), 0)
+        FROM account_activity_ledger
+        WHERE user_id = :user_id
+          AND bucket_type = 'scout_reward_points'
+          AND entry_type IN ('scout_clip_reward', 'scout_streak_bonus')
+          AND related_recon_request_id = :recon_request_id
+    ");
+    $prior_points_query->execute([
+        ':user_id' => $scout_user_id,
+        ':recon_request_id' => $recon_request_id,
+    ]);
+    $net_awarded_points = (int)$prior_points_query->fetchColumn();
+    if ($net_awarded_points <= 0) {
+        return 0;
+    }
+
+    $current_points_query = $database_connection->prepare('SELECT earned_reward_points FROM user_accounts WHERE user_id = :uid');
+    $current_points_query->execute([':uid' => $scout_user_id]);
+    $current_balance = max(0, (int)$current_points_query->fetchColumn());
+    $actual_deduction = min($current_balance, $net_awarded_points);
+
+    $database_connection->prepare("
+        UPDATE user_accounts
+        SET earned_reward_points = MAX(0, earned_reward_points - :deduct),
+            total_approved_clips = MAX(0, total_approved_clips - 1),
+            scout_approved_streak_count = 0
+        WHERE user_id = :scout_uid
+    ")->execute([
+        ':deduct' => $actual_deduction,
+        ':scout_uid' => $scout_user_id,
+    ]);
+
+    if ($actual_deduction > 0) {
+        $database_connection->prepare("
+            INSERT INTO account_activity_ledger
+                (user_id, bucket_type, entry_type, amount_delta, related_recon_request_id, external_payment_reference, created_at)
+            VALUES
+                (:uid, 'scout_reward_points', 'scout_clip_reward', :negative_delta, :recon_id, 'DISPUTE_CLAWBACK', :created_at)
+        ")->execute([
+            ':uid' => $scout_user_id,
+            ':negative_delta' => -$actual_deduction,
+            ':recon_id' => $recon_request_id,
+            ':created_at' => $timestamp,
+        ]);
+    }
+    return $actual_deduction;
 }
 
 function run_lightweight_expiry_maintenance(
@@ -1926,6 +2008,19 @@ function run_lightweight_expiry_maintenance(
         ':cutoff_time' => $stale_otp_cutoff,
         ':consumed_cutoff' => $stale_otp_cutoff,
     ]);
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $database_connection->prepare("
+        DELETE FROM temporary_clip_share_links
+        WHERE expires_at <= :cutoff_time
+           OR (revoked_at IS NOT NULL AND revoked_at <= :revoked_cutoff)
+    ")->execute([
+        ':cutoff_time' => $stale_otp_cutoff,
+        ':revoked_cutoff' => $stale_otp_cutoff,
+    ]);
+    $database_connection->prepare('DELETE FROM weather_context_cache WHERE fetched_at <= :cutoff_time')
+        ->execute([':cutoff_time' => $stale_otp_cutoff]);
+    $database_connection->prepare('DELETE FROM community_street_updates WHERE expires_at <= :cutoff_time')
+        ->execute([':cutoff_time' => $stale_token_cutoff]);
     } finally {
         if (is_resource($lock_file_handle)) {
             @flock($lock_file_handle, LOCK_UN);
