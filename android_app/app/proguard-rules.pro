@@ -1,0 +1,5 @@
+-keepattributes *Annotation*, InnerClasses
+-keep class ph.pacheck.app.data.** { *; }
+-keepclassmembers class ph.pacheck.app.data.** { *; }
+-dontwarn org.maplibre.**
+-dontwarn com.google.crypto.tink.**

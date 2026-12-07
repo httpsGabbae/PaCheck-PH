@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Debug build only: allows local emulator (10.0.2.2) and LAN PHP dev server; release builds enforce HTTPS. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

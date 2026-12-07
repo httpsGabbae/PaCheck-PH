@@ -1,0 +1,4395 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#068457" id="android_meta_theme_color">
+  <title>PaCheck PH — 1:1 Android App Preview</title>
+  <link rel="icon" type="image/png" href="./brand_assets/pacheck_ph_favicon_icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+    rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <style>
+    /* PaCheck PH Android Material 3 + Civic-Transit Utility Design System */
+    :root,
+    [data-theme="light"] {
+      color-scheme: light;
+      --color-emerald: #068457;
+      --color-emerald-ink: #046844;
+      --color-emerald-container: #DDF3EA;
+      --color-emerald-on-container: #03452D;
+      --color-obsidian: #111513;
+      --color-white: #FFFFFF;
+
+      --color-zone-private: #D97706;
+      --color-zone-private-ink: #92400E;
+      --color-zone-private-tint: rgba(217, 119, 6, 0.14);
+      --color-zone-private-border: rgba(217, 119, 6, 0.42);
+
+      --color-zone-restricted: #C81E1E;
+      --color-zone-restricted-ink: #9B1C1C;
+      --color-zone-restricted-tint: rgba(200, 30, 30, 0.12);
+      --color-zone-restricted-border: rgba(200, 30, 30, 0.42);
+
+      --studio-backdrop: #E9EFEC;
+      --studio-panel: rgba(255, 255, 255, 0.92);
+      --surface-page: #FFFFFF;
+      --surface-container: #F4F7F5;
+      --surface-container-high: #E8EEEC;
+      --surface-glass: rgba(255, 255, 255, 0.92);
+      --surface-nav: rgba(255, 255, 255, 0.97);
+      --ink-primary: #111513;
+      --ink-secondary: #343D38;
+      --ink-muted: #58655F;
+      --ink-on-accent: #FFFFFF;
+      --border-hairline: rgba(17, 21, 19, 0.11);
+      --border-strong: rgba(17, 21, 19, 0.22);
+      --shadow-floating: 0 6px 20px -6px rgba(17, 21, 19, 0.18), 0 0 0 1px rgba(17, 21, 19, 0.08);
+      --shadow-sheet: 0 -8px 28px -8px rgba(17, 21, 19, 0.18), 0 0 0 1px rgba(17, 21, 19, 0.08);
+      --scrim-backdrop: rgba(17, 21, 19, 0.52);
+
+      --font-display: 'Bricolage Grotesque', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      --font-body: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      --ease-android: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    [data-theme="dark"] {
+      color-scheme: dark;
+      --color-emerald: #068457;
+      --color-emerald-ink: #34D399;
+      --color-emerald-container: rgba(6, 132, 87, 0.26);
+      --color-emerald-on-container: #A7F3D0;
+
+      --color-zone-private: #F59E0B;
+      --color-zone-private-ink: #FCD34D;
+      --color-zone-private-tint: rgba(245, 158, 11, 0.18);
+      --color-zone-private-border: rgba(245, 158, 11, 0.45);
+
+      --color-zone-restricted: #EF4444;
+      --color-zone-restricted-ink: #FCA5A5;
+      --color-zone-restricted-tint: rgba(239, 68, 68, 0.18);
+      --color-zone-restricted-border: rgba(239, 68, 68, 0.48);
+
+      --studio-backdrop: #0B0E0D;
+      --studio-panel: rgba(22, 28, 25, 0.94);
+      --surface-page: #111513;
+      --surface-container: #181F1C;
+      --surface-container-high: #222B27;
+      --surface-glass: rgba(20, 26, 23, 0.92);
+      --surface-nav: rgba(17, 21, 19, 0.98);
+      --ink-primary: #FFFFFF;
+      --ink-secondary: #D4DFD9;
+      --ink-muted: #98A7A0;
+      --ink-on-accent: #FFFFFF;
+      --border-hairline: rgba(255, 255, 255, 0.12);
+      --border-strong: rgba(255, 255, 255, 0.24);
+      --shadow-floating: 0 10px 26px -6px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.12);
+      --shadow-sheet: 0 -10px 30px -6px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.12);
+      --scrim-backdrop: rgba(0, 0, 0, 0.72);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: var(--font-body);
+      font-size: 14px;
+      line-height: 1.45;
+      background: var(--studio-backdrop);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    button,
+    input,
+    select,
+    textarea {
+      font-family: inherit;
+      font-size: 14px;
+      color: inherit;
+    }
+
+    button {
+      cursor: pointer;
+      transition: transform 140ms var(--ease-android), background-color 140ms ease, opacity 140ms ease;
+    }
+
+    button:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    select:focus-visible,
+    textarea:focus-visible {
+      outline: 2px solid var(--color-emerald);
+      outline-offset: 2px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* =========================================================================
+       DESKTOP STUDIO STAGE & 1:1 PIXEL ANDROID HARDWARE CHASSIS
+       ========================================================================= */
+    .preview_studio_stage {
+      min-height: 100dvh;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 28px;
+      padding: 20px;
+    }
+
+    body.is_edge_to_edge_mode .preview_studio_stage {
+      padding: 0;
+      gap: 0;
+    }
+
+    body.is_edge_to_edge_mode .simulator_control_rail {
+      display: none;
+    }
+
+    .android_hardware_chassis {
+      position: relative;
+      width: 404px;
+      height: min(868px, calc(100dvh - 36px));
+      padding: 10px;
+      border-radius: 44px;
+      background: #141816;
+      box-shadow:
+        0 28px 64px -18px rgba(0, 0, 0, 0.42),
+        0 0 0 1px rgba(255, 255, 255, 0.14) inset,
+        0 0 0 2px #2B3330;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+
+    body.is_edge_to_edge_mode .android_hardware_chassis {
+      width: min(430px, 100vw);
+      height: 100dvh;
+      padding: 0;
+      border-radius: 0;
+      box-shadow: none;
+      background: var(--surface-page);
+    }
+
+    .android_screen_viewport {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      border-radius: 35px;
+      overflow: hidden;
+      background: var(--surface-page);
+      display: flex;
+      flex-direction: column;
+    }
+
+    body.is_edge_to_edge_mode .android_screen_viewport {
+      border-radius: 0;
+    }
+
+    /* Android 15 Status Bar + Punch-Hole Camera */
+    .android_status_bar {
+      position: relative;
+      z-index: 900;
+      height: 36px;
+      padding: 0 22px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      background: transparent;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .android_status_bar.is_solid_bar {
+      background: var(--surface-page);
+    }
+
+    .android_status_bar.is_dark_camera_bar {
+      background: #0C0F0E;
+      color: #FFFFFF;
+    }
+
+    .android_camera_punch_hole {
+      position: absolute;
+      top: 9px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 14px;
+      height: 14px;
+      border-radius: 999px;
+      background: #090B0A;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08);
+      pointer-events: none;
+    }
+
+    body.is_edge_to_edge_mode .android_camera_punch_hole {
+      display: none;
+    }
+
+    .android_status_icons {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+
+    .android_gesture_bar_footer {
+      position: relative;
+      z-index: 900;
+      height: 18px;
+      background: var(--surface-nav);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .android_gesture_pill {
+      width: 108px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--ink-primary);
+      opacity: 0.28;
+    }
+
+    /* Desktop Side Simulator Rail */
+    .simulator_control_rail {
+      width: 316px;
+      max-height: calc(100dvh - 40px);
+      overflow-y: auto;
+      padding: 18px;
+      border-radius: 24px;
+      background: var(--studio-panel);
+      border: 1px solid var(--border-hairline);
+      box-shadow: 0 16px 40px -16px rgba(17, 21, 19, 0.16);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .simulator_brand_row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .simulator_brand_logo {
+      height: 28px;
+      width: auto;
+      display: block;
+    }
+
+    [data-theme="light"] .logo_for_dark_mode {
+      display: none;
+    }
+
+    [data-theme="dark"] .logo_for_light_mode {
+      display: none;
+    }
+
+    .simulator_title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    .simulator_caption {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .simulator_action_stack {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .simulator_trigger_button {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 14px;
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-container);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .simulator_trigger_button:hover {
+      background: var(--surface-container-high);
+    }
+
+    .simulator_trigger_tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: var(--color-emerald-container);
+      color: var(--color-emerald-on-container);
+      white-space: nowrap;
+    }
+
+    .simulator_trigger_tag.is_warning {
+      background: var(--color-zone-private-tint);
+      color: var(--color-zone-private-ink);
+    }
+
+    .simulator_spec_list {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--surface-container);
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+    }
+
+    .simulator_spec_list li {
+      display: flex;
+      gap: 8px;
+      align-items: flex-start;
+    }
+
+    .spec_check_dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: var(--color-emerald);
+      margin-top: 5px;
+      flex-shrink: 0;
+    }
+
+    @media (max-width: 820px) {
+      .preview_studio_stage {
+        flex-direction: column;
+        padding: 12px;
+      }
+
+      .simulator_control_rail {
+        width: 100%;
+        max-width: 404px;
+        max-height: none;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .preview_studio_stage {
+        padding: 0;
+        gap: 0;
+      }
+
+      .simulator_control_rail {
+        display: none;
+      }
+
+      .android_hardware_chassis {
+        width: 100vw;
+        height: 100dvh;
+        padding: 0;
+        border-radius: 0;
+        box-shadow: none;
+      }
+
+      .android_screen_viewport {
+        border-radius: 0;
+      }
+
+      .android_camera_punch_hole {
+        display: none;
+      }
+    }
+
+    /* =========================================================================
+       ANDROID HEADS-UP PUSH NOTIFICATION & SNACKBAR
+       ========================================================================= */
+    .android_heads_up_notification {
+      position: absolute;
+      top: 40px;
+      left: 12px;
+      right: 12px;
+      z-index: 950;
+      padding: 12px 14px;
+      border-radius: 20px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: var(--shadow-floating);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      animation: slideDownNotification 240ms var(--ease-android);
+    }
+
+    @keyframes slideDownNotification {
+      from {
+        opacity: 0;
+        transform: translateY(-16px) scale(0.97);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+    }
+
+    .heads_up_meta_row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+
+    .heads_up_app_identity {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--color-emerald-ink);
+    }
+
+    .heads_up_title {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .heads_up_body {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    .heads_up_actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+
+    .android_snackbar {
+      position: absolute;
+      left: 14px;
+      right: 14px;
+      bottom: 84px;
+      z-index: 940;
+      padding: 11px 14px;
+      border-radius: 14px;
+      background: #1B211E;
+      color: #FFFFFF;
+      font-size: 13px;
+      font-weight: 500;
+      box-shadow: 0 10px 26px -6px rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      animation: fadeUpSnackbar 180ms var(--ease-android);
+    }
+
+    .android_snackbar.is_danger {
+      background: #8B1515;
+    }
+
+    @keyframes fadeUpSnackbar {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    /* =========================================================================
+       SHARED ANDROID MATERIAL 3 PRIMITIVES
+       ========================================================================= */
+    .m3_primary_button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 46px;
+      padding: 0 18px;
+      border: none;
+      border-radius: 999px;
+      background: var(--color-emerald);
+      color: var(--ink-on-accent);
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.01em;
+      box-shadow: 0 4px 14px -4px rgba(6, 132, 87, 0.48);
+    }
+
+    .m3_primary_button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      box-shadow: none;
+    }
+
+    .m3_tonal_button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 0 14px;
+      border: none;
+      border-radius: 999px;
+      background: var(--color-emerald-container);
+      color: var(--color-emerald-on-container);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .m3_outline_button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 40px;
+      padding: 0 14px;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      background: var(--surface-page);
+      color: var(--ink-primary);
+      font-weight: 600;
+      font-size: 13px;
+    }
+
+    .m3_danger_button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 1.5px solid var(--color-zone-restricted-border);
+      border-radius: 999px;
+      background: var(--color-zone-restricted-tint);
+      color: var(--color-zone-restricted-ink);
+      font-weight: 700;
+      font-size: 13px;
+    }
+
+    .m3_text_button {
+      border: none;
+      background: transparent;
+      color: var(--color-emerald-ink);
+      font-weight: 700;
+      font-size: 13px;
+      padding: 6px 8px;
+      border-radius: 10px;
+    }
+
+    .full_width {
+      width: 100%;
+    }
+
+    .status_pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 700;
+      background: var(--surface-container-high);
+      color: var(--ink-secondary);
+      white-space: nowrap;
+    }
+
+    .status_pill.is_emerald {
+      background: var(--color-emerald-container);
+      color: var(--color-emerald-on-container);
+    }
+
+    .status_pill.is_private {
+      background: var(--color-zone-private-tint);
+      color: var(--color-zone-private-ink);
+    }
+
+    .status_pill.is_restricted {
+      background: var(--color-zone-restricted-tint);
+      color: var(--color-zone-restricted-ink);
+    }
+
+    .m3_input {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--border-strong);
+      background: var(--surface-page);
+      color: var(--ink-primary);
+      font-size: 14px;
+    }
+
+    .m3_input:focus {
+      border-color: var(--color-emerald);
+    }
+
+    .section_title_sm {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 15.5px;
+      font-weight: 700;
+      letter-spacing: -0.015em;
+    }
+
+    .field_label {
+      display: block;
+      margin-bottom: 6px;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .muted_copy {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink-muted);
+    }
+
+    .row_between {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .stack_sm {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .stack_md {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* =========================================================================
+       SCREEN 0: ANDROID SMS OTP AUTHENTICATION VIEW
+       ========================================================================= */
+    .otp_auth_screen {
+      position: absolute;
+      inset: 36px 0 18px 0;
+      z-index: 820;
+      background: var(--surface-page);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 20px 20px 16px;
+      overflow-y: auto;
+    }
+
+    .otp_hero_header {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 8px;
+    }
+
+    .otp_headline {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 26px;
+      line-height: 1.15;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+
+    .ph_phone_input_row {
+      display: flex;
+      align-items: center;
+      border: 1.5px solid var(--border-strong);
+      border-radius: 16px;
+      background: var(--surface-container);
+      overflow: hidden;
+    }
+
+    .ph_phone_input_row:focus-within {
+      border-color: var(--color-emerald);
+      background: var(--surface-page);
+    }
+
+    .ph_prefix_badge {
+      padding: 0 12px 0 14px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      border-right: 1px solid var(--border-hairline);
+      height: 48px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .ph_phone_input_field {
+      border: none;
+      background: transparent;
+      flex: 1;
+      height: 48px;
+      padding: 0 14px;
+      font-size: 16px;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+    }
+
+    .ph_phone_input_field:focus {
+      outline: none;
+    }
+
+    .otp_boxes_row {
+      display: grid;
+      grid-template-columns: repeat(6, 1fr);
+      gap: 8px;
+      margin: 6px 0;
+    }
+
+    .otp_digit_box {
+      height: 52px;
+      width: 100%;
+      border-radius: 14px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface-container);
+      text-align: center;
+      font-family: var(--font-display);
+      font-size: 22px;
+      font-weight: 700;
+      color: var(--ink-primary);
+    }
+
+    .otp_digit_box:focus {
+      border-color: var(--color-emerald);
+      background: var(--surface-page);
+    }
+
+    .sms_retriever_autofill_card {
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--color-emerald-container);
+      color: var(--color-emerald-on-container);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      animation: fadeUpSnackbar 200ms var(--ease-android);
+    }
+
+    .consent_checkbox_label {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    .consent_checkbox_label input {
+      margin-top: 2px;
+      accent-color: var(--color-emerald);
+      width: 16px;
+      height: 16px;
+      flex-shrink: 0;
+    }
+
+    .security_trust_strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    /* =========================================================================
+       SAFETY LOCK BANNER (TYPHOON / CURFEW)
+       ========================================================================= */
+    .typhoon_safety_banner {
+      position: relative;
+      z-index: 650;
+      padding: 9px 14px;
+      background: var(--color-zone-restricted);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       MAIN TAB VIEWPORT & MATERIAL 3 BOTTOM NAVIGATION
+       ========================================================================= */
+    .android_app_main_body {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tab_screen_view {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .tab_scroll_container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px 16px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .android_top_app_bar {
+      padding: 8px 16px 12px;
+      background: var(--surface-page);
+      border-bottom: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    .top_bar_heading {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 800;
+      letter-spacing: -0.02em;
+    }
+
+    /* Material 3 Bottom Navigation Bar */
+    .m3_bottom_nav_bar {
+      position: relative;
+      z-index: 700;
+      height: 68px;
+      padding: 6px 8px 4px;
+      background: var(--surface-nav);
+      border-top: 1px solid var(--border-hairline);
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      flex-shrink: 0;
+    }
+
+    .m3_nav_destination {
+      border: none;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      padding: 2px 0;
+      color: var(--ink-muted);
+      font-size: 11.5px;
+      font-weight: 600;
+    }
+
+    .m3_nav_indicator {
+      position: relative;
+      width: 56px;
+      height: 30px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 180ms var(--ease-android);
+    }
+
+    .m3_nav_destination.is_active {
+      color: var(--ink-primary);
+      font-weight: 700;
+    }
+
+    .m3_nav_destination.is_active .m3_nav_indicator {
+      background: var(--color-emerald-container);
+      color: var(--color-emerald-on-container);
+    }
+
+    .nav_badge_dot {
+      position: absolute;
+      top: 4px;
+      right: 12px;
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: var(--color-zone-restricted);
+      border: 1.5px solid var(--surface-nav);
+    }
+
+    /* =========================================================================
+       TAB 1: CHECK — FULL-BLEED MAP + FLOATING CHROME + 3-SNAP BOTTOM SHEET
+       ========================================================================= */
+    .check_map_canvas_wrapper {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      height: 100%;
+      background: var(--surface-container-high);
+      overflow: hidden;
+    }
+
+    #philippines_android_map {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 10;
+    }
+
+    .leaflet-control-attribution {
+      font-size: 9px !important;
+      opacity: 0.72;
+      background: var(--surface-glass) !important;
+      color: var(--ink-muted) !important;
+      padding: 1px 5px !important;
+    }
+
+    .map_floating_top_overlay {
+      position: absolute;
+      top: 10px;
+      left: 12px;
+      right: 12px;
+      z-index: 420;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      pointer-events: none;
+    }
+
+    .map_search_bar_shell {
+      pointer-events: auto;
+      height: 46px;
+      padding: 0 10px 0 14px;
+      border-radius: 999px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      box-shadow: var(--shadow-floating);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .map_search_input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+
+    .map_search_input:focus {
+      outline: none;
+    }
+
+    .map_balance_chip {
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--color-emerald-container);
+      color: var(--color-emerald-on-container);
+      font-size: 11.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      border: none;
+    }
+
+    .district_chips_scroller {
+      pointer-events: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      scrollbar-width: none;
+      padding-bottom: 2px;
+    }
+
+    .district_chips_scroller::-webkit-scrollbar {
+      display: none;
+    }
+
+    .district_filter_chip {
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--ink-primary);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      box-shadow: 0 2px 8px rgba(17, 21, 19, 0.1);
+    }
+
+    .district_filter_chip.is_active {
+      background: var(--color-emerald);
+      border-color: var(--color-emerald);
+      color: #FFFFFF;
+    }
+
+    .map_right_fab_column {
+      position: absolute;
+      top: 112px;
+      right: 12px;
+      z-index: 420;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .map_circle_fab {
+      width: 40px;
+      height: 40px;
+      border-radius: 14px;
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--ink-primary);
+      box-shadow: var(--shadow-floating);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .map_zone_legend_pill {
+      position: absolute;
+      top: 112px;
+      left: 12px;
+      z-index: 420;
+      padding: 6px 10px;
+      border-radius: 12px;
+      background: var(--surface-glass);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid var(--border-hairline);
+      box-shadow: var(--shadow-floating);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+    }
+
+    .legend_item {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .legend_dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+    }
+
+    /* Pulsing Custom Emerald Map Pin */
+    .pcph_emerald_pin_marker {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: #068457;
+      border: 3px solid #FFFFFF;
+      box-shadow: 0 3px 10px rgba(6, 132, 87, 0.55);
+      position: relative;
+    }
+
+    .pcph_emerald_pin_marker.is_selected {
+      transform: scale(1.22);
+      background: #046844;
+      box-shadow: 0 0 0 6px rgba(6, 132, 87, 0.28), 0 4px 12px rgba(6, 132, 87, 0.6);
+    }
+
+    /* Material 3 3-Snap Draggable Bottom Sheet */
+    .m3_bottom_sheet {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 460;
+      background: var(--surface-page);
+      border-radius: 26px 26px 0 0;
+      box-shadow: var(--shadow-sheet);
+      display: flex;
+      flex-direction: column;
+      height: 50%;
+      transition: height 240ms var(--ease-android);
+      overflow: hidden;
+    }
+
+    .m3_bottom_sheet.is_dragging {
+      transition: none;
+    }
+
+    .m3_bottom_sheet[data-snap="peek"] {
+      height: 158px;
+    }
+
+    .m3_bottom_sheet[data-snap="half"] {
+      height: 52%;
+    }
+
+    .m3_bottom_sheet[data-snap="expanded"] {
+      height: 86%;
+    }
+
+    .sheet_drag_handle_zone {
+      width: 100%;
+      padding: 10px 0 8px;
+      border: none;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      touch-action: none;
+      flex-shrink: 0;
+    }
+
+    .sheet_drag_pill {
+      width: 38px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--border-strong);
+    }
+
+    .sheet_body_scroll {
+      flex: 1;
+      overflow-y: auto;
+      padding: 2px 16px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .spot_summary_card {
+      padding: 12px 14px;
+      border-radius: 18px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .spot_summary_card.is_blocked_warning {
+      background: var(--color-zone-private-tint);
+      border-color: var(--color-zone-private-border);
+    }
+
+    .spot_summary_card.is_restricted_warning {
+      background: var(--color-zone-restricted-tint);
+      border-color: var(--color-zone-restricted-border);
+    }
+
+    .spot_title_row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .spot_name_text {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1.25;
+    }
+
+    .star_spot_btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-page);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: var(--ink-muted);
+      flex-shrink: 0;
+    }
+
+    .star_spot_btn.is_starred {
+      color: #D97706;
+      border-color: rgba(217, 119, 6, 0.45);
+      background: rgba(217, 119, 6, 0.12);
+    }
+
+    .tag_selector_grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .recon_tag_chip {
+      min-height: 40px;
+      padding: 6px 8px;
+      border-radius: 13px;
+      border: 1px solid var(--border-hairline);
+      background: var(--surface-container);
+      color: var(--ink-primary);
+      font-size: 12.5px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+    }
+
+    .recon_tag_chip.is_selected {
+      background: var(--color-emerald);
+      border-color: var(--color-emerald);
+      color: #FFFFFF;
+    }
+
+    .clip_record_card {
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .hairline_divider {
+      border-top: 1px solid var(--border-hairline);
+      padding-top: 12px;
+    }
+
+    /* =========================================================================
+       TAB 2: EARN (SCOUT RADAR)
+       ========================================================================= */
+    .scout_radar_hero_card {
+      padding: 16px;
+      border-radius: 22px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .scout_radar_hero_card.is_on_duty {
+      background: var(--color-emerald-container);
+      border-color: rgba(6, 132, 87, 0.35);
+    }
+
+    .radar_toggle_button {
+      min-height: 38px;
+      padding: 0 14px;
+      border-radius: 999px;
+      border: 1.5px solid var(--border-strong);
+      background: var(--surface-page);
+      color: var(--ink-primary);
+      font-weight: 700;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      white-space: nowrap;
+    }
+
+    .radar_toggle_button.is_active {
+      background: var(--color-emerald);
+      border-color: var(--color-emerald);
+      color: #FFFFFF;
+    }
+
+    .radar_pulse_dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 999px;
+      background: var(--ink-muted);
+    }
+
+    .radar_toggle_button.is_active .radar_pulse_dot {
+      background: #A7F3D0;
+      box-shadow: 0 0 0 4px rgba(167, 243, 208, 0.35);
+    }
+
+    .streak_progress_card {
+      padding: 14px;
+      border-radius: 18px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .streak_bars_row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .streak_segment {
+      height: 7px;
+      border-radius: 999px;
+      background: var(--surface-container-high);
+    }
+
+    .streak_segment.is_filled {
+      background: var(--color-emerald);
+    }
+
+    /* =========================================================================
+       TAB 3: REWARDS (TWO-BUCKET GOOGLE PLAY COMPLIANT WALLET)
+       ========================================================================= */
+    .wallet_two_bucket_grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .wallet_stat_card {
+      padding: 14px;
+      border-radius: 20px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .wallet_stat_card.is_scout_accent {
+      background: var(--color-emerald-container);
+      border-color: rgba(6, 132, 87, 0.28);
+      color: var(--color-emerald-on-container);
+    }
+
+    .wallet_big_value {
+      font-family: var(--font-display);
+      font-size: 30px;
+      font-weight: 800;
+      line-height: 1.05;
+      letter-spacing: -0.03em;
+    }
+
+    .web_sync_info_callout {
+      padding: 12px 14px;
+      border-radius: 16px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      font-size: 12.5px;
+      color: var(--ink-secondary);
+    }
+
+    .m3_segmented_bar {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      padding: 4px;
+      border-radius: 999px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      gap: 4px;
+    }
+
+    .m3_segmented_btn {
+      min-height: 36px;
+      border: none;
+      border-radius: 999px;
+      background: transparent;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+
+    .m3_segmented_btn.is_active {
+      background: var(--surface-page);
+      color: var(--ink-primary);
+      box-shadow: 0 2px 6px rgba(17, 21, 19, 0.1);
+    }
+
+    .reward_offer_row {
+      padding: 13px 14px;
+      border-radius: 16px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .voucher_code_chip {
+      display: inline-block;
+      margin-top: 4px;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: var(--surface-page);
+      border: 1px dashed var(--color-emerald);
+      font-weight: 800;
+      font-size: 12.5px;
+      letter-spacing: 0.04em;
+      color: var(--color-emerald-ink);
+    }
+
+    /* =========================================================================
+       TAB 4: ACCOUNT & SETTINGS
+       ========================================================================= */
+    .profile_identity_card {
+      padding: 14px;
+      border-radius: 20px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .profile_avatar_badge {
+      width: 48px;
+      height: 48px;
+      border-radius: 16px;
+      background: var(--color-emerald);
+      color: #FFFFFF;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 800;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .theme_choice_grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .theme_choice_card {
+      padding: 10px;
+      border-radius: 16px;
+      border: 1.5px solid var(--border-hairline);
+      background: var(--surface-container);
+      text-align: left;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .theme_choice_card.is_active {
+      border-color: var(--color-emerald);
+      box-shadow: 0 0 0 2px rgba(6, 132, 87, 0.2);
+    }
+
+    .theme_swatch_box {
+      height: 44px;
+      border-radius: 10px;
+      padding: 8px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+    }
+
+    .settings_list_group {
+      border-radius: 18px;
+      background: var(--surface-container);
+      border: 1px solid var(--border-hairline);
+      overflow: hidden;
+    }
+
+    .settings_row_item {
+      width: 100%;
+      padding: 13px 14px;
+      border: none;
+      border-bottom: 1px solid var(--border-hairline);
+      background: transparent;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      text-align: left;
+    }
+
+    .settings_row_item:last-child {
+      border-bottom: none;
+    }
+
+    .android_switch_track {
+      width: 44px;
+      height: 26px;
+      border-radius: 999px;
+      background: var(--border-strong);
+      padding: 3px;
+      display: inline-flex;
+      align-items: center;
+      transition: background-color 160ms ease;
+      flex-shrink: 0;
+    }
+
+    .android_switch_track.is_on {
+      background: var(--color-emerald);
+      justify-content: flex-end;
+    }
+
+    .android_switch_thumb {
+      width: 20px;
+      height: 20px;
+      border-radius: 999px;
+      background: #FFFFFF;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+    }
+
+    /* =========================================================================
+       NATIVE FULL-SCREEN CAMERAX 3-SECOND VIEWFINDER & MODALS
+       ========================================================================= */
+    .camerax_fullscreen_overlay {
+      position: absolute;
+      inset: 36px 0 0 0;
+      z-index: 860;
+      background: #0C0F0E;
+      color: #FFFFFF;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .camerax_top_hud {
+      padding: 10px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      background: linear-gradient(180deg, rgba(12, 15, 14, 0.92), rgba(12, 15, 14, 0));
+      position: relative;
+      z-index: 20;
+    }
+
+    .camerax_badge_strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .camerax_pill {
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.14);
+      color: #FFFFFF;
+      backdrop-filter: blur(8px);
+    }
+
+    .camerax_pill.is_emerald_live {
+      background: rgba(6, 132, 87, 0.85);
+    }
+
+    .camerax_stage_viewport {
+      position: relative;
+      flex: 1;
+      margin: 0 12px;
+      border-radius: 22px;
+      overflow: hidden;
+      background: #141B18;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+    }
+
+    #camerax_live_canvas,
+    #camerax_real_video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    .camerax_sensor_bar {
+      position: absolute;
+      left: 10px;
+      right: 10px;
+      bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 15;
+    }
+
+    .camerax_bottom_tray {
+      padding: 12px 16px 20px;
+      background: #0C0F0E;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .verdict_chip_row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .verdict_pill_btn {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(255, 255, 255, 0.08);
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .verdict_pill_btn.is_selected {
+      background: var(--color-emerald);
+      border-color: var(--color-emerald);
+    }
+
+    .shutter_center_row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .camerax_shutter_ring_btn {
+      position: relative;
+      width: 70px;
+      height: 70px;
+      border-radius: 999px;
+      border: none;
+      background: transparent;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .shutter_inner_dot {
+      width: 50px;
+      height: 50px;
+      border-radius: 999px;
+      background: var(--color-emerald);
+      border: 3px solid #FFFFFF;
+      transition: border-radius 150ms ease, transform 150ms ease, background-color 150ms ease;
+    }
+
+    .camerax_shutter_ring_btn.is_recording .shutter_inner_dot {
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      background: #EF4444;
+      border: none;
+    }
+
+    .shutter_progress_svg {
+      position: absolute;
+      inset: 0;
+      transform: rotate(-90deg);
+    }
+
+    .camerax_progress_bar_shell {
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      overflow: hidden;
+    }
+
+    .camerax_progress_bar_fill {
+      height: 100%;
+      width: 0%;
+      background: #34D399;
+      transition: width 120ms linear;
+    }
+
+    /* Android Bottom Sheet Dialog Overlay (Clip Player, Disclosures, Legal) */
+    .android_modal_scrim {
+      position: absolute;
+      inset: 0;
+      z-index: 880;
+      background: var(--scrim-backdrop);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0;
+    }
+
+    .android_modal_scrim.is_center_dialog {
+      align-items: center;
+      padding: 20px;
+    }
+
+    .android_modal_sheet {
+      width: 100%;
+      max-height: 86%;
+      overflow-y: auto;
+      padding: 18px 18px 24px;
+      border-radius: 26px 26px 0 0;
+      background: var(--surface-page);
+      color: var(--ink-primary);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      animation: fadeUpSnackbar 200ms var(--ease-android);
+    }
+
+    .android_modal_scrim.is_center_dialog .android_modal_sheet {
+      border-radius: 24px;
+      max-width: 348px;
+    }
+
+    .clip_player_stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 10;
+      border-radius: 18px;
+      overflow: hidden;
+      background: #141B18;
+      border: 1px solid var(--border-hairline);
+    }
+
+    #reviewed_clip_canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .clip_privacy_overlay_bar {
+      position: absolute;
+      left: 8px;
+      right: 8px;
+      bottom: 8px;
+      padding: 6px 10px;
+      border-radius: 10px;
+      background: rgba(17, 21, 19, 0.8);
+      color: #FFFFFF;
+      font-size: 11px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+  </style>
+</head>
+
+<body>
+  <div class="preview_studio_stage">
+    <!-- =====================================================================
+         1:1 ANDROID PHONE CHASSIS (PIXEL / MATERIAL 3 PROPORTIONS)
+         ===================================================================== -->
+    <div class="android_hardware_chassis" aria-label="PaCheck PH Android 1:1 app preview">
+      <div class="android_screen_viewport" id="android_screen_viewport">
+        <!-- Android Status Bar -->
+        <header class="android_status_bar" id="android_status_bar">
+          <span id="android_clock_label">8:20</span>
+          <div class="android_camera_punch_hole" aria-hidden="true"></div>
+          <div class="android_status_icons" aria-hidden="true">
+            <span>5G</span>
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+              <path d="M12 18a2 2 0 1 0 0 4 2 2 0 0 0 0-4Zm-4.95-2.83 1.41 1.41a5 5 0 0 1 7.08 0l1.41-1.41a7 7 0 0 0-9.9 0Zm-3.54-3.54 1.41 1.41a10 10 0 0 1 14.16 0l1.41-1.41a12 12 0 0 0-16.98 0Z"></path>
+            </svg>
+            <span>92%</span>
+          </div>
+        </header>
+
+        <!-- Simulated Android Heads-Up Push Notification (Scout Radar Alert) -->
+        <div class="android_heads_up_notification" id="android_push_notification_banner" role="alert" hidden>
+          <div class="heads_up_meta_row">
+            <span class="heads_up_app_identity">
+              <img src="./brand_assets/pacheck_ph_pin_mark.png" alt="" width="14" height="17">
+              <span>PaCheck PH</span>
+            </span>
+            <span>now</span>
+          </div>
+          <p class="heads_up_title" id="push_notification_title">120m away · Flood check (+15 pts)</p>
+          <p class="heads_up_body" id="push_notification_body">
+            EDSA Cubao Bus Carousel Stop — "Show gutter water near the northbound footbridge stairs"
+          </p>
+          <div class="heads_up_actions">
+            <button type="button" class="m3_text_button" id="dismiss_push_notification_btn">Dismiss</button>
+            <button type="button" class="m3_tonal_button" style="min-height: 34px;" id="open_push_notification_btn">
+              Claim &amp; record
+            </button>
+          </div>
+        </div>
+
+        <!-- Nationwide Typhoon / Curfew Lock Banner -->
+        <div class="typhoon_safety_banner" id="typhoon_safety_banner" hidden>
+          <span id="typhoon_safety_banner_text">Typhoon safety pause active — new street requests paused nationwide.</span>
+          <button type="button" class="m3_text_button" style="color: #FFFFFF; padding: 2px 6px;" id="dismiss_typhoon_demo_btn">
+            Resume
+          </button>
+        </div>
+
+        <!-- =================================================================
+             SCREEN 0: ANDROID PH MOBILE + SMS OTP AUTHENTICATION FLOW
+             ================================================================= -->
+        <section class="otp_auth_screen" id="android_otp_auth_screen" aria-label="Phone number OTP verification" hidden>
+          <div class="stack_md">
+            <div class="row_between">
+              <img src="./brand_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH" class="simulator_brand_logo logo_for_light_mode">
+              <img src="./brand_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH" class="simulator_brand_logo logo_for_dark_mode">
+              <button type="button" class="m3_text_button" id="skip_otp_demo_login_btn">Demo access</button>
+            </div>
+
+            <div class="otp_hero_header">
+              <h1 class="otp_headline" id="otp_screen_headline">Verify your PH number</h1>
+              <p class="muted_copy" id="otp_screen_subtitle">
+                We send a 6-digit SMS code to keep Scout payouts and street clips tied to real Philippine SIMs.
+              </p>
+            </div>
+
+            <!-- Step 1: Enter PH Mobile Number -->
+            <div id="otp_step_enter_mobile" class="stack_md">
+              <div>
+                <label class="field_label" for="otp_display_name_input">Display name</label>
+                <input type="text" id="otp_display_name_input" class="m3_input" value="Bea Commuter" maxlength="40"
+                  placeholder="How you appear on clips">
+              </div>
+
+              <div>
+                <label class="field_label" for="otp_mobile_number_input">Philippine mobile number</label>
+                <div class="ph_phone_input_row">
+                  <span class="ph_prefix_badge">+63</span>
+                  <input type="tel" id="otp_mobile_number_input" class="ph_phone_input_field" value="9171110001"
+                    maxlength="10" inputmode="numeric" placeholder="917 111 0001">
+                </div>
+                <p class="muted_copy" style="margin-top: 6px;">Globe, Smart, TNT, TM, or DITO numbers only.</p>
+              </div>
+
+              <label class="consent_checkbox_label">
+                <input type="checkbox" id="otp_privacy_consent_checkbox" checked>
+                <span>I agree to outdoor-only filming, muted clips (RA 4200), on-device face blurring (NPC Circular 2025-01), and 24-hour clip deletion under RA 10173.</span>
+              </label>
+
+              <button type="button" class="m3_primary_button full_width" id="send_sms_otp_code_btn">
+                Send 6-digit SMS code
+              </button>
+            </div>
+
+            <!-- Step 2: Enter 6-Digit SMS OTP + Android SMS Retriever Auto-Fill -->
+            <div id="otp_step_verify_code" class="stack_md" hidden>
+              <div class="row_between">
+                <span class="muted_copy">Sent to <strong id="otp_sent_target_label">+63 917 111 0001</strong></span>
+                <button type="button" class="m3_text_button" id="otp_change_number_btn">Change</button>
+              </div>
+
+              <div class="otp_boxes_row" role="group" aria-label="6-digit verification code">
+                <input type="tel" class="otp_digit_box" maxlength="1" inputmode="numeric" data-otp-index="0" aria-label="Digit 1">
+                <input type="tel" class="otp_digit_box" maxlength="1" inputmode="numeric" data-otp-index="1" aria-label="Digit 2">
+                <input type="tel" class="otp_digit_box" maxlength="1" inputmode="numeric" data-otp-index="2" aria-label="Digit 3">
+                <input type="tel" class="otp_digit_box" maxlength="1" inputmode="numeric" data-otp-index="3" aria-label="Digit 4">
+                <input type="tel" class="otp_digit_box" maxlength="1" inputmode="numeric" data-otp-index="4" aria-label="Digit 5">
+                <input type="tel" class="otp_digit_box" maxlength="1" inputmode="numeric" data-otp-index="5" aria-label="Digit 6">
+              </div>
+
+              <div class="sms_retriever_autofill_card" id="sms_retriever_autofill_card" hidden>
+                <div class="row_between">
+                  <strong style="font-size: 12.5px;">Android SMS Retriever detected code</strong>
+                  <span style="font-size: 11px; opacity: 0.85;">No READ_SMS permission</span>
+                </div>
+                <p style="margin: 0; font-size: 12px;">
+                  From <strong>PaCheckPH</strong>: "Your PaCheck PH code is <strong>482916</strong>. Valid for 5 mins. Fa+9qCX9VSu"
+                </p>
+                <button type="button" class="m3_primary_button" style="min-height: 36px; font-size: 12.5px;" id="autofill_otp_code_btn">
+                  Autofill 482916
+                </button>
+              </div>
+
+              <button type="button" class="m3_primary_button full_width" id="confirm_sms_otp_btn">
+                Verify &amp; continue
+              </button>
+
+              <div class="row_between">
+                <span class="muted_copy" id="otp_resend_countdown_label">Resend available in 60s</span>
+                <button type="button" class="m3_text_button" id="resend_sms_otp_btn" disabled>Resend SMS</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="security_trust_strip">
+            <span class="status_pill is_emerald">Semaphore PH A2P</span>
+            <span class="status_pill">Play Integrity guarded</span>
+            <span class="status_pill">Zero mic permission</span>
+          </div>
+        </section>
+
+        <!-- =================================================================
+             MAIN SIGNED-IN ANDROID APP BODY (4 MATERIAL 3 TABS)
+             ================================================================= -->
+        <main class="android_app_main_body" id="android_app_main_body">
+          <!-- TAB 1: CHECK (COMMUTER MAP + 3-SNAP DRAGGABLE SHEET) -->
+          <section class="tab_screen_view" id="screen_tab_check" aria-label="Check a public street">
+            <div class="check_map_canvas_wrapper">
+              <div id="philippines_android_map" aria-label="Interactive Philippines street check map"></div>
+
+              <!-- Top Floating Search Bar + District Filter Chips -->
+              <div class="map_floating_top_overlay">
+                <div class="map_search_bar_shell">
+                  <img src="./brand_assets/pacheck_ph_pin_mark.png" alt="PaCheck PH" width="17" height="21">
+                  <input type="search" id="map_spot_search_input" class="map_search_input"
+                    placeholder="Search street, bridge, or station...">
+                  <button type="button" class="map_balance_chip" id="top_pass_balance_chip" title="View Check Passes">
+                    <span id="top_pass_balance_count">5</span> passes
+                  </button>
+                </div>
+
+                <div class="district_chips_scroller" id="district_chips_scroller" role="group" aria-label="Filter spots by area">
+                  <button type="button" class="district_filter_chip is_active" data-district="all">All PH</button>
+                  <button type="button" class="district_filter_chip" data-district="Manila">Manila</button>
+                  <button type="button" class="district_filter_chip" data-district="QC / EDSA">QC / EDSA</button>
+                  <button type="button" class="district_filter_chip" data-district="BGC / Makati">BGC / Makati</button>
+                  <button type="button" class="district_filter_chip" data-district="Cebu">Cebu</button>
+                  <button type="button" class="district_filter_chip" data-district="Baguio">Baguio</button>
+                </div>
+              </div>
+
+              <!-- Zone Legend Pill -->
+              <div class="map_zone_legend_pill" aria-label="Zone availability legend">
+                <span class="legend_item"><span class="legend_dot" style="background: #068457;"></span><span id="legend_text_available">Available</span></span>
+                <span class="legend_item"><span class="legend_dot" style="background: #D97706;"></span><span id="legend_text_private">Private</span></span>
+                <span class="legend_item"><span class="legend_dot" style="background: #C81E1E;"></span><span id="legend_text_restricted">Restricted</span></span>
+              </div>
+
+              <!-- Right Map Utility FABs -->
+              <div class="map_right_fab_column">
+                <button type="button" class="map_circle_fab" id="toggle_map_layer_fab" title="Switch Street or Satellite map"
+                  aria-label="Switch Street or Satellite map">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+                    <polyline points="2 17 12 22 22 17"></polyline>
+                    <polyline points="2 12 12 17 22 12"></polyline>
+                  </svg>
+                </button>
+                <button type="button" class="map_circle_fab" id="recenter_manila_fab" title="Center on Metro Manila"
+                  aria-label="Center on Metro Manila">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="3"></circle>
+                    <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+                  </svg>
+                </button>
+              </div>
+
+              <!-- 3-Snap Draggable Material 3 Bottom Sheet -->
+              <aside class="m3_bottom_sheet" id="check_workspace_bottom_sheet" data-snap="half" aria-label="Request a 3-second check">
+                <button type="button" class="sheet_drag_handle_zone" id="check_sheet_drag_handle"
+                  aria-label="Drag or tap to resize sheet">
+                  <span class="sheet_drag_pill" aria-hidden="true"></span>
+                </button>
+
+                <div class="sheet_body_scroll">
+                  <!-- Selected Spot Card -->
+                  <div class="spot_summary_card" id="selected_spot_summary_card"></div>
+
+                  <!-- Structured 6-Tag Selector -->
+                  <div>
+                    <span class="field_label" id="copy_what_to_see">What do you want to see?</span>
+                    <div class="tag_selector_grid" id="recon_tag_selector_grid" role="group" aria-label="Check category"></div>
+                  </div>
+
+                  <!-- Optional 120-Char Note -->
+                  <div>
+                    <label class="field_label" for="requester_clip_note_input" id="copy_optional_note">
+                      Specific part to film (optional, max 120 chars)
+                    </label>
+                    <input type="text" id="requester_clip_note_input" class="m3_input" maxlength="120"
+                      placeholder="e.g. Show sidewalk gutter water level or MRT queue">
+                  </div>
+
+                  <!-- Primary Emerald CTA -->
+                  <div class="stack_sm">
+                    <button type="button" class="m3_primary_button full_width" id="submit_street_check_btn">
+                      Request 3s clip · 1 pass
+                    </button>
+                    <p class="muted_copy" style="text-align: center;" id="copy_privacy_whisper">
+                      Muted (RA 4200), faces blurred on-device, auto-deletes in 24h
+                    </p>
+                  </div>
+
+                  <!-- Your Clips Section -->
+                  <div class="hairline_divider stack_sm">
+                    <div class="row_between">
+                      <h2 class="section_title_sm" id="copy_your_clips_heading">Your clips</h2>
+                      <span class="status_pill" id="your_clips_count_pill">1 clip</span>
+                    </div>
+                    <div id="requester_clips_feed" class="stack_sm"></div>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </section>
+
+          <!-- TAB 2: EARN (FOREGROUND SCOUT RADAR + STREAK + NEARBY TASKS) -->
+          <section class="tab_screen_view" id="screen_tab_earn" aria-label="Scout radar and earn points" hidden>
+            <div class="android_top_app_bar">
+              <h1 class="top_bar_heading" id="copy_earn_topbar_title">Scout radar</h1>
+              <span class="status_pill is_emerald"><span id="earn_header_points_value">45</span> pts</span>
+            </div>
+
+            <div class="tab_scroll_container">
+              <!-- Foreground Radar Card -->
+              <div class="scout_radar_hero_card" id="scout_radar_hero_card">
+                <div class="row_between">
+                  <div>
+                    <h2 class="section_title_sm" id="scout_radar_state_title">Foreground radar off</h2>
+                    <p class="muted_copy" id="scout_radar_state_caption">
+                      Uses GPS only while open. Earn 15 pts per approved 3s clip.
+                    </p>
+                  </div>
+                  <button type="button" class="radar_toggle_button" id="toggle_scout_radar_btn" aria-pressed="false">
+                    <span class="radar_pulse_dot" aria-hidden="true"></span>
+                    <span id="toggle_scout_radar_label">Off duty</span>
+                  </button>
+                </div>
+                <div class="security_trust_strip">
+                  <span class="status_pill">Foreground GPS only</span>
+                  <span class="status_pill">Zero background tracking</span>
+                  <span class="status_pill">On-device face blur</span>
+                </div>
+              </div>
+
+              <!-- 3-Clip Streak Card -->
+              <div class="streak_progress_card">
+                <div class="row_between">
+                  <div>
+                    <strong style="font-size: 13.5px;" id="copy_streak_title">3-Clip Streak Bonus</strong>
+                    <p class="muted_copy" id="copy_streak_desc">Every 3rd approved clip adds +5 bonus points automatically.</p>
+                  </div>
+                  <span class="status_pill is_emerald" id="scout_streak_counter_pill">2 / 3</span>
+                </div>
+                <div class="streak_bars_row" id="scout_streak_bars_row" aria-hidden="true">
+                  <div class="streak_segment is_filled"></div>
+                  <div class="streak_segment is_filled"></div>
+                  <div class="streak_segment"></div>
+                </div>
+              </div>
+
+              <!-- Claimed by You -->
+              <div class="stack_sm" id="claimed_tasks_section">
+                <h2 class="section_title_sm" id="copy_claimed_heading">Claimed by you</h2>
+                <div id="scout_claimed_tasks_list" class="stack_sm"></div>
+              </div>
+
+              <!-- Open Nearby Requests (< 200m) -->
+              <div class="stack_sm">
+                <div class="row_between">
+                  <h2 class="section_title_sm" id="copy_nearby_heading">Open nearby (&lt; 200m)</h2>
+                  <span class="muted_copy">Live outdoor spots</span>
+                </div>
+                <div id="scout_open_tasks_list" class="stack_sm"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 3: REWARDS (GOOGLE PLAY COMPLIANT TWO-BUCKET WALLET) -->
+          <section class="tab_screen_view" id="screen_tab_rewards" aria-label="Rewards and passes wallet" hidden>
+            <div class="android_top_app_bar">
+              <h1 class="top_bar_heading" id="copy_rewards_topbar_title">Rewards</h1>
+              <span class="status_pill">Two-bucket ledger</span>
+            </div>
+
+            <div class="tab_scroll_container">
+              <!-- Two-Bucket Balance Cards -->
+              <div class="wallet_two_bucket_grid">
+                <div class="wallet_stat_card">
+                  <span class="muted_copy" style="font-weight: 600;" id="copy_check_passes_label">Check passes</span>
+                  <strong class="wallet_big_value" id="wallet_pass_balance_display">5</strong>
+                  <span class="muted_copy" style="font-size: 11px;">Web-synced · Never expires</span>
+                </div>
+                <div class="wallet_stat_card is_scout_accent">
+                  <span style="font-size: 12.5px; font-weight: 600; opacity: 0.9;" id="copy_scout_points_label">Scout points</span>
+                  <strong class="wallet_big_value" id="wallet_points_balance_display">45</strong>
+                  <span style="font-size: 11px; opacity: 0.85;">Redeem for load or eGCs</span>
+                </div>
+              </div>
+
+              <!-- Strictly Informational Web-Sync Notice (Zero In-App Buy UI — Google Play Compliant) -->
+              <div class="web_sync_info_callout" role="note">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" style="flex-shrink: 0; margin-top: 1px; color: var(--color-emerald-ink);"
+                  aria-hidden="true">
+                  <circle cx="12" cy="12" r="10"></circle>
+                  <line x1="12" y1="16" x2="12" y2="12"></line>
+                  <line x1="12" y1="8" x2="12.01" y2="8"></line>
+                </svg>
+                <span>
+                  <strong>Web-only Check Pass top-ups:</strong> Passes purchased on your PaCheck PH web account sync here automatically. Closed-loop, non-withdrawable to cash, and never expire (RA 10962).
+                </span>
+              </div>
+
+              <!-- Rewards Sub-Navigation -->
+              <div class="m3_segmented_bar" role="tablist" aria-label="Reward categories">
+                <button type="button" class="m3_segmented_btn is_active" role="tab" aria-selected="true" data-reward-subtab="load">
+                  Prepaid load
+                </button>
+                <button type="button" class="m3_segmented_btn" role="tab" aria-selected="false" data-reward-subtab="egc">
+                  Merchant eGCs
+                </button>
+                <button type="button" class="m3_segmented_btn" role="tab" aria-selected="false" data-reward-subtab="history">
+                  History
+                </button>
+              </div>
+
+              <!-- Recipient Mobile Input for Load / eGC -->
+              <div id="reward_recipient_mobile_group">
+                <label class="field_label" for="reward_recipient_mobile_input">Recipient PH mobile (09XXXXXXXXX)</label>
+                <input type="tel" id="reward_recipient_mobile_input" class="m3_input" value="09171110001" maxlength="11"
+                  inputmode="numeric">
+              </div>
+
+              <div id="reward_panel_load" class="stack_sm"></div>
+              <div id="reward_panel_egc" class="stack_sm" hidden></div>
+              <div id="reward_panel_history" class="stack_md" hidden>
+                <div class="stack_sm">
+                  <h2 class="section_title_sm">Recent redemptions</h2>
+                  <div id="reward_redemptions_feed" class="stack_sm"></div>
+                </div>
+                <div class="hairline_divider stack_sm">
+                  <h2 class="section_title_sm">Account ledger</h2>
+                  <div id="account_ledger_feed" class="stack_sm"></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- TAB 4: ACCOUNT & SETTINGS -->
+          <section class="tab_screen_view" id="screen_tab_account" aria-label="Account and Android settings" hidden>
+            <div class="android_top_app_bar">
+              <h1 class="top_bar_heading" id="copy_account_topbar_title">Account</h1>
+              <span class="status_pill is_emerald">SMS OTP verified</span>
+            </div>
+
+            <div class="tab_scroll_container">
+              <!-- Identity Card -->
+              <div class="profile_identity_card">
+                <span class="profile_avatar_badge" id="account_avatar_letter" aria-hidden="true">B</span>
+                <div style="flex: 1; min-width: 0;">
+                  <strong style="display: block; font-size: 15.5px;" id="account_display_name_text">Bea Commuter</strong>
+                  <span class="muted_copy" id="account_mobile_number_text">0917 111 0001 · Verified PH SIM</span>
+                </div>
+                <button type="button" class="m3_outline_button" style="min-height: 34px; padding: 0 12px;" id="edit_display_name_btn">
+                  Edit
+                </button>
+              </div>
+
+              <!-- Appearance Cards -->
+              <div class="stack_sm">
+                <span class="field_label" style="margin-bottom: 0;">Appearance</span>
+                <div class="theme_choice_grid" role="group" aria-label="Theme mode">
+                  <button type="button" class="theme_choice_card is_active" data-theme-option="light" id="account_theme_light_card">
+                    <div class="theme_swatch_box" style="background: #F4F7F5; border: 1px solid rgba(17,21,19,0.12);">
+                      <span style="width: 24px; height: 6px; border-radius: 99px; background: #111513;"></span>
+                      <span style="width: 14px; height: 14px; border-radius: 99px; background: #068457;"></span>
+                    </div>
+                    <strong style="font-size: 13px;">Light</strong>
+                  </button>
+                  <button type="button" class="theme_choice_card" data-theme-option="dark" id="account_theme_dark_card">
+                    <div class="theme_swatch_box" style="background: #181F1C; border: 1px solid rgba(255,255,255,0.14);">
+                      <span style="width: 24px; height: 6px; border-radius: 99px; background: #FFFFFF;"></span>
+                      <span style="width: 14px; height: 14px; border-radius: 99px; background: #34D399;"></span>
+                    </div>
+                    <strong style="font-size: 13px;">Dark</strong>
+                  </button>
+                </div>
+              </div>
+
+              <!-- Language & App Preferences -->
+              <div class="settings_list_group">
+                <button type="button" class="settings_row_item" id="toggle_language_setting_row">
+                  <div>
+                    <strong style="display: block; font-size: 13.5px;">Language</strong>
+                    <span class="muted_copy" id="account_language_caption">English (switch to Taglish)</span>
+                  </div>
+                  <span class="status_pill is_emerald" id="account_language_pill">EN</span>
+                </button>
+
+                <button type="button" class="settings_row_item" id="toggle_sound_haptics_row">
+                  <div>
+                    <strong style="display: block; font-size: 13.5px;">Sound &amp; haptic pings</strong>
+                    <span class="muted_copy">Gentle chime when clips arrive</span>
+                  </div>
+                  <span class="android_switch_track is_on" id="sound_switch_track"><span class="android_switch_thumb"></span></span>
+                </button>
+
+                <button type="button" class="settings_row_item" id="toggle_map_layer_setting_row">
+                  <div>
+                    <strong style="display: block; font-size: 13.5px;">Default map style</strong>
+                    <span class="muted_copy" id="account_map_layer_caption">Streets (Mapbox Mobile SDK in APK)</span>
+                  </div>
+                  <span class="status_pill" id="account_map_layer_pill">Street</span>
+                </button>
+              </div>
+
+              <!-- Safety, Blocked Contributors & Legal -->
+              <div class="settings_list_group">
+                <button type="button" class="settings_row_item" id="open_blocked_contributors_btn">
+                  <div>
+                    <strong style="display: block; font-size: 13.5px;">Blocked contributors</strong>
+                    <span class="muted_copy" id="blocked_contributors_summary_text">0 blocked · Instant UGC filter</span>
+                  </div>
+                  <span class="status_pill" id="blocked_contributors_count_pill">0</span>
+                </button>
+
+                <button type="button" class="settings_row_item" id="open_suggest_spot_btn">
+                  <div>
+                    <strong style="display: block; font-size: 13.5px;">Suggest public outdoor spot</strong>
+                    <span class="muted_copy">Screened by Mapbox + Gemini zone guardrails</span>
+                  </div>
+                  <span style="color: var(--ink-muted); font-weight: 700;">›</span>
+                </button>
+
+                <button type="button" class="settings_row_item" data-open-legal-doc="privacy">
+                  <div>
+                    <strong style="display: block; font-size: 13.5px;">Privacy &amp; anti-wiretapping</strong>
+                    <span class="muted_copy">RA 10173, NPC Circular 2025-01, RA 4200</span>
+                  </div>
+                  <span style="color: var(--ink-muted); font-weight: 700;">›</span>
+                </button>
+
+                <button type="button" class="settings_row_item" data-open-legal-doc="terms">
+                  <div>
+                    <strong style="display: block; font-size: 13.5px;">Terms &amp; Two-Bucket rules</strong>
+                    <span class="muted_copy">BSP 1166, RA 10962, RA 11967 Trustmark</span>
+                  </div>
+                  <span style="color: var(--ink-muted); font-weight: 700;">›</span>
+                </button>
+              </div>
+
+              <p class="muted_copy" style="text-align: center;">
+                Admin Command Center remains web-only for desktop ops safety.
+              </p>
+
+              <button type="button" class="m3_danger_button full_width" id="account_sign_out_btn">
+                Sign out (test SMS OTP flow)
+              </button>
+            </div>
+          </section>
+        </main>
+
+        <!-- Material 3 Bottom Navigation Bar -->
+        <nav class="m3_bottom_nav_bar" id="m3_bottom_nav_bar" role="tablist" aria-label="Primary app navigation">
+          <button type="button" class="m3_nav_destination is_active" role="tab" aria-selected="true" data-nav-tab="check">
+            <span class="m3_nav_indicator">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                <circle cx="12" cy="10" r="3"></circle>
+              </svg>
+            </span>
+            <span id="nav_label_check">Check</span>
+          </button>
+
+          <button type="button" class="m3_nav_destination" role="tab" aria-selected="false" data-nav-tab="earn">
+            <span class="m3_nav_indicator">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"></circle>
+                <path d="M12 12 17 7"></path>
+                <circle cx="12" cy="12" r="2"></circle>
+              </svg>
+              <span class="nav_badge_dot" id="earn_nav_dot_badge"></span>
+            </span>
+            <span id="nav_label_earn">Earn</span>
+          </button>
+
+          <button type="button" class="m3_nav_destination" role="tab" aria-selected="false" data-nav-tab="rewards">
+            <span class="m3_nav_indicator">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="8" width="18" height="13" rx="2"></rect>
+                <path d="M12 8v13M3 12h18"></path>
+                <path d="M12 8H7.5a2.5 2.5 0 1 1 0-5C11 3 12 8 12 8Z"></path>
+                <path d="M12 8h4.5a2.5 2.5 0 1 0 0-5C13 3 12 8 12 8Z"></path>
+              </svg>
+            </span>
+            <span id="nav_label_rewards">Rewards</span>
+          </button>
+
+          <button type="button" class="m3_nav_destination" role="tab" aria-selected="false" data-nav-tab="account">
+            <span class="m3_nav_indicator">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path>
+                <circle cx="12" cy="7" r="4"></circle>
+              </svg>
+            </span>
+            <span id="nav_label_account">Account</span>
+          </button>
+        </nav>
+
+        <!-- =================================================================
+             NATIVE FULL-SCREEN CAMERAX 3-SECOND STUDIO (ON-DEVICE FACE BLUR)
+             ================================================================= -->
+        <section class="camerax_fullscreen_overlay" id="camerax_studio_overlay" role="dialog" aria-modal="true"
+          aria-label="Live 3-second CameraX capture" hidden>
+          <div class="camerax_top_hud">
+            <div class="row_between">
+              <div>
+                <strong style="font-size: 14.5px;" id="camerax_spot_heading">EDSA Cubao Bus Carousel Stop</strong>
+                <p style="margin: 2px 0 0; font-size: 12px; color: rgba(255,255,255,0.78);" id="camerax_requester_note_text">
+                  "Show gutter water near the northbound footbridge stairs"
+                </p>
+              </div>
+              <button type="button" class="m3_text_button" style="color: #FFFFFF;" id="close_camerax_studio_btn">Close</button>
+            </div>
+            <div class="camerax_badge_strip">
+              <span class="camerax_pill is_emerald_live">On-device face blur ON</span>
+              <span class="camerax_pill">Mic disabled · RA 4200</span>
+              <span class="camerax_pill">Gallery off</span>
+            </div>
+          </div>
+
+          <div class="camerax_stage_viewport">
+            <canvas id="camerax_live_canvas" width="360" height="440"></canvas>
+            <video id="camerax_real_video" autoplay playsinline muted hidden></video>
+
+            <div class="camerax_sensor_bar">
+              <span class="camerax_pill" id="camerax_light_sensor_pill">Light clear · 2 faces blurred</span>
+              <button type="button" class="camerax_pill" style="border: 1px solid rgba(255,255,255,0.3);" id="toggle_real_webcam_btn">
+                Try webcam
+              </button>
+            </div>
+          </div>
+
+          <div class="camerax_bottom_tray">
+            <div>
+              <span style="display: block; font-size: 11.5px; color: rgba(255,255,255,0.72); margin-bottom: 6px;">
+                1-tap quick verdict (optional)
+              </span>
+              <div class="verdict_chip_row" id="camerax_verdict_chips_row"></div>
+            </div>
+
+            <div id="camerax_progress_wrapper" hidden>
+              <div class="camerax_progress_bar_shell">
+                <div class="camerax_progress_bar_fill" id="camerax_progress_bar_fill"></div>
+              </div>
+              <p style="margin: 5px 0 0; font-size: 12px; color: #A7F3D0;" id="camerax_progress_caption"></p>
+            </div>
+
+            <div class="shutter_center_row">
+              <div style="flex: 1;">
+                <strong style="display: block; font-size: 13px;" id="camerax_countdown_title">Hold &amp; pan gently</strong>
+                <span style="font-size: 11.5px; color: rgba(255,255,255,0.72);" id="camerax_gyro_hint">
+                  3.5s muted capture · Gyro ready
+                </span>
+              </div>
+
+              <button type="button" class="camerax_shutter_ring_btn" id="camerax_record_shutter_btn" aria-label="Record 3-second clip">
+                <svg class="shutter_progress_svg" width="70" height="70" viewBox="0 0 70 70" aria-hidden="true">
+                  <circle cx="35" cy="35" r="31" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="4"></circle>
+                  <circle cx="35" cy="35" r="31" fill="none" stroke="#34D399" stroke-width="4" stroke-linecap="round"
+                    stroke-dasharray="194.78" stroke-dashoffset="194.78" id="camerax_ring_progress_circle"></circle>
+                </svg>
+                <span class="shutter_inner_dot"></span>
+              </button>
+            </div>
+
+            <button type="button" class="m3_danger_button full_width" style="background: rgba(239, 68, 68, 0.16); color: #FCA5A5;"
+              id="camerax_guard_abort_btn">
+              Guard asked me to stop (zero penalty)
+            </button>
+          </div>
+        </section>
+
+        <!-- =================================================================
+             CLIP PLAYER & UGC SAFETY MODAL (APPROVE / REPORT / BLOCK CONTRIBUTOR)
+             ================================================================= -->
+        <div class="android_modal_scrim" id="clip_review_modal_scrim" hidden>
+          <div class="android_modal_sheet" role="dialog" aria-modal="true" aria-labelledby="clip_review_modal_title">
+            <div class="row_between">
+              <div>
+                <h2 class="section_title_sm" id="clip_review_modal_title">España Blvd — UST Footbridge</h2>
+                <p class="muted_copy" id="clip_review_meta_subtitle">Scout Marco S. · Quick verdict: Gutter deep</p>
+              </div>
+              <button type="button" class="m3_text_button" id="close_clip_review_btn">Close</button>
+            </div>
+
+            <div class="clip_player_stage">
+              <canvas id="reviewed_clip_canvas" width="360" height="225"></canvas>
+              <div class="clip_privacy_overlay_bar">
+                <span>Muted · Faces blurred on-device</span>
+                <span>Deletes in 23h 54m</span>
+              </div>
+            </div>
+
+            <div id="clip_review_action_block" class="stack_sm">
+              <button type="button" class="m3_primary_button full_width" id="approve_reviewed_clip_btn">
+                Approve clip (+15 pts to Scout)
+              </button>
+
+              <div class="row_between" style="gap: 8px;">
+                <select id="clip_dispute_reason_select" class="m3_input" style="min-height: 40px; flex: 1;"
+                  aria-label="Report reason">
+                  <option value="wrong_location">Wrong location</option>
+                  <option value="unusable_or_fake">Unusable or fake</option>
+                  <option value="inappropriate_or_privacy">Privacy or unsafe content</option>
+                </select>
+                <button type="button" class="m3_outline_button" id="report_reviewed_clip_btn">Report</button>
+              </div>
+
+              <button type="button" class="m3_danger_button full_width" id="block_clip_contributor_btn">
+                Block this contributor (hide all clips immediately)
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- =================================================================
+             ANDROID PROMINENT FOREGROUND LOCATION DISCLOSURE DIALOG
+             ================================================================= -->
+        <div class="android_modal_scrim is_center_dialog" id="location_disclosure_scrim" hidden>
+          <div class="android_modal_sheet" role="dialog" aria-modal="true" aria-labelledby="location_disclosure_title">
+            <span class="status_pill is_emerald" style="align-self: flex-start;">Google Play privacy disclosure</span>
+            <h2 class="section_title_sm" id="location_disclosure_title">Allow foreground location for Scout Radar?</h2>
+            <p class="muted_copy" style="color: var(--ink-secondary);">
+              PaCheck PH checks your GPS <strong>only while Scout Radar is open on screen</strong> so we can show open street checks within 200 meters. We never track your location in the background and never share your exact coordinates with requesters.
+            </p>
+            <div class="stack_sm">
+              <button type="button" class="m3_primary_button full_width" id="confirm_foreground_location_btn">
+                Allow while using app
+              </button>
+              <button type="button" class="m3_outline_button full_width" id="cancel_foreground_location_btn">
+                Not now
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- =================================================================
+             REUSABLE SHEET DIALOG (LEGAL, BLOCKED LIST, SUGGEST SPOT, EDIT NAME)
+             ================================================================= -->
+        <div class="android_modal_scrim" id="utility_sheet_scrim" hidden>
+          <div class="android_modal_sheet" role="dialog" aria-modal="true" aria-labelledby="utility_sheet_title">
+            <div class="row_between">
+              <h2 class="section_title_sm" id="utility_sheet_title">Details</h2>
+              <button type="button" class="m3_text_button" id="close_utility_sheet_btn">Close</button>
+            </div>
+            <div id="utility_sheet_content" class="stack_md"></div>
+          </div>
+        </div>
+
+        <!-- Android Snackbar -->
+        <div class="android_snackbar" id="android_snackbar" role="status" aria-live="polite" hidden>
+          <span id="android_snackbar_message"></span>
+        </div>
+
+        <!-- Android Gesture Bar -->
+        <footer class="android_gesture_bar_footer" id="android_gesture_bar_footer" aria-hidden="true">
+          <span class="android_gesture_pill"></span>
+        </footer>
+      </div>
+    </div>
+
+    <!-- =====================================================================
+         DESKTOP SIMULATOR CONTROL RAIL (OUTSIDE THE 1:1 PHONE SCREEN)
+         ===================================================================== -->
+    <aside class="simulator_control_rail" aria-label="Android preview controls">
+      <div class="simulator_brand_row">
+        <img src="./brand_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH" class="simulator_brand_logo logo_for_light_mode">
+        <img src="./brand_assets/pacheck_ph_logo_dark_surface.png" alt="PaCheck PH" class="simulator_brand_logo logo_for_dark_mode">
+        <span class="status_pill is_emerald">Android 1:1</span>
+      </div>
+
+      <div>
+        <h1 class="simulator_title">PaCheck PH Mobile</h1>
+        <p class="simulator_caption">
+          Interactive 1:1 Kotlin / Material 3 preview. Tap the real map pins, drag the bottom sheet, film a 3-second blurred clip, or test SMS OTP login.
+        </p>
+      </div>
+
+      <div class="simulator_action_stack">
+        <button type="button" class="simulator_trigger_button" id="sim_trigger_otp_flow_btn">
+          <span>Preview SMS OTP sign-in</span>
+          <span class="simulator_trigger_tag">Semaphore PH</span>
+        </button>
+
+        <button type="button" class="simulator_trigger_button" id="sim_trigger_push_alert_btn">
+          <span>Trigger nearby Scout push</span>
+          <span class="simulator_trigger_tag">FCM alert</span>
+        </button>
+
+        <button type="button" class="simulator_trigger_button" id="sim_toggle_typhoon_btn">
+          <span>Toggle Typhoon safety lock</span>
+          <span class="simulator_trigger_tag is_warning">Safety</span>
+        </button>
+
+        <button type="button" class="simulator_trigger_button" id="sim_toggle_theme_btn">
+          <span>Switch Light / Dark theme</span>
+          <span class="simulator_trigger_tag" id="sim_theme_badge">Light</span>
+        </button>
+
+        <button type="button" class="simulator_trigger_button" id="sim_toggle_language_btn">
+          <span>Switch English / Taglish</span>
+          <span class="simulator_trigger_tag" id="sim_lang_badge">EN</span>
+        </button>
+
+        <button type="button" class="simulator_trigger_button" id="sim_toggle_fullscreen_btn">
+          <span>Toggle edge-to-edge phone</span>
+          <span class="simulator_trigger_tag">1:1 View</span>
+        </button>
+      </div>
+
+      <ul class="simulator_spec_list">
+        <li><span class="spec_check_dot"></span><span><strong>Web-only Check Passes:</strong> Zero in-app buy button or GCash QR (Google Play compliant).</span></li>
+        <li><span class="spec_check_dot"></span><span><strong>On-device face blur:</strong> CameraX blurs bystanders before upload (NPC Circular 2025-01).</span></li>
+        <li><span class="spec_check_dot"></span><span><strong>Foreground Scout Radar:</strong> No background GPS tracking; push alerts wake Scouts safely.</span></li>
+        <li><span class="spec_check_dot"></span><span><strong>UGC Safety:</strong> Instant Block Contributor + Report inside every clip review sheet.</span></li>
+        <li><span class="spec_check_dot"></span><span><strong>Admin Web-Only:</strong> Ops dashboard stays off consumer phones.</span></li>
+      </ul>
+    </aside>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    // shortcut: Standalone preview uses seeded in-memory PH locations and simulated CameraX/OTP responses;
+    // upgrade to live PHP Bearer-token API + Mapbox Android SDK + Semaphore PH OTP in Kotlin build.
+
+    const UI_COPY_BY_LANGUAGE = {
+      en: {
+        nav_check: 'Check',
+        nav_earn: 'Earn',
+        nav_rewards: 'Rewards',
+        nav_account: 'Account',
+        search_placeholder: 'Search street, bridge, or station...',
+        legend_available: 'Available',
+        legend_private: 'Private',
+        legend_restricted: 'Restricted',
+        what_to_see: 'What do you want to see?',
+        optional_note: 'Specific part to film (optional, max 120 chars)',
+        request_cta: 'Request 3s clip · 1 pass',
+        privacy_whisper: 'Muted (RA 4200), faces blurred on-device, auto-deletes in 24h',
+        your_clips: 'Your clips',
+        earn_title: 'Scout radar',
+        off_duty: 'Off duty',
+        on_duty: 'On duty',
+        claimed_heading: 'Claimed by you',
+        nearby_heading: 'Open nearby (< 200m)',
+        rewards_title: 'Rewards',
+        check_passes_label: 'Check passes',
+        scout_points_label: 'Scout points',
+        account_title: 'Account',
+        tags: {
+          queue_length: 'Queue',
+          street_flood_level: 'Flood',
+          store_open_status: 'Open?',
+          crowd_density: 'Crowd',
+          road_traffic: 'Traffic',
+          weather_power: 'Weather',
+        },
+      },
+      taglish: {
+        nav_check: 'PaCheck',
+        nav_earn: 'Kumita',
+        nav_rewards: 'Premyo',
+        nav_account: 'Account',
+        search_placeholder: 'Maghanap ng kalye, tulay, o istasyon...',
+        legend_available: 'Pwede',
+        legend_private: 'Pribado',
+        legend_restricted: 'Bawal',
+        what_to_see: 'Ano ang gusto mong ipa-check?',
+        optional_note: 'Specific na parte na kukunan (optional, max 120 chars)',
+        request_cta: 'Humiling ng 3s clip · 1 pass',
+        privacy_whisper: 'Walang audio (RA 4200), blurred mukha on-device, burado sa 24h',
+        your_clips: 'Mga clip mo',
+        earn_title: 'Scout radar',
+        off_duty: 'Off duty',
+        on_duty: 'On duty',
+        claimed_heading: 'Na-claim mo',
+        nearby_heading: 'Bukas sa malapit (< 200m)',
+        rewards_title: 'Premyo',
+        check_passes_label: 'Check passes',
+        scout_points_label: 'Scout points',
+        account_title: 'Account',
+        tags: {
+          queue_length: 'Pila',
+          street_flood_level: 'Baha',
+          store_open_status: 'Bukas?',
+          crowd_density: 'Tao',
+          road_traffic: 'Trapik',
+          weather_power: 'Panahon',
+        },
+      },
+    };
+
+    const QUICK_VERDICTS_BY_TAG = {
+      queue_length: ['Short (<10)', 'Moderate', 'Long (30+)'],
+      street_flood_level: ['Dry', 'Gutter deep', 'Knee+ / Flooded'],
+      store_open_status: ['Open', 'Closed'],
+      crowd_density: ['Light', 'Busy', 'Packed'],
+      road_traffic: ['Light traffic', 'Moderate traffic', 'Heavy traffic'],
+      weather_power: ['Clear', 'Raining', 'Dark / Outage'],
+    };
+
+    const PUBLIC_PHILIPPINES_SPOTS = [
+      {
+        spot_id: 101,
+        location_name: 'España Blvd — UST Footbridge',
+        district_label: 'Manila',
+        exterior_vantage_note: 'Public sidewalk facing España northbound gutter and footbridge stairs.',
+        latitude: 14.6097,
+        longitude: 120.9896,
+        nearby_scout_count: 6,
+        latest_verdict: 'Gutter deep · 4m ago',
+      },
+      {
+        spot_id: 102,
+        location_name: 'EDSA Cubao Bus Carousel Stop',
+        district_label: 'QC / EDSA',
+        exterior_vantage_note: 'Public overpass walkway overlooking EDSA busway loading bay.',
+        latitude: 14.6196,
+        longitude: 121.0512,
+        nearby_scout_count: 9,
+        latest_verdict: 'Moderate queue · 2m ago',
+      },
+      {
+        spot_id: 103,
+        location_name: 'MRT-3 Shaw Blvd South Entry',
+        district_label: 'QC / EDSA',
+        exterior_vantage_note: 'Public exterior street-level stairs beside Shangri-La sidewalk.',
+        latitude: 14.5812,
+        longitude: 121.0537,
+        nearby_scout_count: 5,
+        latest_verdict: 'Long (30+) · 6m ago',
+      },
+      {
+        spot_id: 104,
+        location_name: 'BGC High Street 9th Ave Sidewalk',
+        district_label: 'BGC / Makati',
+        exterior_vantage_note: 'Open pedestrian promenade at 9th Ave crossing; stay outside private shops.',
+        latitude: 14.5508,
+        longitude: 121.0498,
+        nearby_scout_count: 4,
+        latest_verdict: 'Clear · 11m ago',
+      },
+      {
+        spot_id: 105,
+        location_name: 'Cebu IT Park Central Terminal',
+        district_label: 'Cebu',
+        exterior_vantage_note: 'Public exterior modern-jeepney queue lane along Jose Maria del Mar St.',
+        latitude: 10.3304,
+        longitude: 123.9064,
+        nearby_scout_count: 7,
+        latest_verdict: 'Busy · 5m ago',
+      },
+      {
+        spot_id: 106,
+        location_name: 'Session Road Lower Crossing',
+        district_label: 'Baguio',
+        exterior_vantage_note: 'Public sidewalk facing Malcolm Square entrance and Session Road slope.',
+        latitude: 16.4139,
+        longitude: 120.5960,
+        nearby_scout_count: 3,
+        latest_verdict: 'Raining · 8m ago',
+      },
+    ];
+
+    const BLOCKED_ZONES = [
+      {
+        zone_id: 'private_corinthian_gate',
+        zone_kind: 'private',
+        label: 'Corinthian Gardens Private Gate',
+        reason: 'Private residential subdivision entrance. PaCheck PH allows public exterior streets only.',
+        bounds: [
+          [14.5965, 121.0622],
+          [14.6025, 121.0695],
+        ],
+      },
+      {
+        zone_id: 'restricted_camp_crame',
+        zone_kind: 'restricted',
+        label: 'Camp Crame Security Perimeter',
+        reason: 'Restricted police / security installation detected by Mapbox + Gemini zone guardrail.',
+        bounds: [
+          [14.6048, 121.0532],
+          [14.6114, 121.0604],
+        ],
+      },
+    ];
+
+    const PREPAID_LOAD_OFFERS = [
+      { offer_id: 'globe_20', label: 'Globe / TM ₱20 Prepaid Load', point_cost: 20, network: 'Globe / TM' },
+      { offer_id: 'smart_50', label: 'Smart / TNT ₱50 Prepaid Load', point_cost: 50, network: 'Smart / TNT' },
+      { offer_id: 'dito_50', label: 'DITO ₱50 Level-Up Load', point_cost: 50, network: 'DITO' },
+      { offer_id: 'globe_100', label: 'Globe / Smart ₱100 Load', point_cost: 100, network: 'All Networks' },
+    ];
+
+    const MERCHANT_EGC_OFFERS = [
+      { offer_id: 'egc_711', label: '7-Eleven CLiQQ ₱50 eGC', point_cost: 50, sample_code: 'PCPH-711-50-A842', stock: 8 },
+      { offer_id: 'egc_jfc', label: 'Jollibee ₱50 eGC Voucher', point_cost: 50, sample_code: 'PCPH-JFC-50-B319', stock: 6 },
+      { offer_id: 'egc_grab', label: 'GrabFood ₱100 eGC Voucher', point_cost: 100, sample_code: 'PCPH-GRB-100-C904', stock: 4 },
+    ];
+
+    const LEGAL_DOCUMENTS = {
+      privacy: {
+        title: 'Privacy & anti-wiretapping notice',
+        paragraphs: [
+          'Zero audio recording (RA 4200): The Android APK does not declare RECORD_AUDIO permission, preventing audio capture at the OS hardware level.',
+          'On-device face blurring (RA 10173 & NPC Circular No. 2025-01): CameraX runs on-device face detection and blurs detected bystanders before the 3-second clip leaves the Scout device.',
+          'Foreground-only GPS: Scout Radar accesses location strictly while open in foreground (zero ACCESS_BACKGROUND_LOCATION). Exact Scout coordinates are never shown to requesters.',
+          '24-hour hard deletion: Blurred street clips automatically delete after 24 hours.',
+        ],
+      },
+      terms: {
+        title: 'Terms & Two-Bucket rules',
+        paragraphs: [
+          'Closed-Loop Check Passes (BSP Circular 1166 & RA 10962): Purchased strictly on the PaCheck PH web account and synced here. Non-withdrawable to cash, in-app service use only, and never expire.',
+          'Scout Reward Points: Cannot be bought with cash. Earned strictly from verified 3-second street clips (+15 pts, plus +5 bonus every 3rd approved clip) and redeemed for prepaid load or merchant eGCs.',
+          'Outdoor public streets only: Never enter malls, subdivisions, banks, schools, or restricted sites. Use "Guard asked me to stop" anytime for a zero-penalty abort.',
+          'E-Commerce Compliance (RA 11967): Operated under DTI E-Commerce Philippine Trustmark transparency rules.',
+        ],
+      },
+    };
+
+    // Centralized application state
+    let active_navigation_tab = 'check';
+    let current_theme_mode = 'light';
+    let current_language_code = 'en';
+    let current_map_layer = 'street';
+    let sound_and_haptics_enabled = true;
+    let is_typhoon_pause_active = false;
+    let is_scout_radar_on_duty = false;
+    let has_granted_foreground_gps = false;
+
+    let user_display_name = 'Bea Commuter';
+    let user_mobile_number = '09171110001';
+    let check_pass_balance = 5;
+    let scout_reward_points_balance = 45;
+    let scout_streak_count = 2;
+
+    let selected_public_spot_id = 101;
+    let selected_blocked_zone = null;
+    let selected_recon_tag = 'street_flood_level';
+    let active_district_filter = 'all';
+    let active_reward_subtab = 'load';
+    let starred_spot_ids = [101];
+    let blocked_contributors = [];
+
+    let requester_clips = [
+      {
+        clip_id: 901,
+        spot_id: 101,
+        location_name: 'España Blvd — UST Footbridge',
+        recon_tag: 'street_flood_level',
+        requester_note: 'Check if gutter water reached the sidewalk near Gate 2',
+        status: 'submitted',
+        scout_id: 'scout_marco_202',
+        scout_name: 'Marco S.',
+        quick_verdict: 'Gutter deep',
+        created_label: '3m ago',
+      },
+    ];
+
+    let scout_open_requests = [
+      {
+        task_id: 501,
+        spot_id: 102,
+        location_name: 'EDSA Cubao Bus Carousel Stop',
+        district_label: 'QC / EDSA',
+        recon_tag: 'street_flood_level',
+        requester_note: 'Show gutter water near the northbound footbridge stairs',
+        distance_meters: 120,
+        reward_points: 15,
+        expires_label: '12m left',
+        status: 'open',
+      },
+      {
+        task_id: 502,
+        spot_id: 103,
+        location_name: 'MRT-3 Shaw Blvd South Entry',
+        district_label: 'QC / EDSA',
+        recon_tag: 'queue_length',
+        requester_note: 'Quick pan of the stairs line outside Shangri-La corner',
+        distance_meters: 175,
+        reward_points: 15,
+        expires_label: '9m left',
+        status: 'open',
+      },
+    ];
+
+    let reward_redemptions = [
+      {
+        redemption_id: 301,
+        label: 'Globe / TM ₱20 Prepaid Load',
+        point_cost: 20,
+        recipient: '09171110001',
+        status: 'Fulfilled',
+        voucher_code: null,
+        time_label: 'Yesterday',
+      },
+    ];
+
+    let account_ledger_entries = [
+      { id: 1, bucket: 'Check passes', title: 'Web top-up synced (4 passes)', delta: '+4', time: '2 days ago' },
+      { id: 2, bucket: 'Scout points', title: 'Approved 3s clip · MRT Shaw', delta: '+15 pts', time: 'Yesterday' },
+      { id: 3, bucket: 'Scout points', title: 'Redeemed Globe ₱20 Load', delta: '-20 pts', time: 'Yesterday' },
+    ];
+
+    let active_camerax_task_id = null;
+    let selected_camerax_verdict = '';
+    let is_camerax_recording = false;
+    let camerax_animation_frame_id = null;
+    let real_webcam_stream = null;
+
+    let active_reviewed_clip_id = null;
+    let reviewed_clip_animation_frame_id = null;
+
+    let leaflet_map_instance = null;
+    let active_map_tile_layer = null;
+    let spot_markers_by_id = new Map();
+    let snackbar_timeout_id = null;
+    let otp_resend_interval_id = null;
+
+    function play_chime(pitch_hz = 740) {
+      if (!sound_and_haptics_enabled) {
+        return;
+      }
+      try {
+        if (typeof navigator.vibrate === 'function') {
+          navigator.vibrate(35);
+        }
+        const AudioConstructor = window.AudioContext || window.webkitAudioContext;
+        if (!AudioConstructor) {
+          return;
+        }
+        const audio_context = new AudioConstructor();
+        const oscillator = audio_context.createOscillator();
+        const gain_node = audio_context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(pitch_hz, audio_context.currentTime);
+        oscillator.frequency.exponentialRampToValueAtTime(pitch_hz * 1.24, audio_context.currentTime + 0.12);
+        gain_node.gain.setValueAtTime(0.001, audio_context.currentTime);
+        gain_node.gain.exponentialRampToValueAtTime(0.09, audio_context.currentTime + 0.02);
+        gain_node.gain.exponentialRampToValueAtTime(0.0001, audio_context.currentTime + 0.2);
+        oscillator.connect(gain_node);
+        gain_node.connect(audio_context.destination);
+        oscillator.start();
+        oscillator.stop(audio_context.currentTime + 0.22);
+      } catch {
+        // Ignore audio restrictions before user interaction.
+      }
+    }
+
+    function show_android_snackbar(message_text, is_danger = false) {
+      const snackbar = document.getElementById('android_snackbar');
+      const label = document.getElementById('android_snackbar_message');
+      label.textContent = message_text;
+      snackbar.classList.toggle('is_danger', is_danger);
+      snackbar.hidden = false;
+      window.clearTimeout(snackbar_timeout_id);
+      snackbar_timeout_id = window.setTimeout(() => {
+        snackbar.hidden = true;
+      }, 3200);
+    }
+
+    function format_ph_mobile(raw_digits) {
+      const clean = raw_digits.replace(/\D/g, '');
+      if (clean.length === 11) {
+        return `${clean.slice(0, 4)} ${clean.slice(4, 7)} ${clean.slice(7)}`;
+      }
+      return clean;
+    }
+
+    function update_live_android_clock() {
+      const now = new Date();
+      const hours = now.getHours() % 12 || 12;
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      document.getElementById('android_clock_label').textContent = `${hours}:${minutes}`;
+    }
+
+    // =========================================================================
+    // LEAFLET PHILIPPINES MAP INITIALIZATION & THEME / LAYER SWITCHING
+    // =========================================================================
+    function build_map_tile_layer() {
+      if (current_map_layer === 'satellite') {
+        return L.tileLayer(
+          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+          { maxZoom: 19, attribution: 'Esri Satellite' }
+        );
+      }
+      if (current_theme_mode === 'dark') {
+        return L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+          maxZoom: 19,
+          attribution: '&copy; OpenStreetMap &copy; CARTO',
+        });
+      }
+      return L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+        maxZoom: 19,
+        attribution: '&copy; OpenStreetMap &copy; CARTO',
+      });
+    }
+
+    function initialize_philippines_map() {
+      if (typeof L === 'undefined') {
+        document.getElementById('philippines_android_map').innerHTML =
+          '<div style="padding:140px 24px;text-align:center;color:var(--ink-muted);">Map tiles offline — tap district chips or spot controls below to test all flows.</div>';
+        return;
+      }
+
+      leaflet_map_instance = L.map('philippines_android_map', {
+        center: [14.606, 121.028],
+        zoom: 12,
+        zoomControl: false,
+      });
+
+      active_map_tile_layer = build_map_tile_layer();
+      active_map_tile_layer.addTo(leaflet_map_instance);
+
+      // Render blocked Private (Orange) & Restricted (Red) polygons
+      BLOCKED_ZONES.forEach((zone) => {
+        const is_restricted = zone.zone_kind === 'restricted';
+        const polygon = L.rectangle(zone.bounds, {
+          color: is_restricted ? '#C81E1E' : '#D97706',
+          fillColor: is_restricted ? '#C81E1E' : '#D97706',
+          fillOpacity: 0.22,
+          weight: 2,
+          dashArray: is_restricted ? '6 4' : '4 4',
+        }).addTo(leaflet_map_instance);
+
+        polygon.on('click', () => {
+          selected_blocked_zone = zone;
+          render_selected_spot_card();
+          set_check_sheet_snap('half');
+          show_android_snackbar(`${zone.label} is blocked (${zone.zone_kind}).`, true);
+        });
+      });
+
+      render_map_spot_markers();
+    }
+
+    function render_map_spot_markers() {
+      if (!leaflet_map_instance) {
+        return;
+      }
+      spot_markers_by_id.forEach((marker) => marker.remove());
+      spot_markers_by_id.clear();
+
+      const search_query = document.getElementById('map_spot_search_input').value.trim().toLowerCase();
+      const filtered_spots = PUBLIC_PHILIPPINES_SPOTS.filter((spot) => {
+        const matches_district = active_district_filter === 'all' || spot.district_label === active_district_filter;
+        const matches_query =
+          search_query === '' ||
+          spot.location_name.toLowerCase().includes(search_query) ||
+          spot.district_label.toLowerCase().includes(search_query);
+        return matches_district && matches_query;
+      });
+
+      filtered_spots.forEach((spot) => {
+        const is_selected = selected_blocked_zone === null && spot.spot_id === selected_public_spot_id;
+        const marker_icon = L.divIcon({
+          className: '',
+          html: `<div class="pcph_emerald_pin_marker ${is_selected ? 'is_selected' : ''}" title="${spot.location_name}"></div>`,
+          iconSize: [24, 24],
+          iconAnchor: [12, 12],
+        });
+
+        const marker = L.marker([spot.latitude, spot.longitude], { icon: marker_icon }).addTo(leaflet_map_instance);
+        marker.on('click', () => {
+          selected_blocked_zone = null;
+          selected_public_spot_id = spot.spot_id;
+          leaflet_map_instance.flyTo([spot.latitude, spot.longitude], 14, { duration: 0.45 });
+          render_map_spot_markers();
+          render_selected_spot_card();
+          set_check_sheet_snap('half');
+        });
+        spot_markers_by_id.set(spot.spot_id, marker);
+      });
+    }
+
+    function refresh_map_tile_layer() {
+      if (!leaflet_map_instance) {
+        return;
+      }
+      if (active_map_tile_layer) {
+        leaflet_map_instance.removeLayer(active_map_tile_layer);
+      }
+      active_map_tile_layer = build_map_tile_layer();
+      active_map_tile_layer.addTo(leaflet_map_instance);
+    }
+
+    // =========================================================================
+    // CHECK TAB RENDERING & 3-SNAP DRAGGABLE BOTTOM SHEET
+    // =========================================================================
+    function set_check_sheet_snap(snap_name) {
+      const sheet = document.getElementById('check_workspace_bottom_sheet');
+      sheet.style.removeProperty('height');
+      sheet.dataset.snap = snap_name;
+    }
+
+    function initialize_draggable_check_sheet() {
+      const sheet = document.getElementById('check_workspace_bottom_sheet');
+      const handle = document.getElementById('check_sheet_drag_handle');
+      let is_dragging = false;
+      let start_pointer_y = 0;
+      let start_sheet_height = 0;
+      let moved_beyond_tap = false;
+
+      handle.addEventListener('pointerdown', (event) => {
+        is_dragging = true;
+        moved_beyond_tap = false;
+        start_pointer_y = event.clientY;
+        start_sheet_height = sheet.getBoundingClientRect().height;
+        sheet.classList.add('is_dragging');
+        handle.setPointerCapture(event.pointerId);
+      });
+
+      handle.addEventListener('pointermove', (event) => {
+        if (!is_dragging) {
+          return;
+        }
+        const delta_y = start_pointer_y - event.clientY;
+        if (Math.abs(delta_y) > 7) {
+          moved_beyond_tap = true;
+        }
+        const container_height = sheet.parentElement.getBoundingClientRect().height;
+        const clamped_height = Math.max(136, Math.min(container_height * 0.88, start_sheet_height + delta_y));
+        sheet.style.height = `${Math.round(clamped_height)}px`;
+      });
+
+      function finish_drag(event) {
+        if (!is_dragging) {
+          return;
+        }
+        is_dragging = false;
+        sheet.classList.remove('is_dragging');
+        if (handle.hasPointerCapture(event.pointerId)) {
+          handle.releasePointerCapture(event.pointerId);
+        }
+        if (!moved_beyond_tap) {
+          const current = sheet.dataset.snap || 'half';
+          set_check_sheet_snap(current === 'peek' ? 'half' : current === 'half' ? 'expanded' : 'peek');
+          return;
+        }
+        const container_height = sheet.parentElement.getBoundingClientRect().height;
+        const ratio = sheet.getBoundingClientRect().height / Math.max(1, container_height);
+        if (ratio < 0.34) {
+          set_check_sheet_snap('peek');
+        } else if (ratio < 0.68) {
+          set_check_sheet_snap('half');
+        } else {
+          set_check_sheet_snap('expanded');
+        }
+      }
+
+      handle.addEventListener('pointerup', finish_drag);
+      handle.addEventListener('pointercancel', finish_drag);
+    }
+
+    function render_selected_spot_card() {
+      const container = document.getElementById('selected_spot_summary_card');
+      const request_button = document.getElementById('submit_street_check_btn');
+      const copy = UI_COPY_BY_LANGUAGE[current_language_code];
+
+      if (selected_blocked_zone) {
+        const is_restricted = selected_blocked_zone.zone_kind === 'restricted';
+        container.className = `spot_summary_card ${is_restricted ? 'is_restricted_warning' : 'is_blocked_warning'}`;
+        container.innerHTML = `
+          <div class="spot_title_row">
+            <div>
+              <span class="status_pill ${is_restricted ? 'is_restricted' : 'is_private'}">${is_restricted ? 'Restricted zone blocked' : 'Private property blocked'}</span>
+              <h2 class="spot_name_text" style="margin-top: 6px;">${selected_blocked_zone.label}</h2>
+            </div>
+          </div>
+          <p class="muted_copy" style="color: var(--ink-secondary);">${selected_blocked_zone.reason}</p>
+          <button type="button" class="m3_outline_button" style="align-self: flex-start; min-height: 34px;" id="reset_to_public_spot_btn">
+            Pick an available green spot
+          </button>
+        `;
+        request_button.disabled = true;
+        request_button.textContent = 'Area blocked by safety guardrail';
+        document.getElementById('reset_to_public_spot_btn').addEventListener('click', () => {
+          selected_blocked_zone = null;
+          render_map_spot_markers();
+          render_selected_spot_card();
+        });
+        return;
+      }
+
+      const spot = PUBLIC_PHILIPPINES_SPOTS.find((item) => item.spot_id === selected_public_spot_id) || PUBLIC_PHILIPPINES_SPOTS[0];
+      const is_starred = starred_spot_ids.includes(spot.spot_id);
+      container.className = 'spot_summary_card';
+      container.innerHTML = `
+        <div class="spot_title_row">
+          <div>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px;">
+              <span class="status_pill is_emerald">${spot.nearby_scout_count} scouts within 200m</span>
+              <span class="status_pill">${spot.district_label}</span>
+            </div>
+            <h2 class="spot_name_text">${spot.location_name}</h2>
+          </div>
+          <button type="button" class="star_spot_btn ${is_starred ? 'is_starred' : ''}" id="toggle_star_selected_spot_btn" aria-label="Favorite spot">
+            ${is_starred ? '★' : '☆'}
+          </button>
+        </div>
+        <p class="muted_copy">${spot.exterior_vantage_note}</p>
+        <div class="row_between">
+          <span style="font-size:11.5px;font-weight:700;color:var(--color-emerald-ink);">Latest: ${spot.latest_verdict}</span>
+        </div>
+      `;
+
+      request_button.disabled = is_typhoon_pause_active || check_pass_balance <= 0;
+      request_button.textContent = is_typhoon_pause_active
+        ? 'Paused during typhoon warning'
+        : check_pass_balance <= 0
+        ? '0 Check Passes (sync via web)'
+        : copy.request_cta;
+
+      document.getElementById('toggle_star_selected_spot_btn').addEventListener('click', () => {
+        if (starred_spot_ids.includes(spot.spot_id)) {
+          starred_spot_ids = starred_spot_ids.filter((id) => id !== spot.spot_id);
+        } else {
+          starred_spot_ids.push(spot.spot_id);
+        }
+        render_selected_spot_card();
+      });
+    }
+
+    function render_recon_tag_pills() {
+      const grid = document.getElementById('recon_tag_selector_grid');
+      const labels = UI_COPY_BY_LANGUAGE[current_language_code].tags;
+      const ordered_tags = [
+        'queue_length',
+        'street_flood_level',
+        'store_open_status',
+        'crowd_density',
+        'road_traffic',
+        'weather_power',
+      ];
+      grid.innerHTML = ordered_tags
+        .map(
+          (tag_key) => `
+          <button type="button" class="recon_tag_chip ${selected_recon_tag === tag_key ? 'is_selected' : ''}"
+            data-recon-tag="${tag_key}" aria-pressed="${selected_recon_tag === tag_key}">
+            ${labels[tag_key]}
+          </button>
+        `
+        )
+        .join('');
+
+      grid.querySelectorAll('[data-recon-tag]').forEach((button) => {
+        button.addEventListener('click', () => {
+          selected_recon_tag = button.dataset.reconTag;
+          render_recon_tag_pills();
+        });
+      });
+    }
+
+    function render_requester_clips_feed() {
+      const feed = document.getElementById('requester_clips_feed');
+      const visible_clips = requester_clips.filter(
+        (clip) => !blocked_contributors.some((blocked) => blocked.scout_id === clip.scout_id)
+      );
+      document.getElementById('your_clips_count_pill').textContent = `${visible_clips.length} clip${visible_clips.length === 1 ? '' : 's'}`;
+
+      if (visible_clips.length === 0) {
+        feed.innerHTML = '<p class="muted_copy">No visible clips yet. Tap an emerald street pin above to request a 3-second view.</p>';
+        return;
+      }
+
+      const tag_labels = UI_COPY_BY_LANGUAGE[current_language_code].tags;
+      feed.innerHTML = visible_clips
+        .map((clip) => {
+          const badge_class =
+            clip.status === 'approved'
+              ? 'is_emerald'
+              : clip.status === 'submitted'
+              ? 'is_emerald'
+              : clip.status === 'disputed'
+              ? 'is_restricted'
+              : 'is_private';
+          const status_label =
+            clip.status === 'submitted'
+              ? 'Clip ready'
+              : clip.status === 'approved'
+              ? 'Approved'
+              : clip.status === 'disputed'
+              ? 'Reported'
+              : 'Waiting for Scout...';
+
+          return `
+            <div class="clip_record_card">
+              <div class="row_between">
+                <strong style="font-size: 13.5px;">${clip.location_name}</strong>
+                <span class="status_pill ${badge_class}">${status_label}</span>
+              </div>
+              <div class="row_between">
+                <span class="muted_copy">${tag_labels[clip.recon_tag] || clip.recon_tag} · ${clip.created_label}</span>
+                ${clip.quick_verdict ? `<span class="status_pill">${clip.quick_verdict}</span>` : ''}
+              </div>
+              ${
+                clip.status === 'submitted' || clip.status === 'approved'
+                  ? `<button type="button" class="m3_tonal_button full_width" data-watch-clip-id="${clip.clip_id}">
+                      ${clip.status === 'submitted' ? 'Watch blurred 3s clip &amp; approve' : 'Replay blurred 3s clip'}
+                    </button>`
+                  : `<p class="muted_copy">Nearby scouts alerted via FCM. Auto-refunds 1 pass after 15 mins if unclaimed.</p>`
+              }
+            </div>
+          `;
+        })
+        .join('');
+
+      feed.querySelectorAll('[data-watch-clip-id]').forEach((button) => {
+        button.addEventListener('click', () => {
+          open_clip_review_modal(Number(button.dataset.watchClipId));
+        });
+      });
+    }
+
+    function submit_new_street_check_request() {
+      if (is_typhoon_pause_active) {
+        show_android_snackbar('Requests are paused during active typhoon alert.', true);
+        return;
+      }
+      if (check_pass_balance <= 0) {
+        show_android_snackbar('No Check Passes left. Sync new passes from your web account.', true);
+        return;
+      }
+      const spot = PUBLIC_PHILIPPINES_SPOTS.find((item) => item.spot_id === selected_public_spot_id);
+      if (!spot) {
+        return;
+      }
+      const note_input = document.getElementById('requester_clip_note_input');
+      const note_text = note_input.value.trim();
+
+      check_pass_balance -= 1;
+      const new_clip_id = Date.now();
+      const new_clip = {
+        clip_id: new_clip_id,
+        spot_id: spot.spot_id,
+        location_name: spot.location_name,
+        recon_tag: selected_recon_tag,
+        requester_note: note_text || 'Show current public street view',
+        status: 'open',
+        scout_id: 'scout_claire_309',
+        scout_name: 'Claire R.',
+        quick_verdict: null,
+        created_label: 'Just now',
+      };
+
+      requester_clips.unshift(new_clip);
+      account_ledger_entries.unshift({
+        id: Date.now(),
+        bucket: 'Check passes',
+        title: `Street check · ${spot.location_name}`,
+        delta: '-1',
+        time: 'Just now',
+      });
+      note_input.value = '';
+      sync_all_balances();
+      render_selected_spot_card();
+      render_requester_clips_feed();
+      render_rewards_panels();
+      play_chime(660);
+      show_android_snackbar(`Requested 3s clip at ${spot.location_name}. Nearby scouts notified.`);
+
+      // Simulate a nearby Scout submitting a blurred clip 3.5 seconds later so user can test review immediately
+      window.setTimeout(() => {
+        const target = requester_clips.find((item) => item.clip_id === new_clip_id);
+        if (!target || target.status !== 'open') {
+          return;
+        }
+        const verdicts = QUICK_VERDICTS_BY_TAG[target.recon_tag] || ['Clear'];
+        target.status = 'submitted';
+        target.quick_verdict = verdicts[0];
+        render_requester_clips_feed();
+        play_chime(880);
+        show_android_snackbar(`Blurred 3s clip arrived for ${target.location_name}!`);
+      }, 3500);
+    }
+
+    // =========================================================================
+    // TAB 2: EARN (FOREGROUND SCOUT RADAR)
+    // =========================================================================
+    function render_earn_scout_tab() {
+      const hero_card = document.getElementById('scout_radar_hero_card');
+      const toggle_btn = document.getElementById('toggle_scout_radar_btn');
+      const toggle_label = document.getElementById('toggle_scout_radar_label');
+      const state_title = document.getElementById('scout_radar_state_title');
+      const copy = UI_COPY_BY_LANGUAGE[current_language_code];
+
+      hero_card.classList.toggle('is_on_duty', is_scout_radar_on_duty);
+      toggle_btn.classList.toggle('is_active', is_scout_radar_on_duty);
+      toggle_btn.setAttribute('aria-pressed', String(is_scout_radar_on_duty));
+      toggle_label.textContent = is_scout_radar_on_duty ? copy.on_duty : copy.off_duty;
+      state_title.textContent = is_scout_radar_on_duty ? 'Foreground radar active' : 'Foreground radar off';
+
+      // Streak meter
+      const progress_within_three = scout_streak_count % 3;
+      document.getElementById('scout_streak_counter_pill').textContent = `${progress_within_three} / 3`;
+      const bars_row = document.getElementById('scout_streak_bars_row');
+      bars_row.innerHTML = [0, 1, 2]
+        .map((index) => `<div class="streak_segment ${index < progress_within_three ? 'is_filled' : ''}"></div>`)
+        .join('');
+
+      const claimed_tasks = scout_open_requests.filter((task) => task.status === 'claimed');
+      const open_tasks = scout_open_requests.filter((task) => task.status === 'open');
+      document.getElementById('earn_nav_dot_badge').hidden = open_tasks.length === 0 && claimed_tasks.length === 0;
+
+      const claimed_container = document.getElementById('scout_claimed_tasks_list');
+      if (claimed_tasks.length === 0) {
+        claimed_container.innerHTML = '<p class="muted_copy">No active claims. Claim an open street check below.</p>';
+      } else {
+        claimed_container.innerHTML = claimed_tasks
+          .map(
+            (task) => `
+            <div class="clip_record_card" style="border-color: var(--color-emerald);">
+              <div class="row_between">
+                <strong style="font-size: 14px;">${task.location_name}</strong>
+                <span class="status_pill is_emerald">+${task.reward_points} pts</span>
+              </div>
+              <p class="muted_copy">"${task.requester_note}"</p>
+              <div class="row_between">
+                <span class="status_pill">${task.distance_meters}m away · ${copy.tags[task.recon_tag]}</span>
+                <button type="button" class="m3_primary_button" style="min-height: 38px; padding: 0 14px; font-size: 13px;"
+                  data-launch-camerax-id="${task.task_id}">
+                  Record 3s clip
+                </button>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+      }
+
+      const open_container = document.getElementById('scout_open_tasks_list');
+      if (!is_scout_radar_on_duty) {
+        open_container.innerHTML = `
+          <div class="clip_record_card">
+            <strong style="font-size: 13.5px;">${open_tasks.length} open checks nearby</strong>
+            <p class="muted_copy">Turn Scout Radar On duty above (foreground GPS only) to claim and record 3-second street clips.</p>
+          </div>
+        `;
+      } else if (open_tasks.length === 0) {
+        open_container.innerHTML = '<p class="muted_copy">All nearby open checks completed! Use "Trigger nearby Scout push" on the side rail to test another alert.</p>';
+      } else {
+        open_container.innerHTML = open_tasks
+          .map(
+            (task) => `
+            <div class="clip_record_card">
+              <div class="row_between">
+                <strong style="font-size: 14px;">${task.location_name}</strong>
+                <span class="status_pill is_emerald">+${task.reward_points} pts</span>
+              </div>
+              <p class="muted_copy">"${task.requester_note}"</p>
+              <div class="row_between">
+                <span class="muted_copy">${task.distance_meters}m away · ${task.expires_label}</span>
+                <button type="button" class="m3_tonal_button" style="min-height: 36px;" data-claim-task-id="${task.task_id}">
+                  Claim spot
+                </button>
+              </div>
+            </div>
+          `
+          )
+          .join('');
+      }
+
+      claimed_container.querySelectorAll('[data-launch-camerax-id]').forEach((button) => {
+        button.addEventListener('click', () => open_camerax_studio(Number(button.dataset.launchCameraxId)));
+      });
+
+      open_container.querySelectorAll('[data-claim-task-id]').forEach((button) => {
+        button.addEventListener('click', () => claim_scout_task(Number(button.dataset.claimTaskId)));
+      });
+    }
+
+    function claim_scout_task(task_id) {
+      const task = scout_open_requests.find((item) => item.task_id === task_id);
+      if (!task) {
+        return;
+      }
+      task.status = 'claimed';
+      render_earn_scout_tab();
+      play_chime(780);
+      show_android_snackbar(`Claimed ${task.location_name}. Open CameraX to record.`);
+    }
+
+    // =========================================================================
+    // NATIVE CAMERAX 3-SECOND STUDIO WITH LIVE ON-DEVICE FACE-BLUR SIMULATION
+    // =========================================================================
+    function draw_simulated_street_scene(canvas_element, tick_ms, is_playback_mode) {
+      const ctx = canvas_element.getContext('2d');
+      const width = canvas_element.width;
+      const height = canvas_element.height;
+      const pan_offset = Math.sin(tick_ms / 1100) * 26;
+
+      // Sky & Manila street backdrop
+      const sky = ctx.createLinearGradient(0, 0, 0, height * 0.45);
+      sky.addColorStop(0, '#4E6B7B');
+      sky.addColorStop(1, '#9EB5BF');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, width, height * 0.45);
+
+      // Wet asphalt road & concrete sidewalk
+      ctx.fillStyle = '#2B3230';
+      ctx.fillRect(0, height * 0.45, width, height * 0.55);
+      ctx.fillStyle = '#6D7672';
+      ctx.fillRect(0, height * 0.45, width, height * 0.14);
+
+      // Buildings / footbridge pillars panning smoothly
+      for (let index = -1; index < 5; index += 1) {
+        const building_x = index * 96 + pan_offset;
+        ctx.fillStyle = index % 2 === 0 ? '#394643' : '#2C3734';
+        ctx.fillRect(building_x, height * 0.16, 76, height * 0.3);
+        ctx.fillStyle = 'rgba(255, 240, 190, 0.35)';
+        ctx.fillRect(building_x + 12, height * 0.22, 16, 18);
+        ctx.fillRect(building_x + 42, height * 0.22, 16, 18);
+      }
+
+      // Gutter puddle shimmer
+      ctx.fillStyle = 'rgba(130, 195, 220, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(width * 0.48 + pan_offset * 0.5, height * 0.72, 118, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Road lane markings
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.fillRect(40 + pan_offset, height * 0.84, 58, 6);
+      ctx.fillRect(160 + pan_offset, height * 0.84, 58, 6);
+      ctx.fillRect(280 + pan_offset, height * 0.84, 58, 6);
+
+      // Two moving bystanders with live ON-DEVICE FACE BLUR pixelated oval + ML Kit emerald bracket
+      const bystanders = [
+        { x: width * 0.34 + pan_offset + Math.sin(tick_ms / 900) * 14, y: height * 0.56, shirt: '#068457' },
+        { x: width * 0.68 + pan_offset - Math.cos(tick_ms / 1000) * 12, y: height * 0.59, shirt: '#3B82F6' },
+      ];
+
+      bystanders.forEach((person) => {
+        // Torso
+        ctx.fillStyle = person.shirt;
+        ctx.beginPath();
+        ctx.roundRect(person.x - 16, person.y, 32, 48, 10);
+        ctx.fill();
+
+        // Pixelated / blurred bystander head (representing on-device ML Kit face blur)
+        const face_x = person.x - 13;
+        const face_y = person.y - 28;
+        const pixel_tones = ['#D2B49C', '#B9987E', '#C6A68D', '#A7866D'];
+        for (let row = 0; row < 4; row += 1) {
+          for (let col = 0; col < 4; col += 1) {
+            ctx.fillStyle = pixel_tones[(row + col) % pixel_tones.length];
+            ctx.fillRect(face_x + col * 6.5, face_y + row * 6.5, 6.5, 6.5);
+          }
+        }
+
+        // Emerald on-device blur tracking frame (shown in CameraX viewfinder)
+        if (!is_playback_mode) {
+          ctx.strokeStyle = '#34D399';
+          ctx.lineWidth = 1.6;
+          ctx.strokeRect(face_x - 3, face_y - 3, 32, 32);
+          ctx.fillStyle = 'rgba(6, 132, 87, 0.85)';
+          ctx.fillRect(face_x - 3, face_y - 16, 46, 13);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '700 8px Plus Jakarta Sans, sans-serif';
+          ctx.fillText('BLURRED', face_x, face_y - 6.5);
+        }
+      });
+
+      // Live timestamp & muted watermark
+      ctx.fillStyle = 'rgba(12, 15, 14, 0.68)';
+      ctx.beginPath();
+      ctx.roundRect(10, 10, 142, 22, 8);
+      ctx.fill();
+      ctx.fillStyle = '#34D399';
+      ctx.font = '700 10px Plus Jakarta Sans, sans-serif';
+      ctx.fillText(is_playback_mode ? 'PCPH VERIFIED · 3.5s' : 'CAMERAX LIVE · MUTED', 18, 24);
+    }
+
+    function open_camerax_studio(task_id) {
+      const task = scout_open_requests.find((item) => item.task_id === task_id);
+      if (!task) {
+        return;
+      }
+      active_camerax_task_id = task_id;
+      selected_camerax_verdict = '';
+      is_camerax_recording = false;
+
+      document.getElementById('camerax_spot_heading').textContent = task.location_name;
+      document.getElementById('camerax_requester_note_text').textContent = `"${task.requester_note}"`;
+      document.getElementById('camerax_progress_wrapper').hidden = true;
+      document.getElementById('camerax_record_shutter_btn').classList.remove('is_recording');
+      document.getElementById('camerax_ring_progress_circle').style.strokeDashoffset = '194.78';
+      document.getElementById('camerax_countdown_title').textContent = 'Hold & pan gently';
+      document.getElementById('camerax_gyro_hint').textContent = '3.5s muted capture · Gyro ready';
+
+      // Quick verdict pills
+      const verdicts = QUICK_VERDICTS_BY_TAG[task.recon_tag] || ['Clear'];
+      const row = document.getElementById('camerax_verdict_chips_row');
+      row.innerHTML = verdicts
+        .map((label) => `<button type="button" class="verdict_pill_btn" data-verdict-choice="${label}">${label}</button>`)
+        .join('');
+      row.querySelectorAll('[data-verdict-choice]').forEach((button) => {
+        button.addEventListener('click', () => {
+          selected_camerax_verdict = button.dataset.verdictChoice;
+          row.querySelectorAll('[data-verdict-choice]').forEach((item) => {
+            item.classList.toggle('is_selected', item === button);
+          });
+        });
+      });
+
+      document.getElementById('android_status_bar').classList.add('is_dark_camera_bar');
+      document.getElementById('camerax_studio_overlay').hidden = false;
+
+      const canvas = document.getElementById('camerax_live_canvas');
+      function render_frame(timestamp) {
+        draw_simulated_street_scene(canvas, timestamp, false);
+        camerax_animation_frame_id = window.requestAnimationFrame(render_frame);
+      }
+      camerax_animation_frame_id = window.requestAnimationFrame(render_frame);
+    }
+
+    function close_camerax_studio() {
+      if (camerax_animation_frame_id !== null) {
+        window.cancelAnimationFrame(camerax_animation_frame_id);
+        camerax_animation_frame_id = null;
+      }
+      if (real_webcam_stream) {
+        real_webcam_stream.getTracks().forEach((track) => track.stop());
+        real_webcam_stream = null;
+        document.getElementById('camerax_real_video').hidden = true;
+        document.getElementById('camerax_live_canvas').hidden = false;
+        document.getElementById('toggle_real_webcam_btn').textContent = 'Try webcam';
+      }
+      is_camerax_recording = false;
+      document.getElementById('android_status_bar').classList.remove('is_dark_camera_bar');
+      document.getElementById('camerax_studio_overlay').hidden = true;
+    }
+
+    function run_3_second_camerax_capture() {
+      if (is_camerax_recording || active_camerax_task_id === null) {
+        return;
+      }
+      is_camerax_recording = true;
+      const shutter_btn = document.getElementById('camerax_record_shutter_btn');
+      const progress_circle = document.getElementById('camerax_ring_progress_circle');
+      const progress_wrapper = document.getElementById('camerax_progress_wrapper');
+      const progress_fill = document.getElementById('camerax_progress_bar_fill');
+      const progress_caption = document.getElementById('camerax_progress_caption');
+
+      shutter_btn.classList.add('is_recording');
+      progress_wrapper.hidden = false;
+      play_chime(820);
+
+      const duration_ms = 3500;
+      const circumference = 194.78;
+      const started_at = Date.now();
+
+      const timer = window.setInterval(() => {
+        const elapsed = Date.now() - started_at;
+        const ratio = Math.min(1, elapsed / duration_ms);
+        const seconds_left = Math.max(0, (duration_ms - elapsed) / 1000).toFixed(1);
+        progress_circle.style.strokeDashoffset = String(circumference * (1 - ratio));
+        progress_fill.style.width = `${Math.round(ratio * 75)}%`;
+        progress_caption.textContent = `Recording muted clip... ${seconds_left}s left · Blurring faces on-device`;
+        document.getElementById('camerax_countdown_title').textContent = `Recording ${seconds_left}s`;
+        document.getElementById('camerax_gyro_hint').textContent = `Gyro pan delta: ${Math.round(ratio * 24)}°`;
+
+        if (ratio >= 1) {
+          window.clearInterval(timer);
+          progress_fill.style.width = '100%';
+          progress_caption.textContent = 'On-device face blur complete · Uploading muted MP4...';
+
+          window.setTimeout(() => {
+            complete_scout_task_submission(active_camerax_task_id);
+            close_camerax_studio();
+          }, 650);
+        }
+      }, 60);
+    }
+
+    function complete_scout_task_submission(task_id) {
+      const task_index = scout_open_requests.findIndex((item) => item.task_id === task_id);
+      if (task_index === -1) {
+        return;
+      }
+      const completed_task = scout_open_requests[task_index];
+      scout_open_requests.splice(task_index, 1);
+
+      scout_streak_count += 1;
+      const earned_streak_bonus = scout_streak_count % 3 === 0 ? 5 : 0;
+      const total_awarded = completed_task.reward_points + earned_streak_bonus;
+      scout_reward_points_balance += total_awarded;
+
+      account_ledger_entries.unshift({
+        id: Date.now(),
+        bucket: 'Scout points',
+        title: `Verified 3s clip · ${completed_task.location_name}${earned_streak_bonus ? ' (+5 streak!)' : ''}`,
+        delta: `+${total_awarded} pts`,
+        time: 'Just now',
+      });
+
+      sync_all_balances();
+      render_earn_scout_tab();
+      render_rewards_panels();
+      play_chime(960);
+      show_android_snackbar(
+        earned_streak_bonus
+          ? `Clip uploaded! +15 pts + 5 streak bonus (${scout_reward_points_balance} pts total).`
+          : `Clip uploaded with on-device face blur! +15 pts awarded.`
+      );
+    }
+
+    // =========================================================================
+    // CLIP REVIEW MODAL (APPROVE / REPORT / BLOCK CONTRIBUTOR)
+    // =========================================================================
+    function open_clip_review_modal(clip_id) {
+      const clip = requester_clips.find((item) => item.clip_id === clip_id);
+      if (!clip) {
+        return;
+      }
+      active_reviewed_clip_id = clip_id;
+      document.getElementById('clip_review_modal_title').textContent = clip.location_name;
+      document.getElementById('clip_review_meta_subtitle').textContent = `Scout ${clip.scout_name} · Verdict: ${clip.quick_verdict || 'Clear'}`;
+      document.getElementById('approve_reviewed_clip_btn').hidden = clip.status === 'approved';
+      document.getElementById('clip_review_modal_scrim').hidden = false;
+
+      const canvas = document.getElementById('reviewed_clip_canvas');
+      function render_playback(timestamp) {
+        draw_simulated_street_scene(canvas, timestamp, true);
+        reviewed_clip_animation_frame_id = window.requestAnimationFrame(render_playback);
+      }
+      reviewed_clip_animation_frame_id = window.requestAnimationFrame(render_playback);
+    }
+
+    function close_clip_review_modal() {
+      if (reviewed_clip_animation_frame_id !== null) {
+        window.cancelAnimationFrame(reviewed_clip_animation_frame_id);
+        reviewed_clip_animation_frame_id = null;
+      }
+      document.getElementById('clip_review_modal_scrim').hidden = true;
+    }
+
+    // =========================================================================
+    // TAB 3: REWARDS (LOAD, EGC, HISTORY & LEDGER)
+    // =========================================================================
+    function render_rewards_panels() {
+      document.getElementById('reward_panel_load').hidden = active_reward_subtab !== 'load';
+      document.getElementById('reward_panel_egc').hidden = active_reward_subtab !== 'egc';
+      document.getElementById('reward_panel_history').hidden = active_reward_subtab !== 'history';
+      document.getElementById('reward_recipient_mobile_group').hidden = active_reward_subtab === 'history';
+
+      document.getElementById('reward_panel_load').innerHTML = PREPAID_LOAD_OFFERS.map((offer) => {
+        const can_afford = scout_reward_points_balance >= offer.point_cost;
+        return `
+          <div class="reward_offer_row">
+            <div>
+              <strong style="display:block;font-size:13.5px;">${offer.label}</strong>
+              <span class="muted_copy">${offer.network} · ${offer.point_cost} pts</span>
+            </div>
+            <button type="button" class="m3_tonal_button" style="min-height: 36px;" ${can_afford ? '' : 'disabled'}
+              data-redeem-load-id="${offer.offer_id}">
+              Redeem
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('reward_panel_egc').innerHTML = MERCHANT_EGC_OFFERS.map((offer) => {
+        const can_afford = scout_reward_points_balance >= offer.point_cost;
+        return `
+          <div class="reward_offer_row">
+            <div>
+              <strong style="display:block;font-size:13.5px;">${offer.label}</strong>
+              <span class="muted_copy">${offer.point_cost} pts · ${offer.stock} codes ready</span>
+            </div>
+            <button type="button" class="m3_tonal_button" style="min-height: 36px;" ${can_afford ? '' : 'disabled'}
+              data-redeem-egc-id="${offer.offer_id}">
+              Claim eGC
+            </button>
+          </div>
+        `;
+      }).join('');
+
+      document.getElementById('reward_redemptions_feed').innerHTML = reward_redemptions
+        .map(
+          (entry) => `
+          <div class="clip_record_card">
+            <div class="row_between">
+              <strong style="font-size: 13.5px;">${entry.label}</strong>
+              <span class="status_pill is_emerald">${entry.status}</span>
+            </div>
+            <span class="muted_copy">-${entry.point_cost} pts · ${entry.recipient} · ${entry.time_label}</span>
+            ${entry.voucher_code ? `<div><span class="voucher_code_chip">${entry.voucher_code}</span></div>` : ''}
+          </div>
+        `
+        )
+        .join('');
+
+      document.getElementById('account_ledger_feed').innerHTML = account_ledger_entries
+        .map(
+          (item) => `
+          <div class="reward_offer_row" style="padding: 10px 12px;">
+            <div>
+              <strong style="display:block;font-size:13px;">${item.title}</strong>
+              <span class="muted_copy">${item.bucket} · ${item.time}</span>
+            </div>
+            <strong style="font-size:13px;color:${item.delta.startsWith('+') ? 'var(--color-emerald-ink)' : 'var(--ink-primary)'};">
+              ${item.delta}
+            </strong>
+          </div>
+        `
+        )
+        .join('');
+
+      document.querySelectorAll('[data-redeem-load-id]').forEach((button) => {
+        button.addEventListener('click', () => redeem_scout_reward('load', button.dataset.redeemLoadId));
+      });
+      document.querySelectorAll('[data-redeem-egc-id]').forEach((button) => {
+        button.addEventListener('click', () => redeem_scout_reward('egc', button.dataset.redeemEgcId));
+      });
+    }
+
+    function redeem_scout_reward(kind, offer_id) {
+      const mobile = document.getElementById('reward_recipient_mobile_input').value.replace(/\D/g, '');
+      if (!/^09\d{9}$/.test(mobile)) {
+        show_android_snackbar('Enter a valid 11-digit PH mobile number (09XXXXXXXXX).', true);
+        return;
+      }
+      const catalog = kind === 'load' ? PREPAID_LOAD_OFFERS : MERCHANT_EGC_OFFERS;
+      const offer = catalog.find((item) => item.offer_id === offer_id);
+      if (!offer || scout_reward_points_balance < offer.point_cost) {
+        show_android_snackbar('Not enough Scout points yet.', true);
+        return;
+      }
+
+      scout_reward_points_balance -= offer.point_cost;
+      const revealed_code = kind === 'egc' ? offer.sample_code : null;
+      reward_redemptions.unshift({
+        redemption_id: Date.now(),
+        label: offer.label,
+        point_cost: offer.point_cost,
+        recipient: mobile,
+        status: kind === 'egc' ? 'Code issued' : 'Queued',
+        voucher_code: revealed_code,
+        time_label: 'Just now',
+      });
+      account_ledger_entries.unshift({
+        id: Date.now(),
+        bucket: 'Scout points',
+        title: `Redeemed ${offer.label}`,
+        delta: `-${offer.point_cost} pts`,
+        time: 'Just now',
+      });
+
+      active_reward_subtab = 'history';
+      document.querySelectorAll('[data-reward-subtab]').forEach((tab) => {
+        const is_match = tab.dataset.rewardSubtab === 'history';
+        tab.classList.toggle('is_active', is_match);
+        tab.setAttribute('aria-selected', String(is_match));
+      });
+
+      sync_all_balances();
+      render_rewards_panels();
+      play_chime(900);
+      show_android_snackbar(revealed_code ? `Issued ${revealed_code}!` : `${offer.label} queued for ${mobile}.`);
+    }
+
+    // =========================================================================
+    // ACCOUNT, THEME, LANGUAGE & UTILITY MODALS
+    // =========================================================================
+    function sync_all_balances() {
+      document.getElementById('top_pass_balance_count').textContent = String(check_pass_balance);
+      document.getElementById('wallet_pass_balance_display').textContent = String(check_pass_balance);
+      document.getElementById('wallet_points_balance_display').textContent = String(scout_reward_points_balance);
+      document.getElementById('earn_header_points_value').textContent = String(scout_reward_points_balance);
+      document.getElementById('account_display_name_text').textContent = user_display_name;
+      document.getElementById('account_avatar_letter').textContent = (user_display_name.trim()[0] || 'P').toUpperCase();
+      document.getElementById('account_mobile_number_text').textContent = `${format_ph_mobile(user_mobile_number)} · Verified PH SIM`;
+      document.getElementById('blocked_contributors_count_pill').textContent = String(blocked_contributors.length);
+      document.getElementById('blocked_contributors_summary_text').textContent =
+        `${blocked_contributors.length} blocked · Instant UGC filter`;
+    }
+
+    function apply_theme_mode(theme_mode) {
+      current_theme_mode = theme_mode === 'dark' ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', current_theme_mode);
+      document.getElementById('android_meta_theme_color').setAttribute(
+        'content',
+        current_theme_mode === 'dark' ? '#111513' : '#068457'
+      );
+      document.getElementById('account_theme_light_card').classList.toggle('is_active', current_theme_mode === 'light');
+      document.getElementById('account_theme_dark_card').classList.toggle('is_active', current_theme_mode === 'dark');
+      document.getElementById('sim_theme_badge').textContent = current_theme_mode === 'dark' ? 'Dark' : 'Light';
+      refresh_map_tile_layer();
+    }
+
+    function apply_language_copy(language_code) {
+      current_language_code = language_code === 'taglish' ? 'taglish' : 'en';
+      const copy = UI_COPY_BY_LANGUAGE[current_language_code];
+      document.getElementById('nav_label_check').textContent = copy.nav_check;
+      document.getElementById('nav_label_earn').textContent = copy.nav_earn;
+      document.getElementById('nav_label_rewards').textContent = copy.nav_rewards;
+      document.getElementById('nav_label_account').textContent = copy.nav_account;
+      document.getElementById('map_spot_search_input').placeholder = copy.search_placeholder;
+      document.getElementById('legend_text_available').textContent = copy.legend_available;
+      document.getElementById('legend_text_private').textContent = copy.legend_private;
+      document.getElementById('legend_text_restricted').textContent = copy.legend_restricted;
+      document.getElementById('copy_what_to_see').textContent = copy.what_to_see;
+      document.getElementById('copy_optional_note').textContent = copy.optional_note;
+      document.getElementById('copy_privacy_whisper').textContent = copy.privacy_whisper;
+      document.getElementById('copy_your_clips_heading').textContent = copy.your_clips;
+      document.getElementById('copy_earn_topbar_title').textContent = copy.earn_title;
+      document.getElementById('copy_claimed_heading').textContent = copy.claimed_heading;
+      document.getElementById('copy_nearby_heading').textContent = copy.nearby_heading;
+      document.getElementById('copy_rewards_topbar_title').textContent = copy.rewards_title;
+      document.getElementById('copy_check_passes_label').textContent = copy.check_passes_label;
+      document.getElementById('copy_scout_points_label').textContent = copy.scout_points_label;
+      document.getElementById('copy_account_topbar_title').textContent = copy.account_title;
+      document.getElementById('account_language_pill').textContent = current_language_code === 'taglish' ? 'TAGLISH' : 'EN';
+      document.getElementById('account_language_caption').textContent =
+        current_language_code === 'taglish' ? 'Taglish (switch to English)' : 'English (switch to Taglish)';
+      document.getElementById('sim_lang_badge').textContent = current_language_code === 'taglish' ? 'Taglish' : 'EN';
+
+      render_recon_tag_pills();
+      render_selected_spot_card();
+      render_requester_clips_feed();
+      render_earn_scout_tab();
+    }
+
+    function switch_active_tab(next_tab) {
+      active_navigation_tab = next_tab;
+      ['check', 'earn', 'rewards', 'account'].forEach((tab_key) => {
+        document.getElementById(`screen_tab_${tab_key}`).hidden = tab_key !== next_tab;
+      });
+      document.querySelectorAll('[data-nav-tab]').forEach((button) => {
+        const is_active = button.dataset.navTab === next_tab;
+        button.classList.toggle('is_active', is_active);
+        button.setAttribute('aria-selected', String(is_active));
+      });
+      document.getElementById('android_status_bar').classList.toggle('is_solid_bar', next_tab !== 'check');
+      if (next_tab === 'check' && leaflet_map_instance) {
+        window.setTimeout(() => leaflet_map_instance.invalidateSize(), 60);
+      }
+    }
+
+    function open_utility_sheet(title_text, body_html) {
+      document.getElementById('utility_sheet_title').textContent = title_text;
+      document.getElementById('utility_sheet_content').innerHTML = body_html;
+      document.getElementById('utility_sheet_scrim').hidden = false;
+    }
+
+    function close_utility_sheet() {
+      document.getElementById('utility_sheet_scrim').hidden = true;
+    }
+
+    // =========================================================================
+    // SMS OTP AUTHENTICATION FLOW (SEMAPHORE PH + ANDROID SMS RETRIEVER)
+    // =========================================================================
+    function open_sms_otp_flow() {
+      document.getElementById('android_otp_auth_screen').hidden = false;
+      document.getElementById('otp_step_enter_mobile').hidden = false;
+      document.getElementById('otp_step_verify_code').hidden = true;
+      document.getElementById('sms_retriever_autofill_card').hidden = true;
+      document.getElementById('otp_screen_headline').textContent = 'Verify your PH number';
+      document.querySelectorAll('.otp_digit_box').forEach((box) => {
+        box.value = '';
+      });
+      window.clearInterval(otp_resend_interval_id);
+    }
+
+    function start_sms_otp_countdown() {
+      let remaining = 60;
+      const label = document.getElementById('otp_resend_countdown_label');
+      const resend_btn = document.getElementById('resend_sms_otp_btn');
+      resend_btn.disabled = true;
+      label.textContent = `Resend available in ${remaining}s`;
+      window.clearInterval(otp_resend_interval_id);
+      otp_resend_interval_id = window.setInterval(() => {
+        remaining -= 1;
+        if (remaining <= 0) {
+          window.clearInterval(otp_resend_interval_id);
+          label.textContent = 'Did not receive SMS?';
+          resend_btn.disabled = false;
+        } else {
+          label.textContent = `Resend available in ${remaining}s`;
+        }
+      }, 1000);
+    }
+
+    function bind_otp_screen_events() {
+      const mobile_input = document.getElementById('otp_mobile_number_input');
+      mobile_input.addEventListener('input', () => {
+        mobile_input.value = mobile_input.value.replace(/\D/g, '').slice(0, 10);
+      });
+
+      document.getElementById('send_sms_otp_code_btn').addEventListener('click', () => {
+        const digits = mobile_input.value.replace(/\D/g, '');
+        if (!/^9\d{9}$/.test(digits)) {
+          show_android_snackbar('Enter a 10-digit PH mobile number starting with 9.', true);
+          return;
+        }
+        if (!document.getElementById('otp_privacy_consent_checkbox').checked) {
+          show_android_snackbar('Please accept the RA 10173 & RA 4200 safety notice.', true);
+          return;
+        }
+        user_mobile_number = `0${digits}`;
+        user_display_name = document.getElementById('otp_display_name_input').value.trim() || 'Bea Commuter';
+        document.getElementById('otp_sent_target_label').textContent = `+63 ${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6)}`;
+        document.getElementById('otp_screen_headline').textContent = 'Enter 6-digit code';
+        document.getElementById('otp_step_enter_mobile').hidden = true;
+        document.getElementById('otp_step_verify_code').hidden = false;
+        start_sms_otp_countdown();
+
+        // Simulate Android SMS Retriever API receiving Semaphore PH OTP without READ_SMS
+        window.setTimeout(() => {
+          document.getElementById('sms_retriever_autofill_card').hidden = false;
+          play_chime(840);
+        }, 1200);
+      });
+
+      const digit_boxes = Array.from(document.querySelectorAll('.otp_digit_box'));
+      digit_boxes.forEach((box, index) => {
+        box.addEventListener('input', () => {
+          box.value = box.value.replace(/\D/g, '').slice(0, 1);
+          if (box.value && index < digit_boxes.length - 1) {
+            digit_boxes[index + 1].focus();
+          }
+        });
+        box.addEventListener('keydown', (event) => {
+          if (event.key === 'Backspace' && !box.value && index > 0) {
+            digit_boxes[index - 1].focus();
+          }
+        });
+      });
+
+      document.getElementById('autofill_otp_code_btn').addEventListener('click', () => {
+        '482916'.split('').forEach((digit, index) => {
+          digit_boxes[index].value = digit;
+        });
+        play_chime(920);
+      });
+
+      document.getElementById('confirm_sms_otp_btn').addEventListener('click', () => {
+        const entered_code = digit_boxes.map((box) => box.value).join('');
+        if (entered_code.length !== 6) {
+          show_android_snackbar('Enter all 6 digits (or tap Autofill 482916).', true);
+          return;
+        }
+        document.getElementById('android_otp_auth_screen').hidden = true;
+        document.getElementById('reward_recipient_mobile_input').value = user_mobile_number;
+        sync_all_balances();
+        play_chime(980);
+        show_android_snackbar(`Phone ${format_ph_mobile(user_mobile_number)} verified via SMS OTP.`);
+      });
+
+      document.getElementById('otp_change_number_btn').addEventListener('click', open_sms_otp_flow);
+      document.getElementById('resend_sms_otp_btn').addEventListener('click', () => {
+        start_sms_otp_countdown();
+        show_android_snackbar('New 6-digit SMS code sent via Semaphore PH.');
+      });
+      document.getElementById('skip_otp_demo_login_btn').addEventListener('click', () => {
+        document.getElementById('android_otp_auth_screen').hidden = true;
+      });
+    }
+
+    // =========================================================================
+    // WIRE ALL EVENTS & INITIALIZE 1:1 ANDROID PREVIEW
+    // =========================================================================
+    function bind_all_interactions() {
+      // Bottom navigation
+      document.querySelectorAll('[data-nav-tab]').forEach((button) => {
+        button.addEventListener('click', () => switch_active_tab(button.dataset.navTab));
+      });
+
+      document.getElementById('top_pass_balance_chip').addEventListener('click', () => switch_active_tab('rewards'));
+
+      // District filter chips & map search
+      document.querySelectorAll('[data-district]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          active_district_filter = chip.dataset.district;
+          document.querySelectorAll('[data-district]').forEach((item) => item.classList.toggle('is_active', item === chip));
+          render_map_spot_markers();
+
+          const matching_spot = PUBLIC_PHILIPPINES_SPOTS.find(
+            (spot) => active_district_filter === 'all' || spot.district_label === active_district_filter
+          );
+          if (matching_spot && leaflet_map_instance) {
+            selected_blocked_zone = null;
+            selected_public_spot_id = matching_spot.spot_id;
+            leaflet_map_instance.flyTo([matching_spot.latitude, matching_spot.longitude], active_district_filter === 'all' ? 12 : 14, {
+              duration: 0.45,
+            });
+            render_map_spot_markers();
+            render_selected_spot_card();
+          }
+        });
+      });
+
+      document.getElementById('map_spot_search_input').addEventListener('input', render_map_spot_markers);
+
+      document.getElementById('toggle_map_layer_fab').addEventListener('click', () => {
+        current_map_layer = current_map_layer === 'street' ? 'satellite' : 'street';
+        document.getElementById('account_map_layer_pill').textContent = current_map_layer === 'satellite' ? 'Satellite' : 'Street';
+        refresh_map_tile_layer();
+        show_android_snackbar(`Map layer switched to ${current_map_layer}.`);
+      });
+
+      document.getElementById('recenter_manila_fab').addEventListener('click', () => {
+        if (leaflet_map_instance) {
+          leaflet_map_instance.flyTo([14.606, 121.028], 12, { duration: 0.45 });
+        }
+      });
+
+      document.getElementById('submit_street_check_btn').addEventListener('click', submit_new_street_check_request);
+
+      // Scout Radar foreground toggle + prominent Android disclosure
+      document.getElementById('toggle_scout_radar_btn').addEventListener('click', () => {
+        if (!is_scout_radar_on_duty && !has_granted_foreground_gps) {
+          document.getElementById('location_disclosure_scrim').hidden = false;
+          return;
+        }
+        is_scout_radar_on_duty = !is_scout_radar_on_duty;
+        render_earn_scout_tab();
+        show_android_snackbar(
+          is_scout_radar_on_duty ? 'Scout Radar is ON (foreground GPS only).' : 'Scout Radar is now Off duty.'
+        );
+      });
+
+      document.getElementById('confirm_foreground_location_btn').addEventListener('click', () => {
+        has_granted_foreground_gps = true;
+        is_scout_radar_on_duty = true;
+        document.getElementById('location_disclosure_scrim').hidden = true;
+        render_earn_scout_tab();
+        play_chime(760);
+        show_android_snackbar('Foreground GPS enabled. Open checks within 200m are live.');
+      });
+
+      document.getElementById('cancel_foreground_location_btn').addEventListener('click', () => {
+        document.getElementById('location_disclosure_scrim').hidden = true;
+      });
+
+      // CameraX studio controls
+      document.getElementById('close_camerax_studio_btn').addEventListener('click', close_camerax_studio);
+      document.getElementById('camerax_record_shutter_btn').addEventListener('click', run_3_second_camerax_capture);
+      document.getElementById('camerax_guard_abort_btn').addEventListener('click', () => {
+        const task = scout_open_requests.find((item) => item.task_id === active_camerax_task_id);
+        if (task) {
+          task.status = 'open';
+        }
+        close_camerax_studio();
+        render_earn_scout_tab();
+        show_android_snackbar('Aborted safely — zero penalty recorded for guard block.');
+      });
+
+      document.getElementById('toggle_real_webcam_btn').addEventListener('click', async () => {
+        const video_element = document.getElementById('camerax_real_video');
+        const canvas_element = document.getElementById('camerax_live_canvas');
+        const btn = document.getElementById('toggle_real_webcam_btn');
+
+        if (real_webcam_stream) {
+          real_webcam_stream.getTracks().forEach((track) => track.stop());
+          real_webcam_stream = null;
+          video_element.hidden = true;
+          canvas_element.hidden = false;
+          btn.textContent = 'Try webcam';
+          return;
+        }
+        try {
+          real_webcam_stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+          video_element.srcObject = real_webcam_stream;
+          video_element.hidden = false;
+          canvas_element.hidden = true;
+          btn.textContent = 'Use demo feed';
+          show_android_snackbar('Real device camera active (audio hardware disabled).');
+        } catch {
+          show_android_snackbar('Camera unavailable here — using animated street viewfinder.', true);
+        }
+      });
+
+      // Clip Review Modal + UGC Block Contributor
+      document.getElementById('close_clip_review_btn').addEventListener('click', close_clip_review_modal);
+      document.getElementById('approve_reviewed_clip_btn').addEventListener('click', () => {
+        const clip = requester_clips.find((item) => item.clip_id === active_reviewed_clip_id);
+        if (clip) {
+          clip.status = 'approved';
+        }
+        close_clip_review_modal();
+        render_requester_clips_feed();
+        play_chime(920);
+        show_android_snackbar('Clip approved! +15 Scout points credited to contributor.');
+      });
+
+      document.getElementById('report_reviewed_clip_btn').addEventListener('click', () => {
+        const clip = requester_clips.find((item) => item.clip_id === active_reviewed_clip_id);
+        const reason = document.getElementById('clip_dispute_reason_select').value;
+        if (clip) {
+          clip.status = 'disputed';
+        }
+        close_clip_review_modal();
+        render_requester_clips_feed();
+        show_android_snackbar(`Clip reported (${reason.replaceAll('_', ' ')}) for web Ops review.`, true);
+      });
+
+      document.getElementById('block_clip_contributor_btn').addEventListener('click', () => {
+        const clip = requester_clips.find((item) => item.clip_id === active_reviewed_clip_id);
+        if (clip && !blocked_contributors.some((item) => item.scout_id === clip.scout_id)) {
+          blocked_contributors.push({ scout_id: clip.scout_id, scout_name: clip.scout_name });
+        }
+        close_clip_review_modal();
+        sync_all_balances();
+        render_requester_clips_feed();
+        show_android_snackbar(`Blocked ${clip ? clip.scout_name : 'contributor'}. Their clips are now hidden.`, true);
+      });
+
+      // Rewards sub-tabs
+      document.querySelectorAll('[data-reward-subtab]').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          active_reward_subtab = tab.dataset.rewardSubtab;
+          document.querySelectorAll('[data-reward-subtab]').forEach((item) => {
+            const is_match = item === tab;
+            item.classList.toggle('is_active', is_match);
+            item.setAttribute('aria-selected', String(is_match));
+          });
+          render_rewards_panels();
+        });
+      });
+
+      // Account settings
+      document.querySelectorAll('[data-theme-option]').forEach((card) => {
+        card.addEventListener('click', () => apply_theme_mode(card.dataset.themeOption));
+      });
+
+      document.getElementById('toggle_language_setting_row').addEventListener('click', () => {
+        apply_language_copy(current_language_code === 'en' ? 'taglish' : 'en');
+      });
+
+      document.getElementById('toggle_sound_haptics_row').addEventListener('click', () => {
+        sound_and_haptics_enabled = !sound_and_haptics_enabled;
+        document.getElementById('sound_switch_track').classList.toggle('is_on', sound_and_haptics_enabled);
+        if (sound_and_haptics_enabled) {
+          play_chime(780);
+        }
+      });
+
+      document.getElementById('toggle_map_layer_setting_row').addEventListener('click', () => {
+        current_map_layer = current_map_layer === 'street' ? 'satellite' : 'street';
+        document.getElementById('account_map_layer_pill').textContent = current_map_layer === 'satellite' ? 'Satellite' : 'Street';
+        refresh_map_tile_layer();
+      });
+
+      document.getElementById('edit_display_name_btn').addEventListener('click', () => {
+        open_utility_sheet(
+          'Edit display name',
+          `
+            <input type="text" id="modal_edit_name_input" class="m3_input" value="${user_display_name}" maxlength="40">
+            <button type="button" class="m3_primary_button full_width" id="save_display_name_modal_btn">Save display name</button>
+          `
+        );
+        document.getElementById('save_display_name_modal_btn').addEventListener('click', () => {
+          const updated = document.getElementById('modal_edit_name_input').value.trim();
+          if (updated) {
+            user_display_name = updated;
+            sync_all_balances();
+            close_utility_sheet();
+            show_android_snackbar('Display name updated.');
+          }
+        });
+      });
+
+      document.getElementById('open_blocked_contributors_btn').addEventListener('click', () => {
+        const list_html =
+          blocked_contributors.length === 0
+            ? '<p class="muted_copy">You have not blocked any contributors. Blocking a Scout in the Clip Viewer hides all their clips instantly.</p>'
+            : blocked_contributors
+                .map(
+                  (person) => `
+                  <div class="reward_offer_row">
+                    <strong>${person.scout_name}</strong>
+                    <button type="button" class="m3_outline_button" style="min-height: 34px;" data-unblock-scout-id="${person.scout_id}">
+                      Unblock
+                    </button>
+                  </div>
+                `
+                )
+                .join('');
+        open_utility_sheet('Blocked contributors', list_html);
+        document.querySelectorAll('[data-unblock-scout-id]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            blocked_contributors = blocked_contributors.filter((item) => item.scout_id !== btn.dataset.unblockScoutId);
+            sync_all_balances();
+            render_requester_clips_feed();
+            close_utility_sheet();
+            show_android_snackbar('Contributor unblocked.');
+          });
+        });
+      });
+
+      document.getElementById('open_suggest_spot_btn').addEventListener('click', () => {
+        open_utility_sheet(
+          'Suggest public outdoor spot',
+          `
+            <p class="muted_copy">Suggested sidewalks and bridges are screened by Mapbox + Gemini before going live.</p>
+            <input type="text" id="suggest_spot_name_input" class="m3_input" placeholder="e.g. Katipunan Flyover Pedestrian Crossing">
+            <input type="text" id="suggest_spot_district_input" class="m3_input" placeholder="City / Barangay (e.g. Quezon City)">
+            <button type="button" class="m3_primary_button full_width" id="submit_suggested_spot_btn">Submit for AI &amp; Ops check</button>
+          `
+        );
+        document.getElementById('submit_suggested_spot_btn').addEventListener('click', () => {
+          const name = document.getElementById('suggest_spot_name_input').value.trim();
+          if (!name) {
+            show_android_snackbar('Enter a public street or landmark name.', true);
+            return;
+          }
+          if (/camp|police|military|bank|subdivision|home|school/i.test(name)) {
+            show_android_snackbar('Blocked: appears private or security-restricted.', true);
+            return;
+          }
+          close_utility_sheet();
+          show_android_snackbar(`Submitted "${name}" for web Ops approval.`);
+        });
+      });
+
+      document.querySelectorAll('[data-open-legal-doc]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const doc = LEGAL_DOCUMENTS[button.dataset.openLegalDoc];
+          if (!doc) {
+            return;
+          }
+          open_utility_sheet(
+            doc.title,
+            doc.paragraphs.map((text) => `<p class="muted_copy" style="color: var(--ink-secondary);">${text}</p>`).join('')
+          );
+        });
+      });
+
+      document.getElementById('close_utility_sheet_btn').addEventListener('click', close_utility_sheet);
+      document.getElementById('account_sign_out_btn').addEventListener('click', open_sms_otp_flow);
+
+      // Heads-up Android push notification banner
+      document.getElementById('dismiss_push_notification_btn').addEventListener('click', () => {
+        document.getElementById('android_push_notification_banner').hidden = true;
+      });
+
+      document.getElementById('open_push_notification_btn').addEventListener('click', () => {
+        document.getElementById('android_push_notification_banner').hidden = true;
+        has_granted_foreground_gps = true;
+        is_scout_radar_on_duty = true;
+        if (scout_open_requests.length === 0) {
+          scout_open_requests.push({
+            task_id: Date.now(),
+            spot_id: 102,
+            location_name: 'EDSA Cubao Bus Carousel Stop',
+            district_label: 'QC / EDSA',
+            recon_tag: 'street_flood_level',
+            requester_note: 'Show gutter water near the northbound footbridge stairs',
+            distance_meters: 120,
+            reward_points: 15,
+            expires_label: '14m left',
+            status: 'claimed',
+          });
+        } else {
+          scout_open_requests[0].status = 'claimed';
+        }
+        switch_active_tab('earn');
+        render_earn_scout_tab();
+        open_camerax_studio(scout_open_requests[0].task_id);
+      });
+
+      // Typhoon banner resume button
+      document.getElementById('dismiss_typhoon_demo_btn').addEventListener('click', () => {
+        is_typhoon_pause_active = false;
+        document.getElementById('typhoon_safety_banner').hidden = true;
+        render_selected_spot_card();
+      });
+
+      // Desktop Simulator Control Rail buttons
+      document.getElementById('sim_trigger_otp_flow_btn').addEventListener('click', open_sms_otp_flow);
+      document.getElementById('sim_trigger_push_alert_btn').addEventListener('click', () => {
+        document.getElementById('android_otp_auth_screen').hidden = true;
+        document.getElementById('android_push_notification_banner').hidden = false;
+        play_chime(880);
+      });
+      document.getElementById('sim_toggle_typhoon_btn').addEventListener('click', () => {
+        is_typhoon_pause_active = !is_typhoon_pause_active;
+        document.getElementById('typhoon_safety_banner').hidden = !is_typhoon_pause_active;
+        render_selected_spot_card();
+      });
+      document.getElementById('sim_toggle_theme_btn').addEventListener('click', () => {
+        apply_theme_mode(current_theme_mode === 'light' ? 'dark' : 'light');
+      });
+      document.getElementById('sim_toggle_language_btn').addEventListener('click', () => {
+        apply_language_copy(current_language_code === 'en' ? 'taglish' : 'en');
+      });
+      document.getElementById('sim_toggle_fullscreen_btn').addEventListener('click', () => {
+        document.body.classList.toggle('is_edge_to_edge_mode');
+        if (leaflet_map_instance) {
+          window.setTimeout(() => leaflet_map_instance.invalidateSize(), 80);
+        }
+      });
+
+      bind_otp_screen_events();
+    }
+
+    // Boot sequence
+    update_live_android_clock();
+    window.setInterval(update_live_android_clock, 30000);
+    initialize_philippines_map();
+    initialize_draggable_check_sheet();
+    bind_all_interactions();
+    sync_all_balances();
+    apply_language_copy('en');
+    render_rewards_panels();
+  </script>
+</body>
+
+</html>
