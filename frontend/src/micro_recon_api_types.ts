@@ -149,6 +149,7 @@ export interface UserAccountSnapshot {
   total_approved_clips: number;
   is_scout_on_duty: boolean;
   share_coarse_heat_presence?: boolean;
+  preferred_scout_radius_meters?: number;
   is_admin: boolean;
   created_at?: string;
 }
@@ -297,11 +298,40 @@ export interface AdminOperationalQueues {
   pending_spot_suggestions: PendingSpotSuggestionAdminItem[];
 }
 
+export interface BetaAccessConfig {
+  is_invite_only_beta_enabled: boolean;
+  beta_contact_email: string;
+  apk_available: boolean;
+  apk_version_label: string;
+  apk_sha256_checksum: string;
+}
+
+export interface BetaAccessRequestAdminRow {
+  request_id: number;
+  requester_name: string;
+  mobile_number: string;
+  email_address: string;
+  request_note: string | null;
+  request_status: 'pending' | 'approved' | 'rejected' | 'revoked';
+  apk_token_expires_at: string | null;
+  apk_download_count: number;
+  admin_note: string | null;
+  created_at: string;
+  reviewed_at: string | null;
+}
+
+export interface AdminBetaApkConfig extends BetaAccessConfig {
+  apk_download_url: string;
+  local_apk_exists: boolean;
+  local_apk_size_mb: number;
+}
+
 export interface AccountActivityResponse {
   authenticated: boolean;
   csrf_token?: string;
   user?: UserAccountSnapshot;
   safety_status: SafetyStatus;
+  beta_access_config?: BetaAccessConfig;
   available_egc_catalog: AvailableEgcVoucherOption[];
   requester_requests?: ReconRequestRecord[];
   scout_assignments?: ScoutAssignmentRecord[];
@@ -374,6 +404,7 @@ export interface AdminOverviewMetrics {
   pending_topup_count: number;
   pending_spot_suggestion_count: number;
   pending_load_redemption_count: number;
+  pending_beta_access_request_count?: number;
   total_passes_in_circulation: number;
   total_reward_points_in_circulation: number;
   available_voucher_count: number;
@@ -475,7 +506,9 @@ export interface AdminDashboardResponse {
     pending_pass_topups: PendingTopupAdminItem[];
     pending_spot_suggestions: PendingSpotSuggestionAdminItem[];
     pending_load_redemptions: PendingLoadAdminItem[];
+    beta_access_requests?: BetaAccessRequestAdminRow[];
   };
+  beta_apk_config?: AdminBetaApkConfig;
   recent_system_logs: AdminSystemLogRow[];
   users_directory: AdminUserDirectoryRow[];
   points_of_interest_directory: AdminPointOfInterestRow[];

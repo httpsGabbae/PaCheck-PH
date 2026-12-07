@@ -5,6 +5,15 @@ require_once dirname(__DIR__, 2) . '/shared/connect_database_and_load_current_us
 
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
+$beta_config = get_beta_access_and_apk_config($database_connection);
+$public_beta_access_config = [
+    'is_invite_only_beta_enabled' => $beta_config['is_invite_only_beta_enabled'],
+    'beta_contact_email' => $beta_config['beta_contact_email'],
+    'apk_available' => $beta_config['apk_available'],
+    'apk_version_label' => $beta_config['apk_version_label'],
+    'apk_sha256_checksum' => $beta_config['apk_sha256_checksum'],
+];
+
 $safety_status = [
     'is_typhoon_pause_enabled' => get_safety_setting_value($database_connection, 'is_typhoon_pause_enabled', '0') === '1',
     'is_curfew_active' => is_currently_inside_curfew($database_connection),
@@ -39,6 +48,7 @@ if ($resolved_user_id === null) {
         'authenticated' => false,
         'csrf_token' => $csrf_token,
         'safety_status' => $safety_status,
+        'beta_access_config' => $public_beta_access_config,
         'available_egc_catalog' => $available_egc_catalog,
     ]);
 }
@@ -220,6 +230,7 @@ send_json_response([
     ],
     'scout_reputation' => $scout_reputation,
     'safety_status' => $safety_status,
+    'beta_access_config' => $public_beta_access_config,
     'prepaid_load_catalog' => get_authoritative_prepaid_load_catalog(),
     'available_egc_catalog' => $available_egc_catalog,
     'requester_requests' => $requester_requests,

@@ -113,6 +113,26 @@ function ensure_extended_platform_tables_and_columns(PDO $database_connection): 
             wind_kph REAL NOT NULL,
             fetched_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS beta_access_requests (
+            request_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            requester_name TEXT NOT NULL,
+            mobile_number TEXT NOT NULL,
+            email_address TEXT NOT NULL,
+            request_note TEXT NULL,
+            privacy_consent_accepted INTEGER NOT NULL DEFAULT 1,
+            request_status TEXT NOT NULL DEFAULT 'pending' CHECK (request_status IN ('pending', 'approved', 'rejected', 'revoked')),
+            apk_download_token_hash TEXT NULL UNIQUE,
+            apk_token_expires_at TEXT NULL,
+            apk_download_count INTEGER NOT NULL DEFAULT 0,
+            reviewed_by_admin_id INTEGER NULL,
+            admin_note TEXT NULL,
+            client_ip_address TEXT NULL,
+            created_at TEXT NOT NULL,
+            reviewed_at TEXT NULL
+        );
+        CREATE INDEX IF NOT EXISTS index_beta_access_status_created ON beta_access_requests (request_status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS index_beta_access_mobile_status ON beta_access_requests (mobile_number, request_status);
     ");
 
     $has_checked_extended_schema = true;
@@ -420,4 +440,93 @@ function find_nearby_alternative_public_spots(
         return $first['distance_from_requested_meters'] <=> $second['distance_from_requested_meters'];
     });
     return array_slice($alternatives, 0, 3);
+}
+
+function is_invite_only_beta_gate_enabled(PDO $database_connection): bool
+{
+    $explicit_setting = get_safety_setting_value($database_connection, 'is_invite_only_beta_enabled', '');
+    if ($explicit_setting === '1') {
+        return true;
+    }
+    if ($explicit_setting === '0') {
+        return false;
+    }
+
+    $env_override = strtolower(trim((string)(getenv('PCPH_INVITE_ONLY_BETA') ?: '')));
+    if (in_array($env_override, ['1', 'true', 'yes', 'on'], true)) {
+        return true;
+    }
+    if (in_array($env_override, ['0', 'false', 'no', 'off'], true)) {
+        return false;
+    }
+
+    return !is_local_development_environment();
+}
+
+function is_safe_https_apk_download_url(string $candidate_url): bool
+{
+    $trimmed_url = trim($candidate_url);
+    if ($trimmed_url === '' || strlen($trimmed_url) > 500) {
+        return false;
+    }
+    if (filter_var($trimmed_url, FILTER_VALIDATE_URL) === false) {
+        return false;
+    }
+    $parsed_parts = parse_url($trimmed_url);
+    $scheme = strtolower((string)($parsed_parts['scheme'] ?? ''));
+    $host = trim((string)($parsed_parts['host'] ?? ''));
+    return $scheme === 'https' && $host !== '';
+}
+
+function get_beta_access_and_apk_config(PDO $database_connection): array
+{
+    $saved_apk_url = trim(get_safety_setting_value($database_connection, 'beta_apk_download_url', ''));
+    if ($saved_apk_url === '') {
+        $saved_apk_url = trim((string)(getenv('PCPH_ANDROID_APK_DOWNLOAD_URL') ?: ''));
+    }
+    $verified_apk_url = is_safe_https_apk_download_url($saved_apk_url) ? $saved_apk_url : '';
+
+    $apk_version_label = trim(get_safety_setting_value($database_connection, 'beta_apk_version_label', ''));
+    if ($apk_version_label === '') {
+        $apk_version_label = trim((string)(getenv('PCPH_ANDROID_APK_VERSION') ?: '1.0.0-beta'));
+    }
+
+    $apk_sha256_checksum = trim(get_safety_setting_value($database_connection, 'beta_apk_sha256_checksum', ''));
+    if ($apk_sha256_checksum === '') {
+        $apk_sha256_checksum = trim((string)(getenv('PCPH_ANDROID_APK_SHA256') ?: ''));
+    }
+
+    $contact_email = trim(get_safety_setting_value($database_connection, 'beta_contact_email', ''));
+    if ($contact_email === '') {
+        $contact_email = trim((string)(getenv('PCPH_BETA_CONTACT_EMAIL') ?: 'support@pacheck.ph'));
+    }
+
+    $local_apk_file_path = dirname(__DIR__) . '/private_storage/beta_apk/pacheck-ph-beta.apk';
+    $local_apk_exists = is_file($local_apk_file_path) && is_readable($local_apk_file_path) && (int)filesize($local_apk_file_path) > 0;
+    $local_apk_size_mb = $local_apk_exists ? round(((float)filesize($local_apk_file_path)) / 1048576.0, 2) : 0.0;
+
+    return [
+        'is_invite_only_beta_enabled' => is_invite_only_beta_gate_enabled($database_connection),
+        'beta_contact_email' => $contact_email,
+        'apk_download_url' => $verified_apk_url,
+        'apk_version_label' => $apk_version_label,
+        'apk_sha256_checksum' => $apk_sha256_checksum,
+        'local_apk_file_path' => $local_apk_file_path,
+        'local_apk_exists' => $local_apk_exists,
+        'local_apk_size_mb' => $local_apk_size_mb,
+        'apk_available' => $local_apk_exists || $verified_apk_url !== '',
+    ];
+}
+
+function is_mobile_number_approved_for_beta_access(PDO $database_connection, string $mobile_number): bool
+{
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $approval_query = $database_connection->prepare("
+        SELECT request_id
+        FROM beta_access_requests
+        WHERE mobile_number = :mobile_number AND request_status = 'approved'
+        LIMIT 1
+    ");
+    $approval_query->execute([':mobile_number' => $mobile_number]);
+    return (bool)$approval_query->fetch();
 }

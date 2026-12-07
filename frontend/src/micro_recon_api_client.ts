@@ -306,3 +306,13 @@ export function fetch_capped_directions_route(payload: {
 }): Promise<DirectionsRouteResponse> {
   return send_typed_json_request('/api/get_capped_directions_route.php', 'POST', payload);
 }
+
+export function submit_beta_access_request(payload: {
+  requester_name: string;
+  mobile_number: string;
+  email_address: string;
+  request_note?: string;
+  privacy_consent_accepted: boolean;
+}): Promise<{ status: string; request_id: number; message: string }> {
+  return send_typed_json_request('/api/submit_beta_access_request.php', 'POST', payload);
+}

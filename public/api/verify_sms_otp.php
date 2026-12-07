@@ -96,6 +96,15 @@ try {
     $matched_user = $existing_user_query->fetch();
 
     if (!$matched_user) {
+        if (
+            is_invite_only_beta_gate_enabled($database_connection)
+            && !is_mobile_number_approved_for_beta_access($database_connection, $normalized_local_mobile)
+        ) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response([
+                'error' => 'PaCheck PH is in closed beta. Ask for approval via Request access on the website first.',
+            ], 403);
+        }
         if (mb_strlen($display_name) < 2 || mb_strlen($display_name) > 60) {
             $database_connection->exec('ROLLBACK');
             send_json_response(['error' => 'Enter a display name (2 to 60 characters) to finish creating your account.'], 422);

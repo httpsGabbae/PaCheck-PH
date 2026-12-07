@@ -18,6 +18,13 @@ import {
   format_short_distance_meters,
 } from './build_directions_links_and_mode_helpers.js';
 import {
+  build_live_notification_feed,
+  filter_live_notifications,
+  resolve_user_close_pin_radius_meters,
+  type LiveNotificationFilter,
+  type LiveNotificationItem,
+} from './build_live_notification_feed.js';
+import {
   claim_open_recon_request,
   convert_scout_points_to_check_passes,
   create_live_recon_request,
@@ -31,6 +38,7 @@ import {
   resolve_and_validate_custom_pin,
   run_admin_operation,
   submit_authentication_request,
+  submit_beta_access_request,
   submit_clip_approval_or_dispute,
   submit_community_outdoor_spot_suggestion,
   submit_gcash_pass_bundle_topup,
@@ -42,6 +50,7 @@ import type {
   AdminOperationalQueues,
   ApprovedPointOfInterest,
   AvailableEgcVoucherOption,
+  BetaAccessConfig,
   CustomPinnedLocation,
   DirectionsTravelMode,
   DisputeReason,
@@ -61,6 +70,8 @@ import type {
 } from './micro_recon_api_types.js';
 import {
   load_browser_notifications_enabled,
+  load_foreground_location_disclosure_accepted,
+  load_read_notification_ids,
   load_saved_language,
   load_saved_map_layer,
   load_saved_theme_mode,
@@ -68,7 +79,9 @@ import {
   load_starred_spot_ids,
   play_gentle_notification_ping,
   save_browser_notifications_enabled,
+  save_foreground_location_disclosure_accepted,
   save_map_layer,
+  save_read_notification_ids,
   save_session_active_hint,
   save_sound_alerts_enabled,
   save_theme_mode,
@@ -146,6 +159,7 @@ interface ApplicationState {
   authenticated: boolean;
   user: UserAccountSnapshot | null;
   safety_status: SafetyStatus | null;
+  beta_access_config: BetaAccessConfig | null;
   points_of_interest: ApprovedPointOfInterest[];
   restricted_zones: RestrictedZoneBox[];
   guest_live_sightings: GuestLiveSightingPreview[];
@@ -188,6 +202,7 @@ const application_state: ApplicationState = {
   authenticated: false,
   user: null,
   safety_status: null,
+  beta_access_config: null,
   points_of_interest: [],
   restricted_zones: [],
   guest_live_sightings: [],
@@ -219,6 +234,16 @@ const application_state: ApplicationState = {
 
 let scout_radar_timer_id: number | null = null;
 let requester_auto_refresh_timer_id: number | null = null;
+let requester_auto_refresh_interval_ms = 0;
+let active_foreground_gps_watch_id: number | null = null;
+let active_foreground_gps_watch_is_coarse = false;
+let live_user_gps_fix: GpsCoordinateFix | null = null;
+let has_auto_centered_on_live_gps = false;
+let active_notification_filter: LiveNotificationFilter = 'all';
+let latest_live_notifications: LiveNotificationItem[] = [];
+let has_seeded_live_notifications = false;
+const read_notification_ids = new Set<string>(load_read_notification_ids());
+const known_live_notification_ids = new Set<string>();
 let place_search_debounce_id: number | null = null;
 let landing_map_controller: LandingMapController | null = null;
 let admin_dashboard_controller: AdminDashboardController | null = null;
@@ -411,6 +436,73 @@ function close_auth_modal(): void {
   release_modal_focus_trap();
 }
 
+function set_beta_request_feedback(error_message: string, success_message = ''): void {
+  const error_banner = get_element<HTMLParagraphElement>('beta_request_error_banner');
+  const success_banner = get_element<HTMLParagraphElement>('beta_request_success_banner');
+  error_banner.textContent = error_message;
+  error_banner.hidden = error_message === '';
+  success_banner.textContent = success_message;
+  success_banner.hidden = success_message === '';
+}
+
+function open_beta_access_request_modal(): void {
+  close_auth_modal();
+  set_beta_request_feedback('');
+  const modal_overlay = get_element<HTMLDivElement>('beta_access_request_overlay');
+  modal_overlay.hidden = false;
+  document.body.classList.add('has_open_modal');
+  activate_modal_focus_trap(modal_overlay, get_element<HTMLInputElement>('beta_request_name_input'));
+}
+
+function close_beta_access_request_modal(): void {
+  const modal_overlay = get_element<HTMLDivElement>('beta_access_request_overlay');
+  if (modal_overlay.hidden) {
+    return;
+  }
+  modal_overlay.hidden = true;
+  document.body.classList.remove('has_open_modal');
+  release_modal_focus_trap();
+}
+
+function sync_beta_access_and_apk_ui(): void {
+  const config = application_state.beta_access_config;
+  const is_invite_only = config?.is_invite_only_beta_enabled ?? true;
+  const contact_email = config?.beta_contact_email || 'support@pacheck.ph';
+  const apk_version = config?.apk_version_label || '1.0.0-beta';
+  const apk_available = config?.apk_available ?? false;
+  const apk_sha256 = config?.apk_sha256_checksum || '';
+
+  const register_header_btn = get_element<HTMLButtonElement>('landing_open_register_button');
+  const request_header_btn = get_element<HTMLButtonElement>('landing_open_request_access_button');
+  register_header_btn.hidden = is_invite_only;
+  request_header_btn.hidden = false;
+
+  const hero_primary_cta = get_element<HTMLButtonElement>('landing_hero_primary_cta');
+  if (is_invite_only) {
+    hero_primary_cta.textContent = 'Request beta access';
+    hero_primary_cta.dataset.openAuthMode = 'beta_request';
+  } else {
+    hero_primary_cta.textContent = 'Check a street';
+    hero_primary_cta.dataset.openAuthMode = 'register';
+  }
+
+  const mailto_link = get_element<HTMLAnchorElement>('beta_request_mailto_link');
+  mailto_link.href = `mailto:${encodeURIComponent(contact_email)}?subject=${encodeURIComponent('PaCheck PH Beta Access & Android APK')}`;
+
+  const apk_hint = get_element<HTMLParagraphElement>('settings_android_apk_hint');
+  const apk_download_link = get_element<HTMLAnchorElement>('settings_download_android_apk_link');
+  if (apk_available) {
+    apk_hint.textContent = apk_sha256
+      ? `Version ${apk_version} · SHA-256: ${apk_sha256.slice(0, 12)}...`
+      : `Version ${apk_version} · Direct Android APK for approved beta testers.`;
+    apk_download_link.textContent = 'Download APK';
+    apk_download_link.classList.remove('is_disabled');
+  } else {
+    apk_hint.textContent = `Build ${apk_version} is being prepared. Contact ${contact_email} if you need an updated APK.`;
+    apk_download_link.textContent = 'Check APK';
+  }
+}
+
 function set_settings_drawer_open(is_open: boolean): void {
   const backdrop = get_element<HTMLDivElement>('settings_drawer_backdrop');
   const trigger = get_element<HTMLButtonElement>('open_settings_drawer_button');
@@ -516,8 +608,18 @@ function sync_authenticated_view_mode(): void {
     });
     window.setTimeout(sync_map_viewport, 140);
     window.setTimeout(sync_map_viewport, 380);
+    void initialize_automatic_foreground_location_on_workspace_enter();
     return;
   }
+
+  stop_automatic_foreground_location_tracking();
+  live_user_gps_fix = null;
+  has_auto_centered_on_live_gps = false;
+  has_seeded_live_notifications = false;
+  known_live_notification_ids.clear();
+  set_notification_center_open(false);
+  close_foreground_location_disclosure_modal();
+  sync_requester_auto_refresh();
 
   landing_shell.hidden = false;
   app_workspace.hidden = true;
@@ -579,6 +681,14 @@ function apply_language_copy(): void {
   const legend_private_label = document.getElementById('legend_private_label');
   if (legend_private_label) {
     legend_private_label.textContent = copy.legend_private_label;
+  }
+  const notifications_heading = document.getElementById('notification_center_heading');
+  if (notifications_heading) {
+    notifications_heading.textContent = copy.notifications_title;
+  }
+  const mark_all_read_button = document.getElementById('mark_all_notifications_read_button');
+  if (mark_all_read_button) {
+    mark_all_read_button.textContent = copy.notifications_mark_all_read;
   }
 
   document.querySelectorAll<HTMLButtonElement>('#drawer_panel_requester .choice_pill[data-tag]').forEach((tag_button) => {
@@ -1012,6 +1122,11 @@ function calculate_straight_distance_meters(
 }
 
 function update_user_location_on_map(gps_fix: GpsCoordinateFix | null, should_center = false): void {
+  live_user_gps_fix = gps_fix;
+  const locate_button = document.getElementById('locate_me_button');
+  if (locate_button) {
+    locate_button.classList.toggle('is_tracking_live', Boolean(gps_fix && active_foreground_gps_watch_id !== null));
+  }
   if (!leaflet_map) {
     return;
   }
@@ -1028,6 +1143,9 @@ function update_user_location_on_map(gps_fix: GpsCoordinateFix | null, should_ce
     scout_radar_ring = null;
   }
   if (!gps_fix) {
+    if (application_state.authenticated) {
+      render_live_notification_center(false);
+    }
     return;
   }
 
@@ -1035,6 +1153,9 @@ function update_user_location_on_map(gps_fix: GpsCoordinateFix | null, should_ce
   if (!is_coordinate_inside_philippines_archipelago(gps_fix.latitude, gps_fix.longitude)) {
     if (should_center) {
       show_sonner_toast('Your GPS is outside the Philippines — staying on the Philippine map.');
+    }
+    if (application_state.authenticated) {
+      render_live_notification_center(false);
     }
     return;
   }
@@ -1074,7 +1195,12 @@ function update_user_location_on_map(gps_fix: GpsCoordinateFix | null, should_ce
   }
 
   if (should_center) {
+    has_auto_centered_on_live_gps = true;
     leaflet_map.setView([gps_fix.latitude, gps_fix.longitude], Math.max(leaflet_map.getZoom(), 15));
+  }
+
+  if (application_state.authenticated) {
+    render_live_notification_center(true);
   }
 }
 
@@ -3472,18 +3598,402 @@ function render_admin_view(force_render = false): void {
 }
 
 function sync_requester_auto_refresh(): void {
-  const is_waiting = application_state.requester_requests.some(
+  if (!application_state.authenticated) {
+    if (requester_auto_refresh_timer_id !== null) {
+      window.clearInterval(requester_auto_refresh_timer_id);
+      requester_auto_refresh_timer_id = null;
+      requester_auto_refresh_interval_ms = 0;
+    }
+    return;
+  }
+
+  const is_waiting_for_clip = application_state.requester_requests.some(
     (item) => item.request_status === 'open' || item.request_status === 'claimed'
   );
-  if (is_waiting && requester_auto_refresh_timer_id === null) {
-    requester_auto_refresh_timer_id = window.setInterval(() => {
-      if (!document.hidden) {
-        void refresh_application_data();
-      }
-    }, 8000);
-  } else if (!is_waiting && requester_auto_refresh_timer_id !== null) {
+  const desired_interval_ms = is_waiting_for_clip ? 8000 : 15000;
+
+  if (requester_auto_refresh_timer_id !== null && requester_auto_refresh_interval_ms === desired_interval_ms) {
+    return;
+  }
+  if (requester_auto_refresh_timer_id !== null) {
     window.clearInterval(requester_auto_refresh_timer_id);
-    requester_auto_refresh_timer_id = null;
+  }
+  requester_auto_refresh_interval_ms = desired_interval_ms;
+  requester_auto_refresh_timer_id = window.setInterval(() => {
+    if (!document.hidden && application_state.authenticated) {
+      void refresh_application_data();
+    }
+  }, desired_interval_ms);
+}
+
+function open_foreground_location_disclosure_modal(): void {
+  const disclosure_overlay = get_element<HTMLDivElement>('foreground_location_disclosure_overlay');
+  if (!disclosure_overlay.hidden) {
+    return;
+  }
+  disclosure_overlay.hidden = false;
+  activate_modal_focus_trap(disclosure_overlay, get_element<HTMLButtonElement>('accept_location_disclosure_button'));
+}
+
+function close_foreground_location_disclosure_modal(): void {
+  const disclosure_overlay = get_element<HTMLDivElement>('foreground_location_disclosure_overlay');
+  if (disclosure_overlay.hidden) {
+    return;
+  }
+  disclosure_overlay.hidden = true;
+  release_modal_focus_trap();
+}
+
+function stop_automatic_foreground_location_tracking(): void {
+  if (active_foreground_gps_watch_id !== null && navigator.geolocation) {
+    navigator.geolocation.clearWatch(active_foreground_gps_watch_id);
+    active_foreground_gps_watch_id = null;
+    active_foreground_gps_watch_is_coarse = false;
+  }
+  const locate_button = document.getElementById('locate_me_button');
+  if (locate_button) {
+    locate_button.classList.remove('is_tracking_live');
+  }
+}
+
+function start_foreground_geolocation_watch(use_coarse_fallback = false): void {
+  if (!application_state.authenticated || document.hidden || !navigator.geolocation) {
+    return;
+  }
+  if (!window.isSecureContext && !IS_LOCAL_DEVELOPMENT_HOST) {
+    return;
+  }
+  if (active_foreground_gps_watch_id !== null) {
+    navigator.geolocation.clearWatch(active_foreground_gps_watch_id);
+    active_foreground_gps_watch_id = null;
+  }
+  active_foreground_gps_watch_is_coarse = use_coarse_fallback;
+  active_foreground_gps_watch_id = navigator.geolocation.watchPosition(
+    (position) => {
+      if (!application_state.authenticated || document.hidden) {
+        stop_automatic_foreground_location_tracking();
+        return;
+      }
+      const simulated_spot_id = Number(get_element<HTMLSelectElement>('localhost_gps_spot_select').value || 0);
+      if (IS_LOCAL_DEVELOPMENT_HOST && simulated_spot_id > 0) {
+        return;
+      }
+      const fresh_fix: GpsCoordinateFix = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy_meters: Math.max(1, Math.round(position.coords.accuracy || 50)),
+        is_simulated: false,
+      };
+      cached_browser_gps_fix = { fix: fresh_fix, captured_at_ms: Date.now() };
+      const should_auto_center = !has_auto_centered_on_live_gps;
+      update_user_location_on_map(fresh_fix, should_auto_center);
+    },
+    (watch_error) => {
+      if (watch_error.code === 1) {
+        stop_automatic_foreground_location_tracking();
+        return;
+      }
+      // Fall back to coarse network/Wi-Fi location when high-accuracy GPS times out indoors or on mobile cold start.
+      if (!active_foreground_gps_watch_is_coarse) {
+        start_foreground_geolocation_watch(true);
+      }
+    },
+    {
+      enableHighAccuracy: !use_coarse_fallback,
+      timeout: use_coarse_fallback ? 15000 : 10000,
+      maximumAge: use_coarse_fallback ? 30000 : 8000,
+    }
+  );
+  const locate_button = document.getElementById('locate_me_button');
+  if (locate_button && live_user_gps_fix) {
+    locate_button.classList.add('is_tracking_live');
+  }
+}
+
+async function start_automatic_foreground_location_tracking(should_center_on_first_fix = true): Promise<void> {
+  if (!application_state.authenticated || document.hidden) {
+    return;
+  }
+  if (!navigator.geolocation && !IS_LOCAL_DEVELOPMENT_HOST) {
+    return;
+  }
+  if (!window.isSecureContext && !IS_LOCAL_DEVELOPMENT_HOST) {
+    return;
+  }
+
+  try {
+    const initial_fix = await get_fresh_gps_fix(false);
+    const should_center_now = should_center_on_first_fix && !has_auto_centered_on_live_gps;
+    update_user_location_on_map(initial_fix, should_center_now);
+  } catch {
+    // Watch below will still catch a fix if the GPS chip wakes up seconds later.
+  }
+
+  if (navigator.geolocation && (window.isSecureContext || IS_LOCAL_DEVELOPMENT_HOST)) {
+    start_foreground_geolocation_watch(false);
+  }
+}
+
+async function initialize_automatic_foreground_location_on_workspace_enter(): Promise<void> {
+  if (!application_state.authenticated || document.hidden) {
+    return;
+  }
+  const simulated_spot_id = Number(get_element<HTMLSelectElement>('localhost_gps_spot_select').value || 0);
+  if (IS_LOCAL_DEVELOPMENT_HOST && simulated_spot_id > 0) {
+    await start_automatic_foreground_location_tracking(true);
+    return;
+  }
+  if (!navigator.geolocation || (!window.isSecureContext && !IS_LOCAL_DEVELOPMENT_HOST)) {
+    return;
+  }
+
+  let permission_state: 'granted' | 'denied' | 'prompt' | 'unknown' = 'unknown';
+  if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+    try {
+      const permission_status = await navigator.permissions.query({ name: 'geolocation' });
+      permission_state = permission_status.state;
+    } catch {
+      permission_state = 'unknown';
+    }
+  }
+
+  if (permission_state === 'granted') {
+    save_foreground_location_disclosure_accepted(true);
+    await start_automatic_foreground_location_tracking(true);
+    return;
+  }
+  if (permission_state === 'denied') {
+    return;
+  }
+  if (load_foreground_location_disclosure_accepted()) {
+    await start_automatic_foreground_location_tracking(true);
+    return;
+  }
+  const was_dismissed_this_session = window.sessionStorage.getItem('pcph_location_disclosure_dismissed') === '1';
+  if (!was_dismissed_this_session) {
+    window.setTimeout(() => {
+      if (application_state.authenticated && !document.hidden && !load_foreground_location_disclosure_accepted()) {
+        open_foreground_location_disclosure_modal();
+      }
+    }, 450);
+  }
+}
+
+function set_notification_center_open(is_open: boolean): void {
+  const backdrop = get_element<HTMLDivElement>('notification_center_backdrop');
+  const bell_button = get_element<HTMLButtonElement>('open_notifications_button');
+  const close_button = get_element<HTMLButtonElement>('close_notifications_button');
+
+  backdrop.hidden = !is_open;
+  bell_button.classList.toggle('is_open', is_open);
+  bell_button.setAttribute('aria-expanded', String(is_open));
+
+  if (is_open) {
+    render_live_notification_center(false);
+    activate_modal_focus_trap(backdrop, close_button);
+    if (application_state.authenticated && !document.hidden) {
+      void refresh_application_data();
+    }
+  } else {
+    release_modal_focus_trap();
+  }
+}
+
+function render_live_notification_center(allow_new_alert_effects = true): void {
+  const bell_badge = get_element<HTMLSpanElement>('notification_bell_badge');
+  const bell_button = get_element<HTMLButtonElement>('open_notifications_button');
+  const list_container = get_element<HTMLDivElement>('notification_center_list');
+  const location_status_row = get_element<HTMLDivElement>('notification_location_status_row');
+
+  if (!application_state.authenticated || !application_state.user) {
+    latest_live_notifications = [];
+    bell_badge.hidden = true;
+    bell_badge.textContent = '0';
+    list_container.innerHTML = '';
+    location_status_row.innerHTML = '';
+    return;
+  }
+
+  latest_live_notifications = build_live_notification_feed({
+    authenticated: application_state.authenticated,
+    user: application_state.user,
+    safety_status: application_state.safety_status,
+    points_of_interest: application_state.points_of_interest,
+    nearby_open_requests: application_state.nearby_open_requests,
+    requester_requests: application_state.requester_requests,
+    scout_assignments: application_state.scout_assignments,
+    reward_redemptions: application_state.reward_redemptions,
+    available_egc_catalog: application_state.available_egc_catalog,
+    account_ledger_entries: application_state.account_ledger_entries,
+    user_gps_fix: live_user_gps_fix,
+    tag_labels: get_copy().tag_labels,
+  });
+
+  const unread_notifications = latest_live_notifications.filter(
+    (item) => !read_notification_ids.has(item.notification_id)
+  );
+  const unread_count = unread_notifications.length;
+  bell_badge.hidden = unread_count === 0;
+  bell_badge.textContent = unread_count > 9 ? '9+' : String(unread_count);
+  bell_button.setAttribute(
+    'aria-label',
+    unread_count > 0 ? `Open notifications (${unread_count} unread)` : 'Open notifications'
+  );
+
+  const newly_arrived_unread: LiveNotificationItem[] = [];
+  for (const notification of latest_live_notifications) {
+    if (!known_live_notification_ids.has(notification.notification_id)) {
+      known_live_notification_ids.add(notification.notification_id);
+      if (has_seeded_live_notifications && !read_notification_ids.has(notification.notification_id)) {
+        newly_arrived_unread.push(notification);
+      }
+    }
+  }
+  has_seeded_live_notifications = true;
+
+  if (allow_new_alert_effects && newly_arrived_unread.length > 0) {
+    bell_button.classList.remove('has_new_alert');
+    void bell_button.offsetWidth;
+    bell_button.classList.add('has_new_alert');
+
+    const urgent_arrival = newly_arrived_unread.find(
+      (item) => item.is_urgent && item.category !== 'clip_update'
+    );
+    if (urgent_arrival) {
+      play_gentle_notification_ping(urgent_arrival.category === 'close_pin' ? 780 : 840);
+      show_sonner_toast(`${urgent_arrival.title} — ${urgent_arrival.meta_label}`);
+    }
+  }
+
+  const close_pin_radius = resolve_user_close_pin_radius_meters(application_state.user);
+  if (live_user_gps_fix) {
+    const is_in_ph = is_coordinate_inside_philippines_archipelago(
+      live_user_gps_fix.latitude,
+      live_user_gps_fix.longitude
+    );
+    location_status_row.innerHTML = is_in_ph
+      ? `<span>Live GPS active (±${live_user_gps_fix.accuracy_meters}m) · Close pins within ${close_pin_radius}m</span>`
+      : `<span>GPS outside PH · Close-pin radius ${close_pin_radius}m</span>`;
+  } else {
+    location_status_row.innerHTML = `
+      <span>Auto-location paused · Enable GPS for close-pin alerts</span>
+      <button type="button" class="quiet_text_button" data-notification-enable-gps="1">Enable</button>
+    `;
+  }
+
+  const filtered_items = filter_live_notifications(latest_live_notifications, active_notification_filter);
+  if (filtered_items.length === 0) {
+    list_container.innerHTML = `<p class="notification_empty_state">${escape_html(get_copy().notifications_empty)}</p>`;
+    return;
+  }
+
+  list_container.innerHTML = filtered_items
+    .map((item) => {
+      const is_unread = !read_notification_ids.has(item.notification_id);
+      const dot_class =
+        item.category === 'reward'
+          ? 'is_reward'
+          : item.category === 'safety'
+            ? 'is_safety'
+            : '';
+      return `
+        <button type="button" class="notification_item_card${is_unread ? ' is_unread' : ''}"
+          data-notification-id="${escape_html(item.notification_id)}">
+          <span class="notification_cat_dot ${dot_class}" aria-hidden="true"></span>
+          <span class="notification_item_body">
+            <span class="notification_item_top_row">
+              <span class="notification_item_title">${escape_html(item.title)}</span>
+              <span class="notification_item_meta">${escape_html(item.meta_label)}</span>
+            </span>
+            <p class="notification_item_detail">${escape_html(item.detail)}</p>
+          </span>
+        </button>
+      `;
+    })
+    .join('');
+}
+
+function open_requester_clip_review_by_id(recon_request_id: number): boolean {
+  const matched_clip = application_state.requester_requests.find(
+    (record) => record.recon_request_id === recon_request_id && Number(record.has_playable_video) === 1
+  );
+  if (!matched_clip) {
+    return false;
+  }
+  application_state.active_review_request_id = matched_clip.recon_request_id;
+  get_element<HTMLHeadingElement>('video_review_heading').textContent = matched_clip.location_name;
+  const summary_parts = [
+    matched_clip.scout_quick_verdict ? `Scout verdict: ${matched_clip.scout_quick_verdict}` : '',
+    matched_clip.ai_match_summary ?? '',
+    'Muted, faces blurred, 24h TTL',
+  ].filter(Boolean);
+  get_element<HTMLParagraphElement>('video_review_ai_summary').textContent = summary_parts.join(' — ');
+  const player = get_element<HTMLVideoElement>('blurred_review_video_player');
+  player.src = `/api/stream_blurred_recon_video.php?recon_request_id=${matched_clip.recon_request_id}&t=${Date.now()}`;
+  get_element<HTMLDivElement>('video_review_controls_block').hidden = matched_clip.request_status !== 'submitted';
+  const review_overlay = get_element<HTMLDivElement>('video_review_overlay');
+  review_overlay.hidden = false;
+  activate_modal_focus_trap(review_overlay, get_element<HTMLButtonElement>('close_video_review_button'));
+  return true;
+}
+
+function handle_notification_item_action(notification_id: string): void {
+  const matched_item = latest_live_notifications.find((item) => item.notification_id === notification_id);
+  if (!matched_item) {
+    return;
+  }
+  read_notification_ids.add(matched_item.notification_id);
+  save_read_notification_ids(read_notification_ids);
+  set_notification_center_open(false);
+  render_live_notification_center(false);
+
+  switch (matched_item.action_type) {
+    case 'focus_spot':
+      if (matched_item.point_of_interest_id) {
+        select_point_of_interest(matched_item.point_of_interest_id, true);
+      }
+      if (application_state.is_scout_on_duty) {
+        set_workspace_panel_visibility(true);
+        switch_active_workspace_tab('scout');
+      }
+      break;
+    case 'watch_clip':
+      if (!matched_item.recon_request_id || !open_requester_clip_review_by_id(matched_item.recon_request_id)) {
+        set_workspace_panel_visibility(true);
+        switch_active_workspace_tab('requester');
+      }
+      break;
+    case 'open_earn_tab':
+      set_workspace_panel_visibility(true);
+      switch_active_workspace_tab('scout');
+      break;
+    case 'open_rewards_load':
+      set_workspace_panel_visibility(true);
+      switch_active_workspace_tab('rewards');
+      switch_reward_subtab('load');
+      break;
+    case 'open_rewards_egc':
+      set_workspace_panel_visibility(true);
+      switch_active_workspace_tab('rewards');
+      switch_reward_subtab('egc');
+      break;
+    case 'open_rewards_history':
+      set_workspace_panel_visibility(true);
+      switch_active_workspace_tab('rewards');
+      switch_reward_subtab('history');
+      break;
+    case 'enable_location':
+      if (load_foreground_location_disclosure_accepted()) {
+        void start_automatic_foreground_location_tracking(true);
+      } else {
+        open_foreground_location_disclosure_modal();
+      }
+      break;
+    case 'open_check_tab':
+    default:
+      set_workspace_panel_visibility(true);
+      switch_active_workspace_tab('requester');
+      break;
   }
 }
 
@@ -3523,6 +4033,8 @@ async function refresh_application_data(): Promise<void> {
     application_state.authenticated = account_response.authenticated;
     application_state.user = account_response.user ?? null;
     application_state.safety_status = account_response.safety_status;
+    application_state.beta_access_config = account_response.beta_access_config ?? null;
+    sync_beta_access_and_apk_ui();
     application_state.available_egc_catalog = account_response.available_egc_catalog;
     application_state.requester_requests = account_response.requester_requests ?? [];
     application_state.scout_assignments = account_response.scout_assignments ?? [];
@@ -3550,6 +4062,7 @@ async function refresh_application_data(): Promise<void> {
       render_settings_drawer_profile();
       render_admin_view();
       sync_mobile_dock_and_quick_bars();
+      render_live_notification_center(true);
       sync_requester_auto_refresh();
     } else {
       landing_map_controller?.set_mapbox_token(mapbox_token);
@@ -3728,6 +4241,7 @@ async function run_scout_radar_poll(): Promise<void> {
 
     render_scout_view();
     sync_mobile_dock_and_quick_bars();
+    render_live_notification_center(true);
   } catch (error) {
     application_state.nearby_open_requests = [];
     application_state.own_nearby_request_count = 0;
@@ -3736,6 +4250,7 @@ async function run_scout_radar_poll(): Promise<void> {
       error instanceof Error ? error.message : 'Unable to read GPS.';
     render_scout_view();
     sync_mobile_dock_and_quick_bars();
+    render_live_notification_center(false);
   } finally {
     is_scout_radar_polling = false;
   }
@@ -3989,6 +4504,11 @@ async function perform_sign_out(): Promise<void> {
   get_element<HTMLInputElement>('reward_mobile_number_input').value = '';
   get_element<HTMLInputElement>('spot_search_input').value = '';
   get_element<HTMLDivElement>('search_results_dropdown').hidden = true;
+  stop_automatic_foreground_location_tracking();
+  live_user_gps_fix = null;
+  has_auto_centered_on_live_gps = false;
+  set_notification_center_open(false);
+  close_foreground_location_disclosure_modal();
   update_user_location_on_map(null, false);
   set_settings_drawer_open(false);
   admin_dashboard_controller?.close_dashboard();
@@ -4003,9 +4523,79 @@ async function perform_sign_out(): Promise<void> {
 
 // Landing Page & Auth Modal Triggers
 get_element<HTMLButtonElement>('landing_open_login_button').addEventListener('click', () => open_auth_modal('login'));
-get_element<HTMLButtonElement>('landing_open_register_button').addEventListener('click', () => open_auth_modal('register'));
+get_element<HTMLButtonElement>('landing_open_request_access_button').addEventListener('click', () =>
+  open_beta_access_request_modal()
+);
+get_element<HTMLButtonElement>('landing_open_register_button').addEventListener('click', () =>
+  open_auth_modal('register')
+);
+get_element<HTMLButtonElement>('landing_hero_apk_request_button').addEventListener('click', () =>
+  open_beta_access_request_modal()
+);
 get_element<HTMLButtonElement>('footer_open_login_button').addEventListener('click', () => open_auth_modal('login'));
-get_element<HTMLButtonElement>('footer_open_register_button').addEventListener('click', () => open_auth_modal('register'));
+get_element<HTMLButtonElement>('footer_open_request_access_button').addEventListener('click', () =>
+  open_beta_access_request_modal()
+);
+get_element<HTMLButtonElement>('footer_open_register_button').addEventListener('click', () =>
+  open_auth_modal('register')
+);
+get_element<HTMLButtonElement>('auth_open_request_access_button').addEventListener('click', () =>
+  open_beta_access_request_modal()
+);
+get_element<HTMLButtonElement>('close_beta_request_modal_button').addEventListener(
+  'click',
+  close_beta_access_request_modal
+);
+get_element<HTMLButtonElement>('beta_request_go_register_button').addEventListener('click', () => {
+  close_beta_access_request_modal();
+  open_auth_modal('register');
+});
+
+get_element<HTMLInputElement>('beta_request_mobile_input').addEventListener('input', (input_event) => {
+  const input_el = input_event.currentTarget as HTMLInputElement;
+  input_el.value = input_el.value.replace(/\D+/g, '').slice(0, 11);
+});
+
+get_element<HTMLFormElement>('beta_access_request_form').addEventListener('submit', async (submit_event) => {
+  submit_event.preventDefault();
+  set_beta_request_feedback('');
+
+  const requester_name = get_element<HTMLInputElement>('beta_request_name_input').value.trim();
+  const mobile_number = get_element<HTMLInputElement>('beta_request_mobile_input').value.replace(/\D+/g, '');
+  const email_address = get_element<HTMLInputElement>('beta_request_email_input').value.trim();
+  const request_note = get_element<HTMLInputElement>('beta_request_note_input').value.trim();
+  const privacy_consent_accepted = get_element<HTMLInputElement>('beta_request_privacy_checkbox').checked;
+
+  if (!/^09\d{9}$/.test(mobile_number)) {
+    set_beta_request_feedback('Enter a valid 11-digit Philippine mobile number starting with 09.');
+    return;
+  }
+  if (!privacy_consent_accepted) {
+    set_beta_request_feedback('Please check the RA 10173 privacy consent box before sending your request.');
+    return;
+  }
+
+  const submit_button = get_element<HTMLButtonElement>('beta_request_submit_button');
+  submit_button.disabled = true;
+  submit_button.textContent = 'Sending request...';
+  try {
+    const response = await submit_beta_access_request({
+      requester_name,
+      mobile_number,
+      email_address,
+      request_note,
+      privacy_consent_accepted,
+    });
+    set_beta_request_feedback('', response.message);
+    show_sonner_toast('Beta access request sent');
+    get_element<HTMLFormElement>('beta_access_request_form').reset();
+  } catch (error) {
+    set_beta_request_feedback(error instanceof Error ? error.message : 'Could not send access request.');
+  } finally {
+    submit_button.disabled = false;
+    submit_button.textContent = 'Send access request';
+  }
+});
 
 get_element<HTMLButtonElement>('open_admin_dashboard_panel_button').addEventListener('click', async () => {
   if (!admin_dashboard_controller && application_state.user?.is_admin) {
@@ -4304,17 +4894,101 @@ get_element<HTMLInputElement>('spot_search_input').addEventListener('input', (in
 
 get_element<HTMLButtonElement>('locate_me_button').addEventListener('click', async () => {
   try {
+    save_foreground_location_disclosure_accepted(true);
     const gps_fix = await get_fresh_gps_fix(true);
     update_user_location_on_map(gps_fix, true);
+    if (navigator.geolocation && (window.isSecureContext || IS_LOCAL_DEVELOPMENT_HOST)) {
+      start_foreground_geolocation_watch(false);
+    }
     if (is_coordinate_inside_philippines_archipelago(gps_fix.latitude, gps_fix.longitude)) {
       show_sonner_toast(
         gps_fix.is_simulated
           ? `Showing simulated location (±${gps_fix.accuracy_meters}m)`
-          : `Located you (±${gps_fix.accuracy_meters}m)`
+          : `Live location active (±${gps_fix.accuracy_meters}m)`
       );
     }
   } catch (error) {
     show_sonner_toast(error instanceof Error ? error.message : 'Unable to locate you.', true);
+  }
+});
+
+get_element<HTMLButtonElement>('open_notifications_button').addEventListener('click', () => {
+  const is_currently_open = !get_element<HTMLDivElement>('notification_center_backdrop').hidden;
+  set_notification_center_open(!is_currently_open);
+});
+
+get_element<HTMLButtonElement>('close_notifications_button').addEventListener('click', () => {
+  set_notification_center_open(false);
+});
+
+get_element<HTMLDivElement>('notification_center_backdrop').addEventListener('click', (click_event) => {
+  if (click_event.target === click_event.currentTarget) {
+    set_notification_center_open(false);
+  }
+});
+
+get_element<HTMLButtonElement>('mark_all_notifications_read_button').addEventListener('click', () => {
+  latest_live_notifications.forEach((item) => read_notification_ids.add(item.notification_id));
+  save_read_notification_ids(read_notification_ids);
+  render_live_notification_center(false);
+});
+
+document.querySelectorAll<HTMLButtonElement>('[data-notification-filter]').forEach((filter_button) => {
+  filter_button.addEventListener('click', () => {
+    active_notification_filter = (filter_button.dataset.notificationFilter as LiveNotificationFilter) ?? 'all';
+    document.querySelectorAll<HTMLButtonElement>('[data-notification-filter]').forEach((chip) => {
+      const is_active = chip.dataset.notificationFilter === active_notification_filter;
+      chip.classList.toggle('is_active', is_active);
+      chip.setAttribute('aria-selected', String(is_active));
+    });
+    render_live_notification_center(false);
+  });
+});
+
+get_element<HTMLDivElement>('notification_center_list').addEventListener('click', (click_event) => {
+  const target_card = (click_event.target as HTMLElement).closest<HTMLButtonElement>('[data-notification-id]');
+  if (target_card?.dataset.notificationId) {
+    handle_notification_item_action(target_card.dataset.notificationId);
+  }
+});
+
+get_element<HTMLDivElement>('notification_location_status_row').addEventListener('click', (click_event) => {
+  const enable_gps_button = (click_event.target as HTMLElement).closest<HTMLButtonElement>(
+    '[data-notification-enable-gps]'
+  );
+  if (enable_gps_button) {
+    set_notification_center_open(false);
+    if (load_foreground_location_disclosure_accepted()) {
+      void start_automatic_foreground_location_tracking(true);
+    } else {
+      open_foreground_location_disclosure_modal();
+    }
+  }
+});
+
+get_element<HTMLButtonElement>('accept_location_disclosure_button').addEventListener('click', () => {
+  save_foreground_location_disclosure_accepted(true);
+  close_foreground_location_disclosure_modal();
+  void start_automatic_foreground_location_tracking(true);
+});
+
+get_element<HTMLButtonElement>('dismiss_location_disclosure_button').addEventListener('click', () => {
+  try {
+    window.sessionStorage.setItem('pcph_location_disclosure_dismissed', '1');
+  } catch {
+    // Ignore storage errors in restricted browsing contexts.
+  }
+  close_foreground_location_disclosure_modal();
+});
+
+get_element<HTMLDivElement>('foreground_location_disclosure_overlay').addEventListener('click', (click_event) => {
+  if (click_event.target === click_event.currentTarget) {
+    try {
+      window.sessionStorage.setItem('pcph_location_disclosure_dismissed', '1');
+    } catch {
+      // Ignore storage errors in restricted browsing contexts.
+    }
+    close_foreground_location_disclosure_modal();
   }
 });
 
@@ -4922,6 +5596,10 @@ document.addEventListener('click', async (click_event) => {
 
   const open_auth_button = target.closest<HTMLButtonElement>('[data-open-auth-mode]');
   if (open_auth_button && !application_state.authenticated) {
+    if (open_auth_button.dataset.openAuthMode === 'beta_request') {
+      open_beta_access_request_modal();
+      return;
+    }
     const requested_mode = open_auth_button.dataset.openAuthMode === 'login' ? 'login' : 'register';
     open_auth_modal(requested_mode);
     return;
@@ -5361,6 +6039,8 @@ document.querySelectorAll<HTMLDivElement>('.dialog_backdrop').forEach((backdrop)
         close_camera_studio_modal();
       } else if (backdrop.id === 'auth_modal_overlay') {
         close_auth_modal();
+      } else if (backdrop.id === 'beta_access_request_overlay') {
+        close_beta_access_request_modal();
       } else if (backdrop.id === 'legal_doc_overlay') {
         close_legal_document_modal();
       } else if (backdrop.id === 'video_review_overlay') {
@@ -5393,6 +6073,16 @@ document.addEventListener('keydown', (key_event) => {
     close_legal_document_modal();
     return;
   }
+  const notification_backdrop = get_element<HTMLDivElement>('notification_center_backdrop');
+  if (!notification_backdrop.hidden) {
+    set_notification_center_open(false);
+    return;
+  }
+  const location_disclosure = get_element<HTMLDivElement>('foreground_location_disclosure_overlay');
+  if (!location_disclosure.hidden) {
+    close_foreground_location_disclosure_modal();
+    return;
+  }
   const settings_backdrop = get_element<HTMLDivElement>('settings_drawer_backdrop');
   if (!settings_backdrop.hidden) {
     set_settings_drawer_open(false);
@@ -5404,6 +6094,10 @@ document.addEventListener('keydown', (key_event) => {
   }
   if (!get_element<HTMLDivElement>('auth_modal_overlay').hidden) {
     close_auth_modal();
+    return;
+  }
+  if (!get_element<HTMLDivElement>('beta_access_request_overlay').hidden) {
+    close_beta_access_request_modal();
     return;
   }
   close_video_review_modal();
@@ -5439,15 +6133,22 @@ void refresh_application_data().then(() => {
   void open_shared_sighting_preview_from_url();
 });
 
-if (navigator.permissions && navigator.geolocation) {
-  navigator.permissions
-    .query({ name: 'geolocation' })
-    .then((status) => {
-      if (status.state === 'granted' && application_state.authenticated) {
-        void get_fresh_gps_fix()
-          .then((fix) => update_user_location_on_map(fix, false))
-          .catch(() => undefined);
-      }
-    })
-    .catch(() => undefined);
-}
+// Strictly foreground-only GPS & live bell refresh: pause GPS when backgrounded and immediately sync on return.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    stop_automatic_foreground_location_tracking();
+    return;
+  }
+  if (application_state.authenticated) {
+    void refresh_application_data();
+    if (load_foreground_location_disclosure_accepted()) {
+      void start_automatic_foreground_location_tracking(false);
+    }
+  }
+});
+
+window.addEventListener('online', () => {
+  if (application_state.authenticated && !document.hidden) {
+    void refresh_application_data();
+  }
+});

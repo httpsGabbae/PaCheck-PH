@@ -726,6 +726,148 @@ if ($admin_action === 'moderate_community_update') {
     send_json_response(['status' => 'updated', 'update_id' => $update_id, 'moderation_status' => $new_status]);
 }
 
+if ($admin_action === 'review_beta_access_request') {
+    ensure_extended_platform_tables_and_columns($database_connection);
+    $beta_request_id = (int)($request_data['request_id'] ?? 0);
+    $decision = trim((string)($request_data['decision'] ?? ''));
+    $admin_note = mb_substr(trim((string)($request_data['admin_note'] ?? '')), 0, 200);
+    if ($beta_request_id <= 0 || !in_array($decision, ['approve', 'reject', 'revoke', 'regenerate_apk_link'], true)) {
+        send_json_response(['error' => 'Provide valid request_id and decision (approve, reject, revoke, regenerate_apk_link).'], 422);
+    }
+
+    $lookup_request = $database_connection->prepare('SELECT * FROM beta_access_requests WHERE request_id = :id LIMIT 1');
+    $lookup_request->execute([':id' => $beta_request_id]);
+    $beta_request_row = $lookup_request->fetch();
+    if (!$beta_request_row) {
+        send_json_response(['error' => 'Beta access request not found.'], 404);
+    }
+
+    $admin_user_id = (int)$current_user['user_id'];
+    if ($decision === 'approve' || $decision === 'regenerate_apk_link') {
+        $raw_apk_token = bin2hex(random_bytes(24));
+        $hashed_apk_token = hash('sha256', $raw_apk_token);
+        $apk_token_expires_at = date('Y-m-d H:i:s', time() + (14 * 86400));
+
+        $approve_stmt = $database_connection->prepare("
+            UPDATE beta_access_requests
+            SET request_status = 'approved',
+                apk_download_token_hash = :token_hash,
+                apk_token_expires_at = :expires_at,
+                reviewed_by_admin_id = :admin_id,
+                admin_note = CASE WHEN :admin_note != '' THEN :admin_note ELSE admin_note END,
+                reviewed_at = :reviewed_at
+            WHERE request_id = :id
+        ");
+        $approve_stmt->execute([
+            ':token_hash' => $hashed_apk_token,
+            ':expires_at' => $apk_token_expires_at,
+            ':admin_id' => $admin_user_id,
+            ':admin_note' => $admin_note,
+            ':reviewed_at' => $current_manila_time,
+            ':id' => $beta_request_id,
+        ]);
+
+        record_system_error_or_event_log(
+            $database_connection,
+            'info',
+            'admin_console',
+            "Beta access request #{$beta_request_id} ({$beta_request_row['requester_name']}) {$decision}",
+            (string)$beta_request_row['email_address']
+        );
+
+        send_json_response([
+            'status' => 'approved',
+            'request_id' => $beta_request_id,
+            'requester_name' => (string)$beta_request_row['requester_name'],
+            'mobile_number' => (string)$beta_request_row['mobile_number'],
+            'email_address' => (string)$beta_request_row['email_address'],
+            'apk_download_path' => '/api/download_approved_beta_apk.php?token=' . $raw_apk_token,
+            'apk_token_expires_at' => $apk_token_expires_at,
+        ]);
+    }
+
+    $next_status = $decision === 'reject' ? 'rejected' : 'revoked';
+    $reject_stmt = $database_connection->prepare("
+        UPDATE beta_access_requests
+        SET request_status = :next_status,
+            apk_download_token_hash = NULL,
+            apk_token_expires_at = NULL,
+            reviewed_by_admin_id = :admin_id,
+            admin_note = CASE WHEN :admin_note != '' THEN :admin_note ELSE admin_note END,
+            reviewed_at = :reviewed_at
+        WHERE request_id = :id
+    ");
+    $reject_stmt->execute([
+        ':next_status' => $next_status,
+        ':admin_id' => $admin_user_id,
+        ':admin_note' => $admin_note,
+        ':reviewed_at' => $current_manila_time,
+        ':id' => $beta_request_id,
+    ]);
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'warning',
+        'admin_console',
+        "Beta access request #{$beta_request_id} set to {$next_status}"
+    );
+    send_json_response(['status' => $next_status, 'request_id' => $beta_request_id]);
+}
+
+if ($admin_action === 'save_beta_access_and_apk_settings') {
+    $is_invite_only = !empty($request_data['is_invite_only_beta_enabled']) ? '1' : '0';
+    $apk_download_url = trim((string)($request_data['apk_download_url'] ?? ''));
+    $apk_version_label = mb_substr(trim((string)($request_data['apk_version_label'] ?? '1.0.0-beta')), 0, 40);
+    $apk_sha256_checksum = preg_replace('/[^a-fA-F0-9]/', '', trim((string)($request_data['apk_sha256_checksum'] ?? '')));
+    $beta_contact_email = strtolower(trim((string)($request_data['beta_contact_email'] ?? 'support@pacheck.ph')));
+
+    if ($apk_download_url !== '' && !is_safe_https_apk_download_url($apk_download_url)) {
+        send_json_response(['error' => 'APK download URL must be a valid https:// link (or leave blank to use local private storage).'], 422);
+    }
+    if ($apk_sha256_checksum !== '' && strlen($apk_sha256_checksum) !== 64) {
+        send_json_response(['error' => 'SHA-256 checksum must be exactly 64 hex characters (or leave blank).'], 422);
+    }
+    if ($beta_contact_email === '' || filter_var($beta_contact_email, FILTER_VALIDATE_EMAIL) === false) {
+        send_json_response(['error' => 'Provide a valid contact email address.'], 422);
+    }
+    if ($apk_version_label === '') {
+        $apk_version_label = '1.0.0-beta';
+    }
+
+    $upsert_setting = $database_connection->prepare("
+        INSERT INTO system_safety_settings (setting_key, setting_value, updated_at)
+        VALUES (:setting_key, :setting_value, :updated_at)
+        ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at
+    ");
+    $settings_to_save = [
+        'is_invite_only_beta_enabled' => $is_invite_only,
+        'beta_apk_download_url' => $apk_download_url,
+        'beta_apk_version_label' => $apk_version_label,
+        'beta_apk_sha256_checksum' => strtolower($apk_sha256_checksum),
+        'beta_contact_email' => $beta_contact_email,
+    ];
+    foreach ($settings_to_save as $setting_key => $setting_value) {
+        $upsert_setting->execute([
+            ':setting_key' => $setting_key,
+            ':setting_value' => $setting_value,
+            ':updated_at' => $current_manila_time,
+        ]);
+    }
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        'Closed beta & Android APK settings updated',
+        'invite_only=' . $is_invite_only . ' version=' . $apk_version_label
+    );
+
+    send_json_response([
+        'status' => 'updated',
+        'beta_apk_config' => get_beta_access_and_apk_config($database_connection),
+    ]);
+}
+
 if ($admin_action === 'clear_system_logs') {
     ensure_system_error_logs_table_exists($database_connection);
     $deleted_count = (int)$database_connection->exec('DELETE FROM system_error_and_event_logs');

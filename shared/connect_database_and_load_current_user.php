@@ -2021,6 +2021,16 @@ function run_lightweight_expiry_maintenance(
         ->execute([':cutoff_time' => $stale_otp_cutoff]);
     $database_connection->prepare('DELETE FROM community_street_updates WHERE expires_at <= :cutoff_time')
         ->execute([':cutoff_time' => $stale_token_cutoff]);
+    $rejected_beta_cutoff = date('Y-m-d H:i:s', time() - (30 * 86400));
+    $stale_pending_beta_cutoff = date('Y-m-d H:i:s', time() - (90 * 86400));
+    $database_connection->prepare("
+        DELETE FROM beta_access_requests
+        WHERE (request_status IN ('rejected', 'revoked') AND COALESCE(reviewed_at, created_at) <= :rejected_cutoff)
+           OR (request_status = 'pending' AND created_at <= :pending_cutoff)
+    ")->execute([
+        ':rejected_cutoff' => $rejected_beta_cutoff,
+        ':pending_cutoff' => $stale_pending_beta_cutoff,
+    ]);
     } finally {
         if (is_resource($lock_file_handle)) {
             @flock($lock_file_handle, LOCK_UN);

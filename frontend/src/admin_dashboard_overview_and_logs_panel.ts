@@ -102,7 +102,8 @@ export function initialize_admin_dashboard_controller(
       metrics.disputed_requests +
       metrics.pending_topup_count +
       metrics.pending_spot_suggestion_count +
-      metrics.pending_load_redemption_count;
+      metrics.pending_load_redemption_count +
+      (metrics.pending_beta_access_request_count ?? 0);
 
     // Update sidebar badge counts
     const reports_badge = get_required_element<HTMLSpanElement>('admin_dash_reports_badge');
@@ -205,10 +206,86 @@ export function initialize_admin_dashboard_controller(
       <div class="admin_health_pill"><span>Scout points</span><strong>${metrics.total_reward_points_in_circulation}</strong></div>
       <div class="admin_health_pill"><span>AI restricted</span><strong>${metrics.ai_restricted_zone_count + metrics.ai_private_zone_count}</strong></div>
     `;
+
+    // Closed beta & Android APK settings
+    const beta_apk_config = data.beta_apk_config;
+    if (beta_apk_config) {
+      get_required_element<HTMLInputElement>('admin_dash_invite_only_checkbox').checked =
+        beta_apk_config.is_invite_only_beta_enabled;
+      get_required_element<HTMLInputElement>('admin_dash_apk_url_input').value = beta_apk_config.apk_download_url;
+      get_required_element<HTMLInputElement>('admin_dash_apk_version_input').value = beta_apk_config.apk_version_label;
+      get_required_element<HTMLInputElement>('admin_dash_beta_email_input').value = beta_apk_config.beta_contact_email;
+      get_required_element<HTMLInputElement>('admin_dash_apk_sha256_input').value = beta_apk_config.apk_sha256_checksum;
+
+      const apk_source_pill = get_required_element<HTMLSpanElement>('admin_dash_beta_apk_source_pill');
+      const local_apk_note = get_required_element<HTMLParagraphElement>('admin_dash_local_apk_note');
+      if (beta_apk_config.local_apk_exists) {
+        apk_source_pill.textContent = `Private APK ready (${beta_apk_config.local_apk_size_mb} MB)`;
+        apk_source_pill.className = 'status_badge is_accent';
+        local_apk_note.textContent = `Serving private Railway file (${beta_apk_config.local_apk_size_mb} MB) from /app/private_storage/beta_apk/pacheck-ph-beta.apk`;
+      } else if (beta_apk_config.apk_download_url !== '') {
+        apk_source_pill.textContent = `HTTPS URL ready (${beta_apk_config.apk_version_label})`;
+        apk_source_pill.className = 'status_badge is_accent';
+        local_apk_note.textContent = 'Gated downloads redirect approved testers to your configured HTTPS APK URL.';
+      } else {
+        apk_source_pill.textContent = 'APK not configured yet';
+        apk_source_pill.className = 'status_badge is_warning';
+        local_apk_note.textContent = 'Paste a signed release HTTPS URL above or upload pacheck-ph-beta.apk into /app/private_storage/beta_apk/.';
+      }
+    }
   }
 
   function render_reports_pane(data: AdminDashboardResponse): void {
     const queues = data.reports_and_queues;
+
+    // Beta access & Android APK requests
+    const beta_requests = queues.beta_access_requests ?? [];
+    const beta_list_container = get_required_element<HTMLDivElement>('admin_dash_beta_access_list');
+    beta_list_container.innerHTML =
+      beta_requests.length === 0
+        ? '<p class="admin_empty_state">No beta access or Android APK requests yet.</p>'
+        : beta_requests
+            .map((req) => {
+              const status_badge_class =
+                req.request_status === 'approved'
+                  ? 'status_badge is_accent'
+                  : req.request_status === 'pending'
+                  ? 'status_badge is_warning'
+                  : 'status_badge';
+              const action_buttons_html =
+                req.request_status === 'pending'
+                  ? `
+                    <button type="button" class="primary_accent_button compact_pill_button" data-dash-beta-req-id="${req.request_id}" data-dash-beta-decision="approve">Approve &amp; generate APK link</button>
+                    <button type="button" class="secondary_outline_button compact_pill_button" data-dash-beta-req-id="${req.request_id}" data-dash-beta-decision="reject">Reject</button>
+                  `
+                  : req.request_status === 'approved'
+                  ? `
+                    <button type="button" class="accent_outline_button compact_pill_button" data-dash-beta-req-id="${req.request_id}" data-dash-beta-decision="regenerate_apk_link">New APK link</button>
+                    <button type="button" class="secondary_outline_button compact_pill_button" data-dash-beta-req-id="${req.request_id}" data-dash-beta-decision="revoke">Revoke</button>
+                  `
+                  : `
+                    <button type="button" class="secondary_outline_button compact_pill_button" data-dash-beta-req-id="${req.request_id}" data-dash-beta-decision="approve">Approve now</button>
+                  `;
+              return `
+                <div class="admin_report_row">
+                  <div class="admin_report_copy">
+                    <div class="inline_group wrap_group">
+                      <strong class="row_title">${escape_admin_html(req.requester_name)}</strong>
+                      <span class="whisper_note">${escape_admin_html(req.mobile_number)}</span>
+                      <span class="${status_badge_class}">${escape_admin_html(req.request_status)}</span>
+                    </div>
+                    <p class="whisper_note">
+                      ${escape_admin_html(req.email_address)} · Requested ${escape_admin_html(req.created_at)}${req.apk_download_count > 0 ? ` · ${req.apk_download_count} APK download(s)` : ''}
+                    </p>
+                    ${req.request_note ? `<p class="whisper_note">Note: ${escape_admin_html(req.request_note)}</p>` : ''}
+                  </div>
+                  <div class="inline_group wrap_group">
+                    ${action_buttons_html}
+                  </div>
+                </div>
+              `;
+            })
+            .join('');
 
     // Disputed clips
     const disputed_container = get_required_element<HTMLDivElement>('admin_dash_disputes_list');
@@ -586,6 +663,34 @@ export function initialize_admin_dashboard_controller(
     }
   });
 
+  get_required_element<HTMLButtonElement>('admin_dash_save_beta_settings_btn').addEventListener('click', async () => {
+    try {
+      await run_admin_operation({
+        action: 'save_beta_access_and_apk_settings',
+        is_invite_only_beta_enabled: get_required_element<HTMLInputElement>('admin_dash_invite_only_checkbox').checked,
+        apk_download_url: get_required_element<HTMLInputElement>('admin_dash_apk_url_input').value.trim(),
+        apk_version_label: get_required_element<HTMLInputElement>('admin_dash_apk_version_input').value.trim(),
+        beta_contact_email: get_required_element<HTMLInputElement>('admin_dash_beta_email_input').value.trim(),
+        apk_sha256_checksum: get_required_element<HTMLInputElement>('admin_dash_apk_sha256_input').value.trim(),
+      });
+      callbacks.show_toast('Closed beta & APK settings saved');
+      await Promise.all([load_and_render_dashboard_data(), callbacks.refresh_main_app_state()]);
+    } catch (error) {
+      callbacks.show_toast(error instanceof Error ? error.message : 'Could not save beta settings.', true);
+    }
+  });
+
+  get_required_element<HTMLButtonElement>('admin_dash_copy_invite_btn').addEventListener('click', async () => {
+    const invite_textarea = get_required_element<HTMLTextAreaElement>('admin_dash_beta_invite_message');
+    try {
+      await navigator.clipboard.writeText(invite_textarea.value);
+      callbacks.show_toast('Approval message & APK link copied');
+    } catch {
+      invite_textarea.select();
+      callbacks.show_toast('Text selected — press Ctrl+C to copy');
+    }
+  });
+
   get_required_element<HTMLButtonElement>('admin_dash_clear_logs_btn').addEventListener('click', async () => {
     try {
       await run_admin_operation({ action: 'clear_system_logs' });
@@ -599,6 +704,40 @@ export function initialize_admin_dashboard_controller(
   // Delegated moderation & user/spot toggle actions inside dashboard
   backdrop.addEventListener('click', async (click_event) => {
     const target_element = click_event.target as HTMLElement;
+
+    const beta_req_button = target_element.closest<HTMLButtonElement>('[data-dash-beta-req-id]');
+    if (beta_req_button) {
+      const decision = beta_req_button.dataset.dashBetaDecision ?? '';
+      try {
+        const result = await run_admin_operation({
+          action: 'review_beta_access_request',
+          request_id: Number(beta_req_button.dataset.dashBetaReqId),
+          decision,
+        });
+        if (decision === 'approve' || decision === 'regenerate_apk_link') {
+          const apk_download_path = typeof result.apk_download_path === 'string' ? result.apk_download_path : '';
+          const requester_name = typeof result.requester_name === 'string' ? result.requester_name : 'Tester';
+          const mobile_number = typeof result.mobile_number === 'string' ? result.mobile_number : '';
+          const full_apk_url = `${window.location.origin}${apk_download_path}`;
+          const invite_message = [
+            `Hi ${requester_name}! Your PaCheck PH closed-beta access is approved.`,
+            `1) Download Android APK (private 14-day link): ${full_apk_url}`,
+            `2) Create your account using your approved mobile number (${mobile_number}) at ${window.location.origin}`,
+          ].join('\n');
+          get_required_element<HTMLElement>('admin_dash_beta_approval_heading').textContent =
+            `Invite ready for ${requester_name} (${mobile_number})`;
+          get_required_element<HTMLTextAreaElement>('admin_dash_beta_invite_message').value = invite_message;
+          get_required_element<HTMLDivElement>('admin_dash_beta_approval_callout').hidden = false;
+          callbacks.show_toast('Tester approved — copy & send their private APK link');
+        } else {
+          callbacks.show_toast(decision === 'reject' ? 'Beta request rejected' : 'Beta access revoked');
+        }
+        await load_and_render_dashboard_data();
+      } catch (error) {
+        callbacks.show_toast(error instanceof Error ? error.message : 'Could not update beta access request.', true);
+      }
+      return;
+    }
 
     const dispute_button = target_element.closest<HTMLButtonElement>('[data-dash-dispute-id]');
     if (dispute_button) {

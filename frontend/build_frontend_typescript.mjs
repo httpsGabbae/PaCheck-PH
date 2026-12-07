@@ -40,6 +40,7 @@ await esbuild.build({
 await esbuild.build({
   entryPoints: [
     path.join(frontend_directory, 'src/build_directions_links_and_mode_helpers.ts'),
+    path.join(frontend_directory, 'src/build_live_notification_feed.ts'),
     path.join(frontend_directory, 'src/mobile_bottom_sheet_and_modal_focus_controller.ts'),
   ],
   bundle: true,

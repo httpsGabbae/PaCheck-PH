@@ -51,7 +51,10 @@
           <button type="button" class="primary_accent_button compact_pill_button" id="landing_open_login_button">
             Sign in
           </button>
-          <button type="button" class="secondary_glass_button compact_pill_button" id="landing_open_register_button">
+          <button type="button" class="secondary_glass_button compact_pill_button" id="landing_open_request_access_button">
+            Request access
+          </button>
+          <button type="button" class="secondary_glass_button compact_pill_button" id="landing_open_register_button" hidden>
             Create account
           </button>
         </div>
@@ -110,6 +113,9 @@
             <button type="button" class="primary_accent_button hero_cta_button" id="landing_hero_primary_cta"
               data-open-auth-mode="register">
               Check a street
+            </button>
+            <button type="button" class="secondary_glass_button hero_secondary_link" id="landing_hero_apk_request_button">
+              Get Android Beta APK
             </button>
             <a href="#landing_how_it_works" class="secondary_glass_button hero_secondary_link">
               How it works
@@ -386,6 +392,7 @@
         <div class="landing_footer_col">
           <h3 class="landing_footer_heading">Account</h3>
           <button type="button" class="footer_action_link" id="footer_open_login_button">Sign in</button>
+          <button type="button" class="footer_action_link" id="footer_open_request_access_button">Request beta access &amp; APK</button>
           <button type="button" class="footer_action_link" id="footer_open_register_button">Create account</button>
         </div>
 
@@ -501,8 +508,54 @@
           </svg>
           <span id="toggle_workspace_panel_label">Hide</span>
         </button>
+
+        <button type="button" class="glass_icon_button notification_bell_button" id="open_notifications_button"
+          aria-label="Open notifications" aria-controls="notification_center_sheet" aria-expanded="false"
+          title="Live notifications">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"></path>
+            <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+          </svg>
+          <span class="notification_bell_badge" id="notification_bell_badge" hidden>0</span>
+        </button>
       </div>
     </header>
+
+    <!-- Live Notification Center Popover / Sheet (auto-updates without restart) -->
+    <div class="notification_center_backdrop" id="notification_center_backdrop" hidden>
+      <section class="notification_center_sheet" id="notification_center_sheet" role="dialog" aria-modal="true"
+        aria-labelledby="notification_center_heading">
+        <div class="notification_center_header">
+          <div class="inline_group">
+            <h2 class="dialog_title" id="notification_center_heading">Notifications</h2>
+            <span class="notification_live_pill" id="notification_live_status_pill">
+              <span class="meta_dot_live" aria-hidden="true"></span>
+              <span>Live</span>
+            </span>
+          </div>
+          <div class="inline_group">
+            <button type="button" class="quiet_text_button" id="mark_all_notifications_read_button">Mark all read</button>
+            <button type="button" class="quiet_text_button" id="close_notifications_button"
+              aria-label="Close notifications">Close</button>
+          </div>
+        </div>
+
+        <div class="notification_filter_row" role="tablist" aria-label="Filter notifications">
+          <button type="button" class="notification_filter_chip is_active" role="tab" aria-selected="true"
+            data-notification-filter="all">All</button>
+          <button type="button" class="notification_filter_chip" role="tab" aria-selected="false"
+            data-notification-filter="close_pin">Close pins</button>
+          <button type="button" class="notification_filter_chip" role="tab" aria-selected="false"
+            data-notification-filter="reward">Rewards</button>
+          <button type="button" class="notification_filter_chip" role="tab" aria-selected="false"
+            data-notification-filter="more">Clips &amp; more</button>
+        </div>
+
+        <div class="notification_location_status_row" id="notification_location_status_row"></div>
+        <div class="notification_center_list" id="notification_center_list" aria-live="polite"></div>
+      </section>
+    </div>
 
     <!-- Quiet Safety Banner (shown only during curfew or typhoon pause) -->
     <div class="floating_safety_pill" id="safety_alert_ribbon" hidden role="status"></div>
@@ -1275,6 +1328,19 @@
                     <button type="button" class="mini_seg_btn" data-settings-map-layer="satellite">Satellite</button>
                   </div>
                 </div>
+
+                <div class="settings_list_row" id="settings_android_apk_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">Android Beta App (APK)</strong>
+                    <p class="settings_row_hint" id="settings_android_apk_hint">
+                      Direct Android APK for approved beta testers.
+                    </p>
+                  </div>
+                  <a href="/api/download_approved_beta_apk.php" class="secondary_outline_button compact_pill_button"
+                    id="settings_download_android_apk_link" rel="noopener">
+                    Download APK
+                  </a>
+                </div>
               </div>
             </section>
 
@@ -1595,10 +1661,73 @@
                   </div>
                 </div>
               </div>
+
+              <div class="admin_panel_box">
+                <div class="row_between wrap_group">
+                  <div>
+                    <strong class="settings_row_label">Closed beta &amp; Android APK distribution</strong>
+                    <p class="settings_row_hint">Gate new account signups to approved testers and configure your signed Android beta APK delivery.</p>
+                  </div>
+                  <span class="status_badge is_accent" id="admin_dash_beta_apk_source_pill">Checking APK source</span>
+                </div>
+
+                <div class="vertical_stack admin_beta_settings_form">
+                  <label class="consent_line">
+                    <input type="checkbox" id="admin_dash_invite_only_checkbox">
+                    <span><strong>Invite-only closed beta:</strong> block unapproved mobile numbers from registering until you approve them in Reports &amp; queue.</span>
+                  </label>
+
+                  <div class="admin_beta_inputs_grid">
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Android APK download URL (HTTPS — e.g. GitHub Release or R2; leave blank if uploaded to Railway private storage)</span>
+                      <input type="url" id="admin_dash_apk_url_input" class="clean_text_input"
+                        placeholder="https://github.com/.../releases/download/v1.0.0/pacheck-ph.apk">
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">APK version label</span>
+                      <input type="text" id="admin_dash_apk_version_input" class="clean_text_input" maxlength="40"
+                        placeholder="1.0.0-beta">
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Developer contact email (fallback for testers)</span>
+                      <input type="email" id="admin_dash_beta_email_input" class="clean_text_input" maxlength="120"
+                        placeholder="support@pacheck.ph">
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Optional APK SHA-256 checksum (64 hex chars)</span>
+                      <input type="text" id="admin_dash_apk_sha256_input" class="clean_text_input" maxlength="64"
+                        placeholder="Optional SHA-256 verification hash">
+                    </label>
+                  </div>
+
+                  <div class="row_between wrap_group">
+                    <p class="whisper_note" id="admin_dash_local_apk_note">
+                      Railway volume path: <code>/app/private_storage/beta_apk/pacheck-ph-beta.apk</code>
+                    </p>
+                    <button type="button" class="primary_accent_button compact_pill_button"
+                      id="admin_dash_save_beta_settings_btn">Save beta &amp; APK settings</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- PANE 2: REPORTS & MODERATION QUEUES -->
             <div class="admin_dash_pane" data-admin-dash-pane="reports" hidden>
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Beta access &amp; Android APK requests</strong>
+                <p class="settings_row_hint">Approve close testers to allowlist their 09XXXXXXXXX number and generate a personal 14-day APK download link.</p>
+                <div class="admin_beta_approval_callout" id="admin_dash_beta_approval_callout" hidden>
+                  <div class="row_between wrap_group">
+                    <strong class="row_title" id="admin_dash_beta_approval_heading">Approval invite ready to send</strong>
+                    <button type="button" class="primary_accent_button compact_pill_button" id="admin_dash_copy_invite_btn">
+                      Copy message &amp; APK link
+                    </button>
+                  </div>
+                  <textarea id="admin_dash_beta_invite_message" class="clean_text_input admin_invite_textarea" rows="4" readonly></textarea>
+                </div>
+                <div class="admin_rows_stack" id="admin_dash_beta_access_list"></div>
+              </div>
+
               <div class="admin_panel_box">
                 <strong class="settings_row_label">Disputed clip reports</strong>
                 <p class="settings_row_hint">Uphold the Scout payout or refund the Check Pass back to the requester.</p>
@@ -1802,6 +1931,11 @@
         Create account
       </button>
 
+      <button type="button" class="quiet_text_button full_button auth_request_access_btn"
+        id="auth_open_request_access_button">
+        Need permission? Request beta account &amp; Android APK
+      </button>
+
       <details class="quiet_disclosure" id="auth_forgot_password_help">
         <summary class="disclosure_summary">Need password help?</summary>
         <p class="whisper_note disclosure_body">
@@ -1809,6 +1943,71 @@
           Settings menu after signing in.
         </p>
       </details>
+    </div>
+  </div>
+
+  <!-- REQUEST BETA ACCOUNT & ANDROID APK MODAL -->
+  <div class="dialog_backdrop auth_dialog_backdrop" id="beta_access_request_overlay" hidden>
+    <div class="auth_modal_card" role="dialog" aria-modal="true" aria-labelledby="beta_request_modal_heading">
+      <div class="row_between">
+        <span class="status_badge is_accent">Closed Beta · Android APK</span>
+        <button type="button" class="quiet_text_button" id="close_beta_request_modal_button" aria-label="Close request access dialog">
+          Close
+        </button>
+      </div>
+
+      <div class="auth_modal_header_copy">
+        <h2 class="auth_modal_title" id="beta_request_modal_heading">Request beta access &amp; Android APK</h2>
+        <p class="secondary_text" id="beta_request_modal_subheading">
+          PaCheck PH is in small-group closed testing. Ask the developer for permission to activate your mobile number and receive the private Android APK link.
+        </p>
+      </div>
+
+      <form id="beta_access_request_form" class="vertical_stack auth_modal_form">
+        <div class="morph_field_group">
+          <input type="text" id="beta_request_name_input" class="morph_field_input" placeholder=" " maxlength="60"
+            autocomplete="name" required>
+          <label class="morph_field_label" for="beta_request_name_input">Your name</label>
+        </div>
+
+        <div class="morph_field_group">
+          <input type="text" id="beta_request_mobile_input" class="morph_field_input" placeholder=" " maxlength="11"
+            inputmode="numeric" autocomplete="tel-national" required>
+          <label class="morph_field_label" for="beta_request_mobile_input">PH mobile number (09XXXXXXXXX)</label>
+        </div>
+
+        <div class="morph_field_group">
+          <input type="email" id="beta_request_email_input" class="morph_field_input" placeholder=" " maxlength="120"
+            autocomplete="email" required>
+          <label class="morph_field_label" for="beta_request_email_input">Email address</label>
+        </div>
+
+        <div class="morph_field_group">
+          <input type="text" id="beta_request_note_input" class="morph_field_input" placeholder=" " maxlength="240">
+          <label class="morph_field_label" for="beta_request_note_input">Short note (optional — e.g. Android model / how we know each other)</label>
+        </div>
+
+        <label class="consent_line">
+          <input type="checkbox" id="beta_request_privacy_checkbox">
+          <span>I consent to PaCheck PH storing my name, mobile number, and email strictly to review this closed-beta request and send Android APK instructions under the
+            <a href="/privacy.html" target="_blank" rel="noopener" class="inline_legal_link">Privacy Policy</a> (rejected requests are auto-deleted after 30 days).</span>
+        </label>
+
+        <p class="auth_inline_error_banner" id="beta_request_error_banner" role="alert" hidden></p>
+        <p class="beta_request_success_banner" id="beta_request_success_banner" role="status" hidden></p>
+
+        <button type="submit" class="primary_accent_button full_button auth_submit_btn_lg" id="beta_request_submit_button">
+          Send access request
+        </button>
+      </form>
+
+      <div class="beta_request_direct_contact">
+        <span class="whisper_note">Already approved?</span>
+        <button type="button" class="inline_legal_link" id="beta_request_go_register_button">Create your account</button>
+        <span class="whisper_note">·</span>
+        <a href="mailto:support@pacheck.ph?subject=PaCheck%20PH%20Beta%20Access%20%26%20Android%20APK"
+          class="inline_legal_link" id="beta_request_mailto_link">Email developer directly</a>
+      </div>
     </div>
   </div>
 
@@ -1918,6 +2117,31 @@
       <button type="button" class="primary_accent_button full_button" id="shared_sighting_primary_cta">
         Sign in to check or request
       </button>
+    </div>
+  </div>
+
+  <!-- PROMINENT FOREGROUND LOCATION DISCLOSURE MODAL (RA 10173 / Mobile Browser Consent) -->
+  <div class="dialog_backdrop" id="foreground_location_disclosure_overlay" hidden>
+    <div class="dialog_card location_disclosure_card" role="dialog" aria-modal="true"
+      aria-labelledby="foreground_location_disclosure_heading">
+      <div class="row_between">
+        <span class="status_badge is_live">Foreground location only</span>
+        <button type="button" class="quiet_text_button" id="dismiss_location_disclosure_button">Not now</button>
+      </div>
+      <h2 class="dialog_title" id="foreground_location_disclosure_heading">Use your live location automatically?</h2>
+      <p class="secondary_text">
+        PaCheck PH uses your location data only while this page is open to center the map on where you are and alert
+        you in the notification bell when open street check pins are nearby.
+      </p>
+      <p class="whisper_note">
+        Your location is never tracked in the background and does not turn Scout Radar On Duty automatically. You can
+        still browse the map without enabling GPS.
+      </p>
+      <div class="inline_group wrap_group location_disclosure_actions">
+        <button type="button" class="primary_accent_button full_button" id="accept_location_disclosure_button">
+          Allow automatic location
+        </button>
+      </div>
     </div>
   </div>
 

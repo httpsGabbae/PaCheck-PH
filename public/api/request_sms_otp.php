@@ -63,6 +63,15 @@ if ($existing_user && (int)$existing_user['is_account_suspended'] === 1) {
 if ($existing_user && (int)$existing_user['is_admin'] === 1) {
     send_json_response(['error' => 'Administrator accounts must sign in using a password on the web console.'], 403);
 }
+if (
+    !$existing_user
+    && is_invite_only_beta_gate_enabled($database_connection)
+    && !is_mobile_number_approved_for_beta_access($database_connection, $normalized_local_mobile)
+) {
+    send_json_response([
+        'error' => 'PaCheck PH is in closed beta. Request access on the website so your mobile number can be approved first.',
+    ], 403);
+}
 
 $challenge_purpose = $existing_user ? 'login' : 'register';
 $six_digit_otp_code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);

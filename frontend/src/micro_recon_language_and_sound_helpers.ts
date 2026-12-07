@@ -43,6 +43,9 @@ export interface UiCopyDictionary {
   popup_suggest_spot: string;
   popup_checking_safety: string;
   popup_pass_disclosure: string;
+  notifications_title: string;
+  notifications_mark_all_read: string;
+  notifications_empty: string;
   tag_labels: Record<ReconTag, string>;
 }
 
@@ -77,6 +80,9 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     popup_suggest_spot: 'Suggest spot',
     popup_checking_safety: 'Checking public street safety...',
     popup_pass_disclosure: '1 pass · auto-refunds in 15m if unclaimed · Muted, faces blurred, outdoor-only, 24h delete',
+    notifications_title: 'Notifications',
+    notifications_mark_all_read: 'Mark all read',
+    notifications_empty: 'No live updates yet. Nearby open pins, ready clips, and reward updates appear here automatically.',
     tag_labels: {
       queue_length: 'Queue',
       street_flood_level: 'Flood',
@@ -116,6 +122,9 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
     popup_suggest_spot: 'I-suggest',
     popup_checking_safety: 'Sinusuri ang kaligtasan ng kalye...',
     popup_pass_disclosure: '1 pass · balik-pass sa 15m kung walang kumuha · Walang tunog, blurred mukha, outdoor lang, 24h delete',
+    notifications_title: 'Mga abiso',
+    notifications_mark_all_read: 'Markahang nabasa',
+    notifications_empty: 'Wala pang bagong update. Kusang lalabas dito ang malapit na open pins, handang clips, at mga premyo.',
     tag_labels: {
       queue_length: 'Pila',
       street_flood_level: 'Baha',
@@ -236,4 +245,45 @@ export function toggle_starred_spot_id(point_of_interest_id: number): number[] {
     : [point_of_interest_id, ...existing].slice(0, 5);
   window.localStorage.setItem('pcph_starred_spot_ids', JSON.stringify(next_list));
   return next_list;
+}
+
+export function load_foreground_location_disclosure_accepted(): boolean {
+  try {
+    return window.localStorage.getItem('pcph_foreground_location_disclosure_accepted') === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function save_foreground_location_disclosure_accepted(is_accepted: boolean): void {
+  try {
+    if (is_accepted) {
+      window.localStorage.setItem('pcph_foreground_location_disclosure_accepted', '1');
+    } else {
+      window.localStorage.removeItem('pcph_foreground_location_disclosure_accepted');
+    }
+  } catch {
+    // Ignore storage write errors in restricted browsing contexts.
+  }
+}
+
+export function load_read_notification_ids(): string[] {
+  try {
+    const raw_ids = window.localStorage.getItem('pcph_read_notification_ids');
+    const parsed_ids = raw_ids ? (JSON.parse(raw_ids) as unknown) : [];
+    return Array.isArray(parsed_ids)
+      ? parsed_ids.filter((item): item is string => typeof item === 'string').slice(-200)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function save_read_notification_ids(read_ids: Iterable<string>): void {
+  try {
+    const capped_ids = Array.from(read_ids).slice(-200);
+    window.localStorage.setItem('pcph_read_notification_ids', JSON.stringify(capped_ids));
+  } catch {
+    // Ignore storage write errors in restricted browsing contexts.
+  }
 }

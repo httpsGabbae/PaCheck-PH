@@ -4773,6 +4773,7 @@ body.is_panel_hidden .floating_sheet_panel {
   .floating_glass_nav_bar,
   .floating_search_shell,
   .floating_route_card,
+  .notification_center_sheet,
   .locate_me_button,
   .map_style_switcher,
   .district_pill,
@@ -5424,6 +5425,273 @@ body.view_mode_landing .sonner_toast_stack {
   bottom: 76px;
 }
 
+/* Top-Right Live Notification Bell + Slide-Down Notification Sheet */
+.notification_bell_button {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-card);
+  color: var(--ink-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.notification_bell_button:hover {
+  border-color: var(--border-strong);
+}
+
+.notification_bell_button.is_open {
+  background: var(--accent-tint);
+  border-color: var(--color-emerald);
+  color: var(--color-emerald-ink);
+}
+
+.notification_bell_button.has_new_alert svg {
+  animation: pcphBellWiggle 0.55s ease;
+}
+
+@keyframes pcphBellWiggle {
+  0%, 100% { transform: rotate(0deg); }
+  20% { transform: rotate(-14deg); }
+  45% { transform: rotate(12deg); }
+  70% { transform: rotate(-7deg); }
+}
+
+.notification_bell_badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--color-zone-restricted);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--surface-card);
+}
+
+.locate_me_button.is_tracking_live {
+  border-color: var(--color-emerald);
+  background: var(--accent-tint);
+  color: var(--color-emerald-ink);
+}
+
+.notification_center_backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 640;
+  background: rgba(17, 21, 19, 0.28);
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-start;
+  padding: 82px 16px 16px;
+}
+
+.notification_center_sheet {
+  width: min(390px, calc(100vw - 20px));
+  max-height: min(74dvh, 560px);
+  border-radius: 20px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.notification_center_header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 14px 14px 10px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.notification_live_pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-tint);
+  color: var(--color-emerald-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.notification_filter_row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.notification_filter_row::-webkit-scrollbar {
+  display: none;
+}
+
+.notification_filter_chip {
+  flex-shrink: 0;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notification_filter_chip.is_active {
+  background: var(--color-emerald);
+  border-color: var(--color-emerald);
+  color: #FFFFFF;
+}
+
+.notification_location_status_row {
+  padding: 8px 14px;
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border-hairline);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notification_center_list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notification_item_card {
+  width: 100%;
+  text-align: left;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--surface-card);
+  padding: 11px 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.notification_item_card:hover {
+  border-color: var(--border-strong);
+}
+
+.notification_item_card.is_unread {
+  background: var(--accent-tint);
+  border-color: var(--accent-ring);
+}
+
+.notification_cat_dot {
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  background: var(--color-emerald);
+}
+
+.notification_cat_dot.is_reward {
+  background: var(--color-zone-private);
+}
+
+.notification_cat_dot.is_safety {
+  background: var(--color-zone-restricted);
+}
+
+.notification_item_body {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.notification_item_top_row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.notification_item_title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink-primary);
+  line-height: 1.3;
+}
+
+.notification_item_meta {
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-emerald-ink);
+}
+
+.notification_item_detail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+}
+
+.notification_empty_state {
+  padding: 24px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+
+.location_disclosure_card {
+  gap: 10px;
+}
+
+.location_disclosure_actions {
+  margin-top: 4px;
+}
+
+@media (max-width: 860px) {
+  .notification_bell_button {
+    width: 36px;
+    height: 36px;
+  }
+
+  .notification_center_backdrop {
+    justify-content: center;
+    padding: calc(max(10px, env(safe-area-inset-top)) + 60px) 10px calc(82px + env(safe-area-inset-bottom));
+  }
+
+  .notification_center_sheet {
+    width: 100%;
+    max-height: 100%;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
@@ -5433,6 +5701,7 @@ body.view_mode_landing .sonner_toast_stack {
   .hero_real_pin_ripple,
   .landing_explore_cue svg,
   .you_are_here_pulse,
+  .notification_bell_button.has_new_alert svg,
   .pin_skeleton_bar {
     animation: none;
   }
@@ -5448,3 +5717,70 @@ body.view_mode_landing .sonner_toast_stack {
     transition: opacity 150ms ease;
   }
 }
+
+.auth_request_access_btn {
+  margin-top: 8px;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--brand-emerald);
+}
+
+.beta_request_success_banner {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(6, 132, 87, 0.12);
+  border: 1px solid rgba(6, 132, 87, 0.35);
+  color: var(--brand-emerald);
+  font-size: 0.88rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.beta_request_direct_contact {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 0.84rem;
+}
+
+.admin_beta_settings_form {
+  margin-top: 12px;
+  gap: 12px;
+}
+
+.admin_beta_inputs_grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.vertical_stack_tight {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.admin_beta_approval_callout {
+  margin: 10px 0 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(6, 132, 87, 0.35);
+  background: rgba(6, 132, 87, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin_invite_textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  resize: vertical;
+}
+

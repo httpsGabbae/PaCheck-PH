@@ -74,6 +74,15 @@ if ($auth_action === 'register') {
         send_json_response(['error' => 'That mobile number is already registered. Sign in instead.'], 409);
     }
 
+    if (
+        is_invite_only_beta_gate_enabled($database_connection)
+        && !is_mobile_number_approved_for_beta_access($database_connection, $mobile_number)
+    ) {
+        send_json_response([
+            'error' => 'PaCheck PH is in closed beta. Use Request access on the website so the developer can approve your mobile number first.',
+        ], 403);
+    }
+
     // Phase-1 Zero-Money Beta grants 3 free non-withdrawable Check Passes on signup.
     $starting_beta_passes = 3;
     $database_connection->exec('BEGIN IMMEDIATE');

@@ -78,6 +78,24 @@ $pending_load_redemption_count = (int)$database_connection->query("
     WHERE redemption_type = 'prepaid_mobile_load' AND fulfillment_status = 'pending'
 ")->fetchColumn();
 
+$pending_beta_access_request_count = (int)$database_connection->query("
+    SELECT COUNT(*) FROM beta_access_requests
+    WHERE request_status = 'pending'
+")->fetchColumn();
+
+$beta_access_requests_list = $database_connection->query("
+    SELECT request_id, requester_name, mobile_number, email_address, request_note,
+           request_status, apk_token_expires_at, apk_download_count, admin_note,
+           created_at, reviewed_at
+    FROM beta_access_requests
+    ORDER BY
+        CASE request_status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END ASC,
+        request_id DESC
+    LIMIT 60
+")->fetchAll();
+
+$beta_apk_config = get_beta_access_and_apk_config($database_connection);
+
 // 4. POIs & Gemini/Mapbox Restricted Zones summary
 $poi_summary = $database_connection->query("
     SELECT
@@ -373,6 +391,7 @@ send_json_response([
         'pending_topup_count' => (int)($topup_summary['pending_topup_count'] ?? 0),
         'pending_spot_suggestion_count' => $pending_spot_suggestion_count,
         'pending_load_redemption_count' => $pending_load_redemption_count,
+        'pending_beta_access_request_count' => $pending_beta_access_request_count,
         'total_passes_in_circulation' => (int)($user_summary['total_passes_in_circulation'] ?? 0),
         'total_reward_points_in_circulation' => (int)($user_summary['total_reward_points_in_circulation'] ?? 0),
         'available_voucher_count' => (int)($voucher_summary['available_voucher_count'] ?? 0),
@@ -397,6 +416,17 @@ send_json_response([
         'pending_load_redemptions' => $pending_load_redemptions,
         'pending_restricted_area_appeals' => $pending_restricted_area_appeals,
         'flagged_community_updates' => $flagged_community_updates,
+        'beta_access_requests' => $beta_access_requests_list,
+    ],
+    'beta_apk_config' => [
+        'is_invite_only_beta_enabled' => $beta_apk_config['is_invite_only_beta_enabled'],
+        'beta_contact_email' => $beta_apk_config['beta_contact_email'],
+        'apk_download_url' => $beta_apk_config['apk_download_url'],
+        'apk_version_label' => $beta_apk_config['apk_version_label'],
+        'apk_sha256_checksum' => $beta_apk_config['apk_sha256_checksum'],
+        'local_apk_exists' => $beta_apk_config['local_apk_exists'],
+        'local_apk_size_mb' => $beta_apk_config['local_apk_size_mb'],
+        'apk_available' => $beta_apk_config['apk_available'],
     ],
     'coverage_gap_analytics' => $coverage_gap_analytics,
     'transaction_reconciliation' => [

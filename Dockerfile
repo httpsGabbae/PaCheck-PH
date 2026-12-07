@@ -61,7 +61,7 @@ COPY shared /app/shared
 
 RUN sed -i 's/\r$//' /app/scripts/start_pacheck_ph_production_container.sh \
     && chmod +x /app/scripts/start_pacheck_ph_production_container.sh \
-    && mkdir -p /app/private_storage/blurred_recon_videos /app/private_storage/raw_uploads_temp \
+    && mkdir -p /app/private_storage/blurred_recon_videos /app/private_storage/raw_uploads_temp /app/private_storage/beta_apk \
     && chown -R www-data:www-data /app/private_storage
 
 RUN php -r "foreach (['pdo_sqlite','curl','mbstring','fileinfo','openssl','session','json'] as \$extension_name) { if (!extension_loaded(\$extension_name)) { fwrite(STDERR, 'Missing PHP extension: ' . \$extension_name . PHP_EOL); exit(1); } }" \
