@@ -1428,44 +1428,64 @@ html.is_restoring_app_session #main_app_workspace {
 }
 
 .leaflet-control-zoom {
-  border: none !important;
+  border: 1px solid var(--border-hairline) !important;
   border-radius: 14px !important;
   overflow: hidden;
   box-shadow: var(--shadow-glass) !important;
-  margin-top: 86px !important;
-  margin-left: 16px !important;
+  margin: 0 16px 28px 0 !important;
 }
 
 .leaflet-control-zoom a {
+  width: 40px !important;
+  height: 36px !important;
+  line-height: 36px !important;
   background: var(--surface-glass-strong) !important;
   color: var(--ink-primary) !important;
   border-color: var(--border-hairline) !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
 }
 
-/* Unified Floating Glass Top Nav Bar (Desktop) */
+.leaflet-bottom.leaflet-right {
+  transition: right 280ms var(--ease-drawer);
+}
+
+/* Two-Island Floating Top Navigation (Desktop Map-First) */
 .floating_glass_nav_bar {
   position: fixed;
   top: 16px;
   left: 16px;
   right: 16px;
   z-index: 500;
-  height: 58px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: var(--surface-glass);
-  backdrop-filter: blur(24px) saturate(175%);
-  -webkit-backdrop-filter: blur(24px) saturate(175%);
-  box-shadow: var(--shadow-glass);
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.nav_left_search_island {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  width: min(468px, calc(100vw - 380px));
+  min-width: 280px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-glass-strong);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: var(--shadow-glass);
 }
 
 .nav_brand_lockup {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding-right: 4px;
+  padding-right: 2px;
   flex-shrink: 0;
 }
 
@@ -1481,24 +1501,24 @@ html.is_restoring_app_session #main_app_workspace {
 .floating_search_shell {
   position: relative;
   flex: 1;
-  max-width: 440px;
+  min-width: 0;
   display: flex;
   align-items: center;
 }
 
 .search_icon_svg {
   position: absolute;
-  left: 13px;
+  left: 12px;
   color: var(--ink-muted);
   pointer-events: none;
 }
 
 .floating_search_input {
   width: 100%;
-  height: 40px;
-  padding: 0 14px 0 38px;
+  height: 38px;
+  padding: 0 14px 0 36px;
   border-radius: 999px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid transparent;
   background: var(--surface-subtle);
   color: var(--ink-primary);
   font-size: 13.5px;
@@ -1568,10 +1588,19 @@ html.is_restoring_app_session #main_app_workspace {
 }
 
 .nav_right_cluster {
+  pointer-events: auto;
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  height: 52px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-glass-strong);
+  border: 1px solid var(--border-hairline);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: var(--shadow-glass);
   flex-shrink: 0;
 }
 
@@ -1885,46 +1914,81 @@ body.is_picking_route_origin .full_bleed_map {
   cursor: crosshair !important;
 }
 
-/* Floating Map Tools (Bottom-left Desktop) */
+/* Floating Right-Edge Map Controls Stack (Desktop Bottom-Right above Zoom) */
 .floating_map_tools {
   position: fixed;
-  left: 16px;
-  bottom: 16px;
+  right: 16px;
+  bottom: 112px;
+  left: auto;
   z-index: 410;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: 8px;
-  max-width: calc(100vw - 426px);
   pointer-events: none;
+  transition: right 280ms var(--ease-drawer);
 }
 
 .floating_map_tools > * {
   pointer-events: auto;
 }
 
+.map_tools_primary_row {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.sr_only_map_tool_label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .locate_me_button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 38px;
-  padding: 0 14px;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
   border-radius: 999px;
-  border: none;
+  border: 1px solid var(--border-hairline);
   background: var(--surface-glass-strong);
   backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
   box-shadow: var(--shadow-glass);
   color: var(--ink-primary);
-  font-size: 13px;
-  font-weight: 600;
   cursor: pointer;
+  transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.locate_me_button:hover,
+.mobile_zone_legend_toggle:hover {
+  background: var(--surface-card);
+  border-color: var(--border-strong);
+}
+
+.locate_me_button:active,
+.mobile_zone_legend_toggle:active {
+  transform: scale(0.95);
 }
 
 .map_style_switcher {
   display: inline-flex;
+  flex-direction: column;
   padding: 3px;
+  gap: 3px;
   border-radius: 999px;
+  border: 1px solid var(--border-hairline);
   background: var(--surface-glass-strong);
   backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
@@ -1932,15 +1996,18 @@ body.is_picking_route_origin .full_bleed_map {
 }
 
 .map_style_btn {
-  height: 32px;
-  padding: 0 12px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
   border: none;
   border-radius: 999px;
   background: transparent;
   color: var(--ink-secondary);
-  font-size: 12.5px;
-  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .map_style_btn.is_active {
@@ -1948,26 +2015,44 @@ body.is_picking_route_origin .full_bleed_map {
   color: #FFFFFF;
 }
 
-.mobile_zone_legend_toggle,
-.mobile_quick_scout_pill,
-.mobile_starred_quick_button {
-  display: none;
+.mobile_zone_legend_toggle {
+  display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 38px;
-  padding: 0 11px;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
   border-radius: 999px;
-  border: none;
+  border: 1px solid var(--border-hairline);
   background: var(--surface-glass-strong);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--shadow-glass);
   color: var(--ink-primary);
-  font-size: 12px;
-  font-weight: 600;
   cursor: pointer;
-  white-space: nowrap;
   flex-shrink: 0;
+  transition: transform 120ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.zones_swatch_stack {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.mobile_quick_scout_pill,
+.mobile_starred_quick_button {
+  display: none !important;
+}
+
+@media (min-width: 861px) {
+  body.view_mode_app:not(.is_panel_hidden) .floating_map_tools {
+    right: 424px;
+  }
+
+  body.view_mode_app:not(.is_panel_hidden) .leaflet-bottom.leaflet-right {
+    right: 408px;
+  }
 }
 
 .mobile_quick_scout_pill.is_on_duty {
@@ -2031,19 +2116,33 @@ body.is_picking_route_origin .full_bleed_map {
 }
 
 .restricted_legend_pill {
-  display: inline-flex;
-  align-items: center;
+  display: none;
+  position: absolute;
+  right: 52px;
+  bottom: 0;
+  z-index: 520;
+  flex-direction: column;
+  align-items: flex-start;
   gap: 7px;
-  height: 38px;
-  padding: 0 12px;
-  border-radius: 999px;
-  background: var(--surface-glass-strong);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  box-shadow: var(--shadow-glass);
+  padding: 10px 13px;
+  border-radius: 14px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-modal);
   font-size: 12px;
   font-weight: 600;
   color: var(--ink-secondary);
+  white-space: nowrap;
+}
+
+.restricted_legend_pill.is_mobile_open {
+  display: flex;
+}
+
+.legend_entry_row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .requestable_legend_swatch {
@@ -2081,9 +2180,7 @@ body.is_picking_route_origin .full_bleed_map {
 }
 
 .floating_district_bar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  display: none !important;
 }
 
 .district_pill {
@@ -2170,6 +2267,38 @@ body.is_panel_hidden .floating_sheet_panel {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+
+.sheet_mobile_balance_row {
+  display: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-subtle);
+  flex-shrink: 0;
+}
+
+.sheet_balance_chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet_balance_chip strong {
+  color: var(--ink-primary);
+  font-weight: 700;
+}
+
+.sheet_balance_chip.is_points strong {
+  color: var(--color-emerald-ink);
 }
 
 .segmented_control_track {
@@ -4249,13 +4378,27 @@ body.is_panel_hidden .floating_sheet_panel {
 }
 
 .map_popup_card {
-  padding: 14px;
+  padding: 13px 14px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-height: min(62dvh, 430px);
+  gap: 9px;
+  max-height: min(60dvh, 410px);
   overflow-y: auto;
   overscroll-behavior: contain;
+}
+
+.map_popup_card.is_compact_preview {
+  padding: 11px 13px;
+  gap: 7px;
+}
+
+.map_popup_card.is_blocked_zone {
+  border-left: 3.5px solid var(--color-zone-restricted);
+  border-radius: 14px;
+}
+
+.map_popup_card.is_blocked_zone.is_private {
+  border-left-color: var(--color-zone-private);
 }
 
 .map_popup_header_block {
@@ -4573,14 +4716,15 @@ body.is_panel_hidden .floating_sheet_panel {
 .sonner_toast_stack {
   position: fixed;
   left: 50%;
-  bottom: 20px;
+  top: 80px;
+  bottom: auto;
   transform: translateX(-50%);
   z-index: 1400;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  max-width: min(360px, calc(100vw - 24px));
+  max-width: min(380px, calc(100vw - 24px));
   pointer-events: none;
 }
 
@@ -4793,16 +4937,34 @@ body.is_panel_hidden .floating_sheet_panel {
     bottom: auto;
     left: 10px;
     right: 10px;
-    height: 52px;
-    padding: 0 8px;
-    justify-content: flex-start;
+    height: 50px;
+    padding: 0 6px 0 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border-hairline);
+    box-shadow: var(--shadow-glass);
+    justify-content: space-between;
     gap: 6px;
     background: var(--surface-glass-strong);
+    pointer-events: auto;
+  }
+
+  .nav_left_search_island {
+    flex: 1;
+    min-width: 0;
+    width: auto;
+    height: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    gap: 6px;
   }
 
   .floating_glass_nav_bar .hamburger_trigger_button,
   .floating_glass_nav_bar .mobile_search_toggle_button,
-  .floating_glass_nav_bar .glass_pill_toggle_button {
+  .floating_glass_nav_bar .glass_pill_toggle_button,
+  .floating_glass_nav_bar .account_pill_group,
+  .floating_glass_nav_bar .admin_dashboard_nav_pill {
     display: none;
   }
 
@@ -4833,18 +4995,19 @@ body.is_panel_hidden .floating_sheet_panel {
   }
 
   .floating_search_shell .search_icon_svg {
-    left: 11px;
+    left: 10px;
   }
 
   .floating_search_input {
-    height: 38px;
-    padding: 0 12px 0 33px;
+    height: 36px;
+    padding: 0 10px 0 31px;
     font-size: 16px;
+    background: transparent;
   }
 
   .floating_search_shell .search_results_dropdown {
     position: fixed;
-    top: calc(max(10px, env(safe-area-inset-top)) + 58px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 56px);
     bottom: auto;
     left: 10px;
     right: 10px;
@@ -4853,127 +5016,60 @@ body.is_panel_hidden .floating_sheet_panel {
 
   .nav_right_cluster {
     margin-left: 0;
-    gap: 5px;
+    height: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    gap: 4px;
   }
 
-  .account_pill_group {
-    height: 36px;
-    padding: 0 9px;
-    gap: 6px;
+  .sheet_mobile_balance_row {
+    display: flex;
   }
 
-  .metric_unit {
-    font-size: 11px;
-  }
-
-  /* Compact Single-Row Scrollable Map Tools right beneath Top Search Header */
+  /* Clean Right-Edge Thumb-Reachable Map Icons on Mobile */
   .floating_map_tools {
-    top: calc(max(10px, env(safe-area-inset-top)) + 60px);
-    bottom: auto;
-    left: 10px;
-    right: 10px;
+    top: auto;
+    bottom: calc(92px + env(safe-area-inset-bottom));
+    left: auto;
+    right: 12px;
     max-width: none;
-    gap: 6px;
+    gap: 8px;
   }
 
   .map_tools_primary_row {
-    flex-wrap: nowrap;
-    width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 6px;
-    padding: 2px 1px;
-  }
-
-  .map_tools_primary_row::-webkit-scrollbar {
-    display: none;
-  }
-
-  .locate_me_button,
-  .map_style_switcher,
-  .mobile_zone_legend_toggle,
-  .mobile_quick_scout_pill,
-  .mobile_starred_quick_button {
-    flex-shrink: 0;
-    height: 38px;
-  }
-
-  .locate_me_button {
-    padding: 0 11px;
-    font-size: 12px;
-    gap: 5px;
-  }
-
-  .map_style_btn {
-    height: 32px;
-    padding: 0 10px;
-    font-size: 12px;
-  }
-
-  .mobile_zone_legend_toggle,
-  .mobile_quick_scout_pill,
-  .mobile_starred_quick_button {
-    display: inline-flex;
-  }
-
-  .mobile_starred_quick_popover {
-    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    overflow: visible;
+    padding: 0;
   }
 
   .restricted_legend_pill {
     display: none;
+    right: 52px;
+    bottom: 0;
+    left: auto;
+    top: auto;
   }
 
   .restricted_legend_pill.is_mobile_open {
-    display: inline-flex;
-    position: absolute;
-    top: 44px;
-    left: 0;
-    right: auto;
-    z-index: 520;
-    width: fit-content;
-    max-width: calc(100vw - 20px);
-    height: 36px;
-    border: 1px solid var(--border-strong);
-  }
-
-  .floating_district_bar {
     display: flex;
-    flex-wrap: nowrap;
-    width: 100%;
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-bottom: 2px;
-  }
-
-  .floating_district_bar::-webkit-scrollbar {
-    display: none;
-  }
-
-  .district_pill {
-    flex-shrink: 0;
-    height: 32px;
   }
 
   .leaflet-control-zoom {
-    margin-top: calc(max(10px, env(safe-area-inset-top)) + 114px) !important;
-    margin-left: 10px !important;
-  }
-
-  .leaflet-control-zoom a {
-    width: 34px !important;
-    height: 34px !important;
-    line-height: 34px !important;
+    display: none !important;
   }
 
   .floating_safety_pill {
-    top: calc(max(10px, env(safe-area-inset-top)) + 110px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 58px);
     font-size: 12px;
     padding: 7px 14px;
   }
 
   .floating_route_card {
-    top: calc(max(10px, env(safe-area-inset-top)) + 108px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 58px);
     left: 10px;
     right: 10px;
     width: auto;
@@ -5286,25 +5382,28 @@ body.is_panel_hidden .floating_sheet_panel {
   }
 
   .sonner_toast_stack {
-    left: 10px;
-    right: 10px;
+    left: 12px;
+    right: 12px;
+    top: calc(max(10px, env(safe-area-inset-top)) + 58px);
+    bottom: auto;
     transform: none;
-    align-items: stretch;
-    bottom: calc(82px + env(safe-area-inset-bottom));
+    align-items: center;
     max-width: none;
   }
 
   /* Mapbox / OSM attribution stays visible and unobstructed at all times per Mapbox Terms of Service */
   .leaflet-bottom.leaflet-right {
     bottom: calc(76px + env(safe-area-inset-bottom));
-    right: 10px;
+    left: 10px;
+    right: auto;
     z-index: 415;
   }
 
   body.view_mode_app:not(.is_panel_hidden) .leaflet-bottom.leaflet-right {
-    top: calc(max(10px, env(safe-area-inset-top)) + 112px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 64px);
     bottom: auto;
-    right: 10px;
+    left: 10px;
+    right: auto;
   }
 
   .leaflet-control-attribution {
@@ -5422,7 +5521,8 @@ body.is_panel_hidden .floating_sheet_panel {
 }
 
 body.view_mode_landing .sonner_toast_stack {
-  bottom: 76px;
+  top: 80px;
+  bottom: auto;
 }
 
 /* Top-Right Live Notification Bell + Slide-Down Notification Sheet */

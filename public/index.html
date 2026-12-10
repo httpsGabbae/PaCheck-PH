@@ -419,50 +419,52 @@
     <div id="metro_manila_leaflet_map" class="full_bleed_map is_street_layer"
       aria-label="Philippines live public spots map"></div>
 
-    <!-- Unified Floating Glass Nav Bar (Top bar on Desktop & compact Top Search Bar on Mobile) -->
+    <!-- Floating Map-First Top Navigation (Two Clean Islands on Desktop, Single Search Pill on Mobile) -->
     <header id="floating_glass_nav_bar" class="floating_glass_nav_bar" aria-label="Primary navigation">
-      <button type="button" class="glass_icon_button hamburger_trigger_button" id="open_settings_drawer_button"
-        aria-label="Open settings menu" aria-controls="settings_glass_drawer" aria-expanded="false">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
-          stroke-linecap="round" aria-hidden="true">
-          <line x1="4" y1="7" x2="20" y2="7"></line>
-          <line x1="4" y1="12" x2="20" y2="12"></line>
-          <line x1="4" y1="17" x2="20" y2="17"></line>
-        </svg>
-      </button>
+      <div class="nav_left_search_island">
+        <button type="button" class="glass_icon_button hamburger_trigger_button" id="open_settings_drawer_button"
+          aria-label="Open settings menu" aria-controls="settings_glass_drawer" aria-expanded="false">
+          <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+            stroke-linecap="round" aria-hidden="true">
+            <line x1="4" y1="7" x2="20" y2="7"></line>
+            <line x1="4" y1="12" x2="20" y2="12"></line>
+            <line x1="4" y1="17" x2="20" y2="17"></line>
+          </svg>
+        </button>
 
-      <div class="nav_brand_lockup">
-        <picture>
-          <source media="(max-width: 860px)" srcset="/web_assets/pacheck_ph_pin_mark.png">
-          <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
-            class="nav_brand_logo_img brand_logo_theme_reactive"
-            data-logo-light="/web_assets/pacheck_ph_logo_light_surface.png"
-            data-logo-dark="/web_assets/pacheck_ph_logo_dark_surface.png"
-            width="94" height="30" decoding="async">
-        </picture>
-      </div>
+        <div class="nav_brand_lockup">
+          <picture>
+            <source media="(max-width: 860px)" srcset="/web_assets/pacheck_ph_pin_mark.png">
+            <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH"
+              class="nav_brand_logo_img brand_logo_theme_reactive"
+              data-logo-light="/web_assets/pacheck_ph_logo_light_surface.png"
+              data-logo-dark="/web_assets/pacheck_ph_logo_dark_surface.png"
+              width="94" height="30" decoding="async">
+          </picture>
+        </div>
 
-      <!-- Mobile Search Icon Toggle -->
-      <button type="button" class="glass_icon_button mobile_search_toggle_button" id="mobile_search_toggle_button"
-        aria-label="Search Philippine places" aria-expanded="false">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
-          aria-hidden="true">
-          <circle cx="11" cy="11" r="7"></circle>
-          <path d="m20 20-3.5-3.5"></path>
-        </svg>
-      </button>
+        <!-- Mobile Search Icon Toggle -->
+        <button type="button" class="glass_icon_button mobile_search_toggle_button" id="mobile_search_toggle_button"
+          aria-label="Search Philippine places" aria-expanded="false">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+            aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.5-3.5"></path>
+          </svg>
+        </button>
 
-      <!-- Nationwide PH Search Bar -->
-      <div class="floating_search_shell" id="floating_search_shell">
-        <svg class="search_icon_svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          stroke-width="2" aria-hidden="true">
-          <circle cx="11" cy="11" r="7"></circle>
-          <path d="m20 20-3.5-3.5"></path>
-        </svg>
-        <input type="search" id="spot_search_input" class="floating_search_input"
-          placeholder="Search any PH town, barangay, street, or bridge..."
-          aria-label="Search anywhere in the Philippines">
-        <div class="search_results_dropdown" id="search_results_dropdown" hidden></div>
+        <!-- Nationwide PH Search Bar -->
+        <div class="floating_search_shell" id="floating_search_shell">
+          <svg class="search_icon_svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+            stroke-width="2" aria-hidden="true">
+            <circle cx="11" cy="11" r="7"></circle>
+            <path d="m20 20-3.5-3.5"></path>
+          </svg>
+          <input type="search" id="spot_search_input" class="floating_search_input"
+            placeholder="Search any PH town, barangay, street, or bridge..."
+            aria-label="Search anywhere in the Philippines">
+          <div class="search_results_dropdown" id="search_results_dropdown" hidden></div>
+        </div>
       </div>
 
       <div class="nav_right_cluster">
@@ -500,13 +502,13 @@
         </button>
 
         <button type="button" class="glass_pill_toggle_button" id="toggle_workspace_panel_button"
-          aria-label="Toggle workspace panel" aria-expanded="true">
+          aria-label="Toggle workspace panel" aria-expanded="false">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
             aria-hidden="true">
             <rect x="3" y="4" width="18" height="16" rx="3"></rect>
             <line x1="15" y1="4" x2="15" y2="20"></line>
           </svg>
-          <span id="toggle_workspace_panel_label">Hide</span>
+          <span id="toggle_workspace_panel_label">Workspace</span>
         </button>
 
         <button type="button" class="glass_icon_button notification_bell_button" id="open_notifications_button"
@@ -615,35 +617,53 @@
       </div>
     </div>
 
-    <!-- Floating Map Controls (Bottom-left on Desktop, Compact Top Strip on Mobile) -->
+    <!-- Floating Right-Edge Map Controls Stack (Clean Vertical Stack on Desktop & Mobile) -->
     <div class="floating_map_tools">
-      <div class="inline_group wrap_group map_tools_primary_row">
-        <button type="button" class="locate_me_button" id="locate_me_button" title="Show where I am on the map"
+      <div class="map_tools_primary_row">
+        <button type="button" class="locate_me_button" id="locate_me_button" title="Center on my location"
           aria-label="Show where I am">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
             <circle cx="12" cy="12" r="8"></circle>
           </svg>
-          <span id="locate_me_label">Where am I</span>
+          <span id="locate_me_label" class="sr_only_map_tool_label">Where am I</span>
         </button>
 
         <div class="map_style_switcher" id="map_style_switcher" role="group" aria-label="Map layer">
-          <button type="button" class="map_style_btn is_active" data-map-layer="street">Street</button>
-          <button type="button" class="map_style_btn" data-map-layer="satellite">Satellite</button>
+          <button type="button" class="map_style_btn is_active" data-map-layer="street" title="Street map" aria-label="Street map">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
+              <line x1="9" y1="3" x2="9" y2="18"></line>
+              <line x1="15" y1="6" x2="15" y2="21"></line>
+            </svg>
+          </button>
+          <button type="button" class="map_style_btn" data-map-layer="satellite" title="Satellite map" aria-label="Satellite map">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <line x1="3.6" y1="9" x2="20.4" y2="9"></line>
+              <line x1="3.6" y1="15" x2="20.4" y2="15"></line>
+              <path d="M11.5 3a17 17 0 0 0 0 18"></path>
+              <path d="M12.5 3a17 17 0 0 1 0 18"></path>
+            </svg>
+          </button>
         </div>
 
         <button type="button" class="mobile_zone_legend_toggle" id="mobile_zone_legend_toggle_button"
-          aria-expanded="false" aria-controls="restricted_legend_pill" title="Show public, private, and restricted map zone legend">
-          <span class="requestable_legend_swatch is_mini" aria-hidden="true"></span>
-          <span class="private_legend_swatch is_mini" aria-hidden="true"></span>
-          <span class="restricted_legend_swatch is_mini" aria-hidden="true"></span>
-          <span id="mobile_zones_toggle_label">Zones</span>
+          aria-expanded="false" aria-controls="restricted_legend_pill" title="Map zones key" aria-label="Map zones key">
+          <span class="zones_swatch_stack" aria-hidden="true">
+            <span class="requestable_legend_swatch is_mini"></span>
+            <span class="private_legend_swatch is_mini"></span>
+            <span class="restricted_legend_swatch is_mini"></span>
+          </span>
+          <span id="mobile_zones_toggle_label" class="sr_only_map_tool_label">Zones</span>
         </button>
 
         <button type="button" class="mobile_quick_scout_pill" id="mobile_quick_scout_duty_button"
-          aria-pressed="false" title="Toggle Scout On-Duty Radar">
+          aria-pressed="false" title="Toggle Scout On-Duty Radar" hidden>
           <span class="duty_toggle_dot" aria-hidden="true"></span>
           <span id="mobile_quick_scout_duty_label">Scout</span>
         </button>
@@ -654,21 +674,24 @@
           <span id="mobile_starred_quick_count">0</span>
         </button>
 
-        <div class="restricted_legend_pill" id="restricted_legend_pill"
-          title="Unshaded clear areas are available public spots; orange marks private areas; red marks high-risk restricted areas">
-          <span class="requestable_legend_swatch" aria-hidden="true"></span>
-          <span id="legend_requestable_label">Clear · Available</span>
-          <span class="metric_divider" aria-hidden="true"></span>
-          <span class="private_legend_swatch" aria-hidden="true"></span>
-          <span id="legend_private_label">Private</span>
-          <span class="metric_divider" aria-hidden="true"></span>
-          <span class="restricted_legend_swatch" aria-hidden="true"></span>
-          <span id="legend_restricted_label">Restricted</span>
+        <div class="restricted_legend_pill" id="restricted_legend_pill" role="region" aria-label="Map zones legend">
+          <span class="legend_entry_row">
+            <span class="requestable_legend_swatch" aria-hidden="true"></span>
+            <span id="legend_requestable_label">Open public streets</span>
+          </span>
+          <span class="legend_entry_row">
+            <span class="private_legend_swatch" aria-hidden="true"></span>
+            <span id="legend_private_label">Residential · gated blocked</span>
+          </span>
+          <span class="legend_entry_row">
+            <span class="restricted_legend_swatch" aria-hidden="true"></span>
+            <span id="legend_restricted_label">Restricted · blocked</span>
+          </span>
         </div>
       </div>
       <div class="mobile_starred_quick_popover" id="mobile_starred_quick_popover" hidden role="region"
         aria-label="Starred spots"></div>
-      <div class="floating_district_bar" id="district_chip_strip" role="group" aria-label="Filter spots by district">
+      <div class="floating_district_bar" id="district_chip_strip" role="group" aria-label="Filter spots by district" hidden>
       </div>
     </div>
 
@@ -770,18 +793,27 @@
         </button>
       </div>
 
+      <div class="sheet_mobile_balance_row" id="sheet_mobile_balance_row" aria-label="Your passes and points">
+        <span class="sheet_balance_chip">
+          <strong id="sheet_pass_balance">0</strong>
+          <span>passes</span>
+        </span>
+        <span class="sheet_balance_chip is_points">
+          <strong id="sheet_points_balance">0</strong>
+          <span>pts</span>
+        </span>
+      </div>
+
       <div class="sheet_scroll_body">
         <!-- PANEL 1: CHECK A SPOT (REQUESTER) -->
         <section class="sheet_view_section" id="drawer_panel_requester">
           <div class="starred_spots_row" id="starred_spots_strip" hidden></div>
 
           <div class="step_block">
-            <label class="quiet_label" for="spot_dropdown_select" id="label_step_pick_spot">1. Tap any green available
-              area on the map</label>
+            <label class="quiet_label" for="spot_dropdown_select" id="label_step_pick_spot">1. Tap any open public road or street on the map</label>
             <select id="spot_dropdown_select" class="clean_select_input" hidden></select>
             <div class="selected_spot_details" id="selected_spot_card">
-              <p class="secondary_text">Green areas are available for 3-second street checks. Orange (private) and red
-                (restricted) areas are blocked.</p>
+              <p class="secondary_text">Tap any open public road or barangay street to request a 3-second clip. Gated subdivisions, private lots, and red restricted areas are blocked.</p>
             </div>
           </div>
 

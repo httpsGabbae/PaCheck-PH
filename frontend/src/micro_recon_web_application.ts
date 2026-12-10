@@ -197,7 +197,7 @@ const application_state: ApplicationState = {
   language: load_saved_language(),
   sound_alerts_enabled: load_sound_alerts_enabled(),
   browser_notifications_enabled: load_browser_notifications_enabled(),
-  is_workspace_panel_visible: true,
+  is_workspace_panel_visible: false,
   starred_spot_ids: load_starred_spot_ids(),
   authenticated: false,
   user: null,
@@ -724,7 +724,7 @@ function set_workspace_panel_visibility(is_visible: boolean): void {
   const toggle_button = get_element<HTMLButtonElement>('toggle_workspace_panel_button');
   const toggle_label = get_element<HTMLSpanElement>('toggle_workspace_panel_label');
   toggle_button.setAttribute('aria-expanded', String(is_visible));
-  toggle_label.textContent = is_visible ? 'Hide' : 'Panel';
+  toggle_label.textContent = is_visible ? 'Hide' : 'Workspace';
   sync_mobile_dock_and_quick_bars();
   if (is_visible) {
     window.requestAnimationFrame(position_segmented_thumb);
@@ -954,12 +954,13 @@ function ensure_workspace_leaflet_map_initialized(): LeafletNamespace.Map {
 
   const created_map = L.map('metro_manila_leaflet_map', {
     preferCanvas: true,
-    zoomControl: true,
+    zoomControl: false,
     minZoom: 6,
     maxZoom: 19,
     maxBounds: L.latLngBounds(PHILIPPINES_VIEWPORT_BOUNDS_PAIR[0], PHILIPPINES_VIEWPORT_BOUNDS_PAIR[1]),
     maxBoundsViscosity: 0.95,
   }).setView([14.6042, 121.015], 12);
+  L.control.zoom({ position: 'bottomright' }).addTo(created_map);
 
   light_street_tile_layer = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     ...PERFORMANCE_TILE_OPTIONS,
@@ -1781,106 +1782,22 @@ function create_responsive_leaflet_popup_options(): LeafletNamespace.PopupOption
   };
 }
 
-const POPUP_REQUEST_TAGS: ReconTag[] = [
-  'queue_length',
-  'street_flood_level',
-  'store_open_status',
-  'crowd_density',
-  'road_traffic',
-  'weather_power',
-];
-
-function build_quick_request_popup_controls_html(options: {
-  latitude: number;
-  longitude: number;
-  location_name: string;
-  point_of_interest_id?: number;
-  allow_suggest_spot?: boolean;
-  has_fresh_sighting?: boolean;
-}): string {
-  const copy = get_copy();
-  const current_note_value = get_element<HTMLInputElement>('requester_note_input').value;
-  const user_pass_balance = application_state.user?.check_pass_balance ?? 0;
-  const is_starred =
-    typeof options.point_of_interest_id === 'number' &&
-    application_state.starred_spot_ids.includes(options.point_of_interest_id);
-
-  const tag_buttons_html = POPUP_REQUEST_TAGS.map((tag_key) => {
-    const is_selected = application_state.selected_recon_tag === tag_key;
-    return `
-      <button type="button" class="map_popup_tag_btn ${is_selected ? 'is_selected' : ''}"
-        data-popup-tag="${tag_key}" aria-pressed="${String(is_selected)}">
-        ${escape_html(get_tag_label(tag_key))}
-      </button>
-    `;
-  }).join('');
-
-  const request_cta_label = options.has_fresh_sighting ? 'Request fresh angle · 1 pass' : copy.request_button;
-  const primary_action_html =
-    user_pass_balance <= 0
-      ? `<button type="button" class="primary_accent_button full_button map_popup_submit_btn" data-popup-buy-passes="true">
-           0 passes left · Buy passes
-         </button>`
-      : `<button type="button" class="primary_accent_button full_button map_popup_submit_btn" data-popup-submit-request="true">
-           ${escape_html(request_cta_label)}
-         </button>`;
-
-  const secondary_extra_button_html =
-    typeof options.point_of_interest_id === 'number'
-      ? `<button type="button" class="map_popup_action_btn" data-toggle-star-id="${options.point_of_interest_id}" data-popup-star-button="true">
-           ${is_starred ? '★ Starred' : '☆ Star'}
-         </button>`
-      : options.allow_suggest_spot
-      ? `<button type="button" class="map_popup_action_btn" data-popup-suggest-spot="true">
-           ${escape_html(copy.popup_suggest_spot)}
-         </button>`
-      : '';
-
-  return `
-    <div class="map_popup_request_section">
-      <span class="map_popup_section_label">${escape_html(copy.popup_what_to_see)}</span>
-      <div class="map_popup_tag_grid" role="group" aria-label="Request information type">
-        ${tag_buttons_html}
-      </div>
-      <input type="text" class="map_popup_note_input" data-popup-note-input="true" maxlength="120"
-        value="${escape_html(current_note_value)}" placeholder="${escape_html(copy.popup_note_placeholder)}"
-        aria-label="Optional filming note">
-      ${primary_action_html}
-      <p class="map_popup_disclosure_note">${escape_html(copy.popup_pass_disclosure)}</p>
-      <div class="map_popup_secondary_actions">
-        <button type="button" class="map_popup_action_btn" data-popup-open-panel="requester">
-          ${escape_html(copy.popup_open_panel)}
-        </button>
-        <button type="button" class="map_popup_action_btn"
-          data-route-lat="${options.latitude}"
-          data-route-lng="${options.longitude}"
-          data-route-name="${escape_html(options.location_name)}">
-          ${escape_html(copy.popup_directions)}
-        </button>
-        ${secondary_extra_button_html}
-      </div>
-    </div>
-  `;
-}
-
 function build_custom_pin_loading_popup_html(): string {
   const copy = get_copy();
   return `
-    <div class="map_popup_card">
+    <div class="map_popup_card is_compact_preview">
       <div class="pin_skeleton_shimmer" role="status" aria-live="polite">
-        <span class="status_badge">Verifying location</span>
+        <span class="status_badge">Checking spot</span>
         <p class="secondary_text" style="margin-top:4px;">${escape_html(copy.popup_checking_safety)}</p>
         <div class="pin_skeleton_bar"></div>
         <div class="pin_skeleton_bar is_short"></div>
       </div>
-      <button type="button" class="primary_accent_button full_button map_popup_submit_btn" disabled>
-        ${escape_html(copy.request_button)}
-      </button>
     </div>
   `;
 }
 
 function build_custom_pin_popup_html(custom_pin: CustomPinnedLocation): string {
+  const copy = get_copy();
   const verification_badge = custom_pin.verified_by?.includes('gemini')
     ? '<span class="status_badge is_accent">AI Verified</span>'
     : custom_pin.verified_by?.includes('nominatim') || custom_pin.verified_by?.includes('mapbox')
@@ -1891,25 +1808,29 @@ function build_custom_pin_popup_html(custom_pin: CustomPinnedLocation): string {
   const fresh_callout_html = fresh_sighting
     ? `<div class="fresh_sighting_callout">
          <strong>Checked ${Math.max(1, fresh_sighting.minutes_ago)}m ago · ${escape_html(fresh_sighting.scout_quick_verdict)}</strong>
-         <span>${escape_html(get_tag_label(fresh_sighting.recon_tag))} near ${escape_html(fresh_sighting.location_name)} — save a pass unless you need a fresh angle.</span>
+         <span>${escape_html(get_tag_label(fresh_sighting.recon_tag))} near ${escape_html(fresh_sighting.location_name)}</span>
        </div>`
     : '';
 
   return `
-    <div class="map_popup_card">
+    <div class="map_popup_card is_compact_preview">
       <div class="map_popup_header_block">
         <div class="map_popup_badge_row">${verification_badge}</div>
         <h3 class="map_popup_title">${escape_html(custom_pin.location_name)}</h3>
         <p class="map_popup_subtitle">${escape_html(custom_pin.district_label)}</p>
       </div>
       ${fresh_callout_html}
-      ${build_quick_request_popup_controls_html({
-        latitude: custom_pin.latitude,
-        longitude: custom_pin.longitude,
-        location_name: custom_pin.location_name,
-        allow_suggest_spot: true,
-        has_fresh_sighting: Boolean(fresh_sighting),
-      })}
+      <div class="map_popup_secondary_actions">
+        <button type="button" class="map_popup_action_btn"
+          data-route-lat="${custom_pin.latitude}"
+          data-route-lng="${custom_pin.longitude}"
+          data-route-name="${escape_html(custom_pin.location_name)}">
+          ${escape_html(copy.popup_directions)}
+        </button>
+        <button type="button" class="map_popup_action_btn" data-popup-suggest-spot="true">
+          ${escape_html(copy.popup_suggest_spot)}
+        </button>
+      </div>
     </div>
   `;
 }
@@ -1928,18 +1849,20 @@ function open_blocked_zone_popup_at_point(
   L.popup(create_responsive_leaflet_popup_options())
     .setLatLng([latitude, longitude])
     .setContent(
-      `<div class="map_popup_card">
-        <div>
-          <span class="status_badge ${is_private ? 'is_private_zone' : 'is_danger'}">${
-            is_private ? 'Private Location' : 'Restricted Area (High Risk)'
-          }</span>
-          <h3 class="map_popup_title" style="margin-top:6px;">${escape_html(zone_label)}</h3>
+      `<div class="map_popup_card is_blocked_zone ${is_private ? 'is_private' : 'is_restricted'}">
+        <div class="map_popup_header_block">
+          <div class="map_popup_badge_row">
+            <span class="status_badge ${is_private ? 'is_private_zone' : 'is_danger'}">${
+              is_private ? 'Private Location' : 'Restricted Area'
+            }</span>
+          </div>
+          <h3 class="map_popup_title" style="margin-top:4px;">${escape_html(zone_label)}</h3>
           <p class="map_popup_subtitle">${escape_html(reason_text)}</p>
         </div>
         <p class="whisper_note">${
           is_private
-            ? 'Private residential areas cannot be requested. Tap a clear public road or commercial area instead.'
-            : 'Requests are blocked inside high-risk restricted zones. Tap a clear public street outside this area.'
+            ? 'Gated subdivisions, private roads, and residential lots cannot be requested. Tap an open public street instead.'
+            : 'Requests are blocked inside restricted areas. Tap an open public street outside this boundary.'
         }</p>
       </div>`
     )
@@ -2037,10 +1960,6 @@ function render_restricted_zone_boxes(): void {
         zone.label,
         zone.reason
       );
-      show_sonner_toast(
-        `${zone.label} is a ${is_private ? 'private residential location' : 'high-risk restricted area'}.`,
-        true
-      );
     });
     zone_box.addTo(restricted_zone_layer_group as LeafletNamespace.LayerGroup);
   });
@@ -2090,7 +2009,6 @@ function show_dynamic_restricted_zone_box(
     L.DomEvent.stopPropagation(event);
     clear_selection_for_blocked_zone();
     open_blocked_zone_popup_at_point(event.latlng.lat, event.latlng.lng, zone_kind, zone_label, error_reason);
-    show_sonner_toast(error_reason, true);
   });
 
   const box_center = dynamic_restricted_box.getBounds().getCenter();
@@ -2126,10 +2044,6 @@ async function pin_custom_public_location(latitude: number, longitude: number, s
       blocking_zone.zone_kind ?? 'restricted',
       blocking_zone.label,
       blocking_zone.reason
-    );
-    show_sonner_toast(
-      `${blocking_zone.label} is a ${blocking_zone.zone_kind === 'private' ? 'private location' : 'high-risk restricted area'}. Tap a clear public road instead.`,
-      true
     );
     return;
   }
@@ -2233,7 +2147,9 @@ async function pin_custom_public_location(latitude: number, longitude: number, s
         );
       }
       render_selected_spot_details();
-      show_sonner_toast(verified.error, true);
+      if (verified.verified_by === 'service_unavailable') {
+        show_sonner_toast(verified.error, true);
+      }
       return;
     }
 
@@ -2255,6 +2171,11 @@ async function pin_custom_public_location(latitude: number, longitude: number, s
     get_element<HTMLInputElement>('suggest_spot_lng_input').value = String(verified.longitude);
 
     get_element<HTMLSelectElement>('spot_dropdown_select').value = '';
+    switch_active_workspace_tab('requester');
+    set_workspace_panel_visibility(true);
+    if (window.innerWidth <= 860) {
+      mobile_sheet_controller?.set_snap_state('half');
+    }
     render_selected_spot_details();
 
     if (custom_pin_marker) {
@@ -2640,7 +2561,6 @@ async function initialize_whole_map_restricted_vector_layer(): Promise<void> {
           readable_class,
           reason_text
         );
-        show_sonner_toast(reason_text, true);
       }
     });
 
@@ -2826,16 +2746,17 @@ function build_spot_popup_html(spot: ApprovedPointOfInterest, force_request_cont
            ${is_starred ? '★ Starred' : '☆ Star'}
          </button>
        </div>`
-    : build_quick_request_popup_controls_html({
-        latitude: spot.latitude,
-        longitude: spot.longitude,
-        location_name: spot.location_name,
-        point_of_interest_id: spot.point_of_interest_id,
-        has_fresh_sighting: is_fresh_sighting,
-      });
+    : `<div class="map_popup_secondary_actions">
+         <button type="button" class="map_popup_action_btn" data-route-lat="${spot.latitude}" data-route-lng="${spot.longitude}" data-route-name="${escape_html(spot.location_name)}">
+           Directions
+         </button>
+         <button type="button" class="map_popup_action_btn" data-toggle-star-id="${spot.point_of_interest_id}" data-popup-star-button="true">
+           ${is_starred ? '★ Starred' : '☆ Star'}
+         </button>
+       </div>`;
 
   return `
-    <div class="map_popup_card">
+    <div class="map_popup_card is_compact_preview">
       <div class="map_popup_header_block">
         <h3 class="map_popup_title">${escape_html(spot.location_name)}</h3>
         <p class="map_popup_subtitle">${escape_html(spot.district_label)} — ${escape_html(scout_summary)}</p>
@@ -2889,6 +2810,16 @@ function render_map_and_spot_dropdown(preserve_open_popup = false): void {
           L.DomEvent.stopPropagation(marker_click_event);
           clear_custom_pin_visuals();
           application_state.selected_poi_id = spot.point_of_interest_id;
+          const is_scout_active_click =
+            application_state.active_tab === 'scout' &&
+            (application_state.is_scout_on_duty || application_state.is_workspace_panel_visible);
+          if (!is_scout_active_click) {
+            switch_active_workspace_tab('requester');
+            set_workspace_panel_visibility(true);
+            if (window.innerWidth <= 860) {
+              mobile_sheet_controller?.set_snap_state('half');
+            }
+          }
           render_selected_spot_details();
           get_element<HTMLSelectElement>('spot_dropdown_select').value = String(spot.point_of_interest_id);
           pin_marker.setPopupContent(build_spot_popup_html(spot));
@@ -2993,7 +2924,14 @@ function render_selected_spot_details(): void {
       </div>
       ${fresh_block}
       ${custom_pin.ai_reason ? `<p class="whisper_note">${escape_html(custom_pin.ai_reason)}</p>` : ''}
-      <p class="whisper_note">${escape_html(custom_pin.exterior_vantage_note)}</p>
+      <div class="inline_group">
+        <button type="button" class="quiet_text_button"
+          data-route-lat="${custom_pin.latitude}"
+          data-route-lng="${custom_pin.longitude}"
+          data-route-name="${escape_html(custom_pin.location_name)}">
+          Directions
+        </button>
+      </div>
     `;
     submit_button.disabled = false;
     return;
@@ -3005,7 +2943,7 @@ function render_selected_spot_details(): void {
 
   if (!selected_spot) {
     details_box.innerHTML =
-      '<p class="secondary_text">Unshaded clear areas are available for 3-second street checks. Orange (private) and red (restricted) areas are blocked.</p>';
+      '<p class="secondary_text">Tap any open public road or barangay street to request a 3-second clip. Gated subdivisions, private lots, and red restricted areas are blocked.</p>';
     submit_button.disabled = true;
     return;
   }
@@ -3055,6 +2993,14 @@ function render_header_and_safety(): void {
   if (application_state.authenticated && application_state.user) {
     get_element<HTMLElement>('header_pass_balance').textContent = String(application_state.user.check_pass_balance);
     get_element<HTMLElement>('header_points_balance').textContent = String(application_state.user.earned_reward_points);
+    const sheet_pass_balance = document.getElementById('sheet_pass_balance');
+    if (sheet_pass_balance) {
+      sheet_pass_balance.textContent = String(application_state.user.check_pass_balance);
+    }
+    const sheet_points_balance = document.getElementById('sheet_points_balance');
+    if (sheet_points_balance) {
+      sheet_points_balance.textContent = String(application_state.user.earned_reward_points);
+    }
     get_element<HTMLElement>('rewards_pass_stat').textContent = String(application_state.user.check_pass_balance);
     get_element<HTMLElement>('rewards_points_stat').textContent = String(application_state.user.earned_reward_points);
     admin_tab.hidden = !application_state.user.is_admin;
@@ -5800,12 +5746,14 @@ document.addEventListener('click', async (click_event) => {
   if (popup_reveal_request_button) {
     const spot_id = Number(popup_reveal_request_button.dataset.popupRevealRequest);
     const matched_spot = application_state.points_of_interest.find((spot) => spot.point_of_interest_id === spot_id);
-    const matched_marker = spot_markers_by_poi_id.get(spot_id);
-    if (matched_spot && matched_marker) {
+    if (matched_spot) {
       application_state.selected_poi_id = spot_id;
+      switch_active_workspace_tab('requester');
+      set_workspace_panel_visibility(true);
+      if (window.innerWidth <= 860) {
+        mobile_sheet_controller?.set_snap_state('half');
+      }
       render_selected_spot_details();
-      matched_marker.setPopupContent(build_spot_popup_html(matched_spot, true));
-      matched_marker.getPopup()?.update();
     }
     return;
   }
@@ -6240,7 +6188,8 @@ mobile_sheet_controller = initialize_mobile_bottom_sheet_controller(
 initialize_mobile_visual_viewport_keyboard_tracker();
 apply_visual_theme(application_state.theme_mode);
 set_active_map_layer(application_state.map_layer, false);
-set_workspace_panel_visibility(window.innerWidth > 860);
+// Open cleanly map-first on both desktop and mobile; panels slide in when tapping a spot, search, or tab.
+set_workspace_panel_visibility(false);
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

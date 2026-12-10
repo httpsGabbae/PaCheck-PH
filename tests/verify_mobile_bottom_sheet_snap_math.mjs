@@ -109,13 +109,12 @@ const built_styles_css = readFileSync(path.join(web_assets_dir, 'micro_recon_ful
 assert.ok(public_html.includes('interactive-widget=resizes-content'), 'Built index.html includes mobile keyboard resize viewport directive');
 assert.ok(public_html.includes('id="mobile_bottom_tab_dock"'), 'Built index.html includes 1-tap mobile bottom tab dock');
 assert.ok(public_html.includes('id="mobile_quick_status_bar"'), 'Built index.html includes mobile quick live status bar');
-assert.ok(public_html.includes('id="mobile_quick_scout_duty_button"'), 'Built index.html includes mobile quick Scout duty pill');
-assert.ok(public_html.includes('id="mobile_starred_quick_button"'), 'Built index.html includes mobile Starred spots shortcut');
-assert.ok(built_app_js.includes('build_quick_request_popup_controls_html'), 'Built JS includes quick-request map popup builder');
-assert.ok(built_app_js.includes('data-popup-tag'), 'Built JS renders request category buttons inside map popups');
-assert.ok(built_app_js.includes('data-popup-submit-request'), 'Built JS wires 1-tap clip request submit from map popups');
+assert.ok(public_html.includes('class="nav_left_search_island"'), 'Built index.html uses clean two-island desktop / single-pill mobile search bar');
+assert.ok(public_html.includes('id="sheet_mobile_balance_row"'), 'Built index.html shows mobile balances cleanly inside the workspace sheet');
+assert.ok(built_app_js.includes('is_compact_preview'), 'Built JS renders compact map pin preview cards without duplicating the full request form');
+assert.ok(built_app_js.includes('is_blocked_zone'), 'Built JS renders standalone inline blocked-zone map popups without duplicate toasts');
 assert.ok(built_app_js.includes('initialize_mobile_visual_viewport_keyboard_tracker'), 'Built JS initializes visualViewport keyboard tracker');
 assert.ok(built_styles_css.includes('.mobile_bottom_tab_dock'), 'Built CSS styles mobile bottom tab dock');
-assert.ok(built_styles_css.includes('.map_popup_tag_btn'), 'Built CSS styles quick-request popup category buttons');
+assert.ok(built_styles_css.includes('.nav_left_search_island'), 'Built CSS styles clean map-first floating search island');
 
 console.log('PASS: Mobile bottom sheet, keyboard inset, responsive map popup, and built artifact checks passed.');
