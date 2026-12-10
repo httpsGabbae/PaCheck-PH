@@ -298,12 +298,22 @@ function get_element<ElementType extends HTMLElement>(element_id: string): Eleme
 
 function show_sonner_toast(message_text: string, is_error = false): void {
   const toast_stack = get_element<HTMLDivElement>('sonner_toast_stack');
+  const normalized_message = message_text.trim();
+  // Replace any existing identical or active error toast so banners never stack over the map.
+  Array.from(toast_stack.children).forEach((existing_node) => {
+    const existing_el = existing_node as HTMLElement;
+    if (existing_el.dataset.toastText === normalized_message || (is_error && existing_el.classList.contains('is_error'))) {
+      existing_el.remove();
+    }
+  });
+
   const toast_item = document.createElement('div');
   toast_item.className = is_error ? 'sonner_toast_item is_error' : 'sonner_toast_item';
-  toast_item.innerHTML = `<span class="sonner_toast_dot" aria-hidden="true"></span><span>${escape_html(message_text)}</span>`;
+  toast_item.dataset.toastText = normalized_message;
+  toast_item.innerHTML = `<span class="sonner_toast_dot" aria-hidden="true"></span><span>${escape_html(normalized_message)}</span>`;
   toast_stack.appendChild(toast_item);
 
-  while (toast_stack.children.length > 3) {
+  while (toast_stack.children.length > 2) {
     toast_stack.removeChild(toast_stack.firstChild as ChildNode);
   }
 

@@ -16,7 +16,16 @@ function load_external_api_keys_config(): array
 
     $app_env_value = strtolower(trim((string)(getenv('PCPH_APP_ENV') ?: ($file_values['app_env'] ?? 'production'))));
     $admin_initial_password = trim((string)(getenv('PCPH_ADMIN_INITIAL_PASSWORD') ?: ($file_values['admin_initial_password'] ?? '')));
-    $gemini_env_key = trim((string)(getenv('PCPH_GEMINI_API_KEY') ?: getenv('SILIP_GEMINI_API_KEY') ?: ''));
+    $gemini_env_key = trim(
+        (string)(
+            getenv('PCPH_GEMINI_API_KEY')
+            ?: getenv('SILIP_GEMINI_API_KEY')
+            ?: getenv('GEMINI_API_KEY')
+            ?: getenv('GOOGLE_API_KEY')
+            ?: ''
+        ),
+        " \t\n\r\0\x0B\"'"
+    );
     $gemini_env_model = trim((string)(getenv('PCPH_GEMINI_MODEL') ?: getenv('SILIP_GEMINI_MODEL') ?: ''));
 
     // Default to 100% free OpenStreetMap street map + OpenFreeMap/Nominatim (no card or Mapbox account required).
@@ -535,8 +544,17 @@ function classify_philippines_spot_with_gemini_api(
     array $location_context,
     array $api_config
 ): ?array {
-    $gemini_api_key = trim((string)($api_config['gemini_api_key'] ?? ''));
+    $gemini_api_key = trim((string)($api_config['gemini_api_key'] ?? ''), " \t\n\r\0\x0B\"'");
     if ($gemini_api_key === '') {
+        $GLOBALS['pcph_last_gemini_failure_reason'] = 'missing_gemini_api_key';
+        if (isset($GLOBALS['database_connection']) && $GLOBALS['database_connection'] instanceof PDO && function_exists('record_system_error_or_event_log')) {
+            record_system_error_or_event_log(
+                $GLOBALS['database_connection'],
+                'error',
+                'location_safety_verifier',
+                'Gemini API key is missing on this server (set PCPH_GEMINI_API_KEY or GEMINI_API_KEY).'
+            );
+        }
         return null;
     }
 
@@ -601,8 +619,10 @@ function classify_philippines_spot_with_gemini_api(
     $models_to_try = array_values(array_unique(array_filter([
         (string)($api_config['gemini_model'] ?? 'gemini-flash-lite-latest'),
         (string)($api_config['gemini_fallback_model'] ?? 'gemini-3.1-flash-lite-preview'),
+        'gemini-3-flash-preview',
     ])));
 
+    $failure_notes = [];
     foreach ($models_to_try as $model_name) {
         $endpoint_url = sprintf(
             'https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s',
@@ -610,28 +630,49 @@ function classify_philippines_spot_with_gemini_api(
             urlencode($gemini_api_key)
         );
         $curl_handle = curl_init($endpoint_url);
-        configure_verified_https_curl($curl_handle, 6);
+        configure_verified_https_curl($curl_handle, 10);
         curl_setopt($curl_handle, CURLOPT_POST, true);
         curl_setopt($curl_handle, CURLOPT_HTTPHEADER, ['Content-Type: application/json']);
         curl_setopt($curl_handle, CURLOPT_POSTFIELDS, $request_body);
 
         $raw_response = curl_exec($curl_handle);
+        $curl_error = curl_error($curl_handle);
         $http_status = (int)curl_getinfo($curl_handle, CURLINFO_HTTP_CODE);
         curl_close($curl_handle);
 
         if ($raw_response === false || $http_status !== 200) {
+            $failure_notes[] = $http_status > 0
+                ? "{$model_name}:HTTP_{$http_status}"
+                : "{$model_name}:net_" . ($curl_error !== '' ? substr($curl_error, 0, 60) : 'timeout');
             continue;
         }
 
         $decoded_envelope = json_decode((string)$raw_response, true);
-        $candidate_text = (string)($decoded_envelope['candidates'][0]['content']['parts'][0]['text'] ?? '');
+        $response_parts = $decoded_envelope['candidates'][0]['content']['parts'] ?? [];
+        $candidate_text = '';
+        if (is_array($response_parts)) {
+            foreach ($response_parts as $part_item) {
+                if (!is_array($part_item) || !empty($part_item['thought'])) {
+                    continue;
+                }
+                $part_text = trim((string)($part_item['text'] ?? ''));
+                if ($part_text !== '') {
+                    $candidate_text = $part_text;
+                }
+            }
+        }
         if ($candidate_text === '') {
+            $failure_notes[] = "{$model_name}:empty_parts";
             continue;
         }
 
         $cleaned_json_text = trim(preg_replace('/^```json\s*|\s*```$/i', '', trim($candidate_text)) ?? $candidate_text);
         $verdict = json_decode($cleaned_json_text, true);
+        if (!is_array($verdict) && preg_match('/\{.*\}/s', $cleaned_json_text, $json_match)) {
+            $verdict = json_decode($json_match[0], true);
+        }
         if (!is_array($verdict) || !isset($verdict['allowed']) || !is_bool($verdict['allowed'])) {
+            $failure_notes[] = "{$model_name}:invalid_json";
             continue;
         }
 
@@ -649,6 +690,18 @@ function classify_philippines_spot_with_gemini_api(
             'suggested_radius_meters' => max(55, min(350, (int)($verdict['suggested_radius_meters'] ?? 95))),
             'model_used' => $model_name,
         ];
+    }
+
+    $combined_failure_summary = implode(', ', $failure_notes);
+    $GLOBALS['pcph_last_gemini_failure_reason'] = $combined_failure_summary !== '' ? $combined_failure_summary : 'gemini_all_models_failed';
+    if (isset($GLOBALS['database_connection']) && $GLOBALS['database_connection'] instanceof PDO && function_exists('record_system_error_or_event_log')) {
+        record_system_error_or_event_log(
+            $GLOBALS['database_connection'],
+            'error',
+            'location_safety_verifier',
+            'Gemini safety verifier failed across all fallback models.',
+            $combined_failure_summary
+        );
     }
 
     return null;
