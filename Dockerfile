@@ -43,7 +43,9 @@ RUN { \
         echo "session.cookie_lifetime = 604800"; \
     } > /usr/local/etc/php/conf.d/pacheck_ph_production.ini
 
-RUN a2enmod headers \
+RUN a2dismod mpm_event mpm_worker 2>/dev/null || true \
+    && rm -f /etc/apache2/mods-enabled/mpm_event.* /etc/apache2/mods-enabled/mpm_worker.* \
+    && a2enmod mpm_prefork headers \
     && { \
         echo "ServerTokens Prod"; \
         echo "ServerSignature Off"; \
@@ -55,7 +57,8 @@ RUN a2enmod headers \
         echo 'Header always set Permissions-Policy "microphone=(), payment=(), usb=()"'; \
         echo 'Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains" "expr=%{HTTP:X-Forwarded-Proto} == '\''https'\'' || %{HTTPS} == '\''on'\''"'; \
     } > /etc/apache2/conf-available/pacheck_ph_security.conf \
-    && a2enconf pacheck_ph_security
+    && a2enconf pacheck_ph_security \
+    && apache2ctl -t
 
 COPY database /app/database
 COPY public /app/public
