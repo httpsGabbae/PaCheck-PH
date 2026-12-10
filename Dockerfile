@@ -38,6 +38,9 @@ RUN { \
         echo "log_errors = On"; \
         echo "expose_php = Off"; \
         echo "date.timezone = Asia/Manila"; \
+        echo "session.save_path = \"/app/private_storage/php_sessions\""; \
+        echo "session.gc_maxlifetime = 604800"; \
+        echo "session.cookie_lifetime = 604800"; \
     } > /usr/local/etc/php/conf.d/pacheck_ph_production.ini
 
 RUN a2enmod headers \
@@ -61,7 +64,7 @@ COPY shared /app/shared
 
 RUN sed -i 's/\r$//' /app/scripts/start_pacheck_ph_production_container.sh \
     && chmod +x /app/scripts/start_pacheck_ph_production_container.sh \
-    && mkdir -p /app/private_storage/blurred_recon_videos /app/private_storage/raw_uploads_temp /app/private_storage/beta_apk /app/private_storage/openfreemap_tile_cache \
+    && mkdir -p /app/private_storage/blurred_recon_videos /app/private_storage/raw_uploads_temp /app/private_storage/beta_apk /app/private_storage/openfreemap_tile_cache /app/private_storage/php_sessions \
     && chown -R www-data:www-data /app/private_storage
 
 RUN php -r "foreach (['pdo_sqlite','curl','mbstring','fileinfo','openssl','session','json'] as \$extension_name) { if (!extension_loaded(\$extension_name)) { fwrite(STDERR, 'Missing PHP extension: ' . \$extension_name . PHP_EOL); exit(1); } }" \

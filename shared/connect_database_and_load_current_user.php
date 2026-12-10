@@ -78,6 +78,7 @@ if (!file_exists($sqlite_database_path)) {
 
 if (session_status() === PHP_SESSION_NONE && PHP_SAPI !== 'cli') {
     session_set_cookie_params([
+        'lifetime' => 604800,
         'httponly' => true,
         'samesite' => 'Lax',
         'secure' => is_https_request(),
