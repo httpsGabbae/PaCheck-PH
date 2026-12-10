@@ -5784,3 +5784,29 @@ body.view_mode_landing .sonner_toast_stack {
   resize: vertical;
 }
 
+.admin_password_input_row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.admin_password_input_row .clean_text_input {
+  flex: 1;
+  min-width: 0;
+}
+
+.admin_inline_pass_control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.admin_pass_number_input {
+  width: 78px;
+  min-height: 30px;
+  padding: 4px 8px;
+  font-size: 12px;
+  text-align: right;
+}
+

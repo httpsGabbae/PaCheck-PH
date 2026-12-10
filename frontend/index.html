@@ -1785,13 +1785,57 @@
             <!-- PANE 4: USERS, ACTIVE SPOTS & AI RESTRICTED ZONES -->
             <div class="admin_dash_pane" data-admin-dash-pane="users" hidden>
               <div class="admin_panel_box">
+                <div>
+                  <strong class="settings_row_label">Add user directly</strong>
+                  <p class="settings_row_hint">Create an account with a custom username (or 09XXXXXXXXX mobile), password, and starting Check Passes.</p>
+                </div>
+
+                <form id="admin_dash_create_user_form" class="vertical_stack admin_beta_settings_form">
+                  <div class="admin_beta_inputs_grid">
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Username or PH mobile</span>
+                      <input type="text" id="admin_dash_create_username_input" class="clean_text_input" maxlength="32"
+                        placeholder="e.g. juan_beta or 09171234567" autocomplete="off" required>
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Password (6–72 characters)</span>
+                      <div class="admin_password_input_row">
+                        <input type="password" id="admin_dash_create_password_input" class="clean_text_input" minlength="6"
+                          maxlength="72" placeholder="Set initial password" autocomplete="new-password" required>
+                        <button type="button" class="secondary_outline_button admin_compact_btn"
+                          id="admin_dash_toggle_create_password_btn">Show</button>
+                      </div>
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Display name (optional)</span>
+                      <input type="text" id="admin_dash_create_display_name_input" class="clean_text_input" maxlength="60"
+                        placeholder="Defaults to username if blank">
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Starting Check Passes (0–10000)</span>
+                      <input type="number" id="admin_dash_create_pass_count_input" class="clean_text_input" min="0"
+                        max="10000" step="1" value="3" required>
+                    </label>
+                  </div>
+
+                  <div class="row_between wrap_group">
+                    <p class="whisper_note">
+                      Active immediately (bypasses closed-beta waitlist). Starting passes are recorded in the account ledger.
+                    </p>
+                    <button type="submit" class="primary_accent_button compact_pill_button"
+                      id="admin_dash_create_user_submit_btn">Create user</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="admin_panel_box">
                 <div class="row_between wrap_group">
                   <div>
                     <strong class="settings_row_label">Registered accounts</strong>
-                    <p class="settings_row_hint">Review pass balances, Scout points, clips, disputes, and suspend abusive accounts.</p>
+                    <p class="settings_row_hint">Review and edit pass balances, inspect Scout points, clips, disputes, and suspend abusive accounts.</p>
                   </div>
                   <input type="search" id="admin_dash_user_search_input" class="clean_text_input admin_toolbar_search"
-                    placeholder="Search name or mobile...">
+                    placeholder="Search name, username, or mobile...">
                 </div>
 
                 <div class="admin_table_scroll">
@@ -1874,7 +1918,7 @@
       <div class="auth_modal_header_copy">
         <h2 class="auth_modal_title" id="auth_modal_heading">Sign in to PaCheck PH</h2>
         <p class="secondary_text" id="auth_modal_subheading">
-          Enter your Philippine mobile number to access the live street map.
+          Enter your Philippine mobile number or username to access the live street map.
         </p>
       </div>
 
@@ -1886,9 +1930,9 @@
         </div>
 
         <div class="morph_field_group">
-          <input type="text" id="auth_mobile_input" class="morph_field_input" placeholder=" " maxlength="11"
+          <input type="text" id="auth_mobile_input" class="morph_field_input" placeholder=" " maxlength="32"
             inputmode="text" autocomplete="username" required>
-          <label class="morph_field_label" for="auth_mobile_input">PH mobile number (09XXXXXXXXX)</label>
+          <label class="morph_field_label" id="auth_mobile_input_label" for="auth_mobile_input">Mobile number or username</label>
         </div>
 
         <div class="morph_field_group has_trailing_action">

@@ -34,15 +34,35 @@ $should_issue_mobile_tokens = ($client_type === 'android_mobile');
 require_valid_csrf_and_origin_for_post(true, false);
 
 $raw_login_identifier = trim((string)($request_data['mobile_number'] ?? ''));
-$is_fixed_admin_login = ($auth_action === 'login' && strtolower($raw_login_identifier) === 'admin');
-$mobile_number = $is_fixed_admin_login
-    ? 'admin'
-    : preg_replace('/\D+/', '', $raw_login_identifier);
+$digits_only_identifier = preg_replace('/\D+/', '', $raw_login_identifier);
+$is_mobile_number_format = preg_match('/^09\d{9}$/', $digits_only_identifier) === 1
+    && preg_match('/^[0-9\s\-()+]+$/', $raw_login_identifier) === 1;
+$normalized_lowercase_identifier = strtolower($raw_login_identifier);
+$is_fixed_admin_login = ($auth_action === 'login' && $normalized_lowercase_identifier === 'admin');
+$is_username_login = (
+    $auth_action === 'login'
+    && !$is_mobile_number_format
+    && preg_match('/^[a-z][a-z0-9._-]{2,31}$/', $normalized_lowercase_identifier) === 1
+);
+
+if ($is_fixed_admin_login) {
+    $mobile_number = 'admin';
+} elseif ($is_mobile_number_format) {
+    $mobile_number = $digits_only_identifier;
+} elseif ($is_username_login) {
+    $mobile_number = $normalized_lowercase_identifier;
+} else {
+    $mobile_number = $digits_only_identifier;
+}
+
 $raw_password = (string)($request_data['password'] ?? '');
 $device_fingerprint = substr(preg_replace('/[^a-zA-Z0-9_-]/', '', (string)($request_data['device_fingerprint'] ?? '')), 0, 64);
 
-if (!$is_fixed_admin_login && !preg_match('/^09\d{9}$/', $mobile_number)) {
+if ($auth_action === 'register' && !$is_mobile_number_format) {
     send_json_response(['error' => 'Enter a valid 11-digit Philippine mobile number starting with 09.'], 422);
+}
+if ($auth_action !== 'register' && !$is_fixed_admin_login && !$is_mobile_number_format && !$is_username_login) {
+    send_json_response(['error' => 'Enter a valid 11-digit Philippine mobile number (09XXXXXXXXX) or username.'], 422);
 }
 
 if (strlen($raw_password) < 6 || strlen($raw_password) > 72) {
@@ -163,7 +183,7 @@ $matched_user = $lookup_user_query->fetch();
 if (!$matched_user || !password_verify($raw_password, (string)$matched_user['password_hash'])) {
     record_sqlite_rate_limit_event($database_connection, $failed_login_account_bucket, 300);
     record_sqlite_rate_limit_event($database_connection, $failed_login_ip_bucket, 300);
-    send_json_response(['error' => 'Incorrect mobile number or password.'], 401);
+    send_json_response(['error' => 'Incorrect mobile number, username, or password.'], 401);
 }
 if ((int)$matched_user['is_account_suspended'] === 1) {
     send_json_response(['error' => 'This account is suspended pending a safety review.'], 403);

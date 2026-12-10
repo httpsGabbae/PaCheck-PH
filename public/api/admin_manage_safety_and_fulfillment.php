@@ -491,6 +491,191 @@ if ($admin_action === 'review_spot_suggestion') {
     send_json_response(['status' => $decision === 'approve' ? 'approved' : 'rejected', 'suggestion_id' => $suggestion_id]);
 }
 
+if ($admin_action === 'create_user_account') {
+    $raw_login_identifier = trim((string)($request_data['username'] ?? ''));
+    $raw_password = (string)($request_data['password'] ?? '');
+    $raw_display_name = trim((string)($request_data['display_name'] ?? ''));
+    $raw_pass_balance = $request_data['check_pass_balance'] ?? null;
+
+    $digits_only_identifier = preg_replace('/\D+/', '', $raw_login_identifier);
+    $is_mobile_number_format = preg_match('/^09\d{9}$/', $digits_only_identifier) === 1
+        && preg_match('/^[0-9\s\-()+]+$/', $raw_login_identifier) === 1;
+    $normalized_login_identifier = $is_mobile_number_format
+        ? $digits_only_identifier
+        : strtolower($raw_login_identifier);
+
+    $is_valid_username_format = preg_match('/^[a-z][a-z0-9._-]{2,31}$/', $normalized_login_identifier) === 1;
+    if (!$is_mobile_number_format && !$is_valid_username_format) {
+        send_json_response([
+            'error' => 'Username must be 3-32 characters starting with a letter (letters, numbers, ., _, -) or a valid 09XXXXXXXXX mobile number.',
+        ], 422);
+    }
+    if (
+        $normalized_login_identifier === 'admin'
+        || $normalized_login_identifier === 'deleted'
+        || str_starts_with($normalized_login_identifier, 'deleted_')
+    ) {
+        send_json_response(['error' => 'That username is reserved by the system. Choose another username.'], 422);
+    }
+
+    if (strlen($raw_password) < 6 || strlen($raw_password) > 72) {
+        send_json_response(['error' => 'Password must be between 6 and 72 characters long.'], 422);
+    }
+
+    $final_display_name = $raw_display_name !== '' ? $raw_display_name : $normalized_login_identifier;
+    if (mb_strlen($final_display_name) < 2 || mb_strlen($final_display_name) > 60) {
+        send_json_response(['error' => 'Display name must be between 2 and 60 characters.'], 422);
+    }
+
+    if (
+        $raw_pass_balance === null
+        || $raw_pass_balance === ''
+        || !is_numeric($raw_pass_balance)
+        || (int)$raw_pass_balance != (float)$raw_pass_balance
+    ) {
+        send_json_response(['error' => 'Enter a whole number for the Check Pass balance (0 to 10000).'], 422);
+    }
+    $starting_pass_balance = (int)$raw_pass_balance;
+    if ($starting_pass_balance < 0 || $starting_pass_balance > 10000) {
+        send_json_response(['error' => 'Check Pass balance must be between 0 and 10000.'], 422);
+    }
+
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $duplicate_lookup = $database_connection->prepare('SELECT user_id FROM user_accounts WHERE LOWER(mobile_number) = :login_identifier LIMIT 1');
+        $duplicate_lookup->execute([':login_identifier' => $normalized_login_identifier]);
+        if ($duplicate_lookup->fetch()) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'That username or mobile number already exists.'], 409);
+        }
+
+        $insert_user_query = $database_connection->prepare("
+            INSERT INTO user_accounts
+                (mobile_number, password_hash, display_name, check_pass_balance, earned_reward_points, is_admin, created_at)
+            VALUES
+                (:login_identifier, :password_hash, :display_name, :starting_pass_balance, 0, 0, :created_at)
+        ");
+        $insert_user_query->execute([
+            ':login_identifier' => $normalized_login_identifier,
+            ':password_hash' => password_hash($raw_password, PASSWORD_DEFAULT),
+            ':display_name' => $final_display_name,
+            ':starting_pass_balance' => $starting_pass_balance,
+            ':created_at' => $current_manila_time,
+        ]);
+        $created_user_id = (int)$database_connection->lastInsertId();
+
+        if ($starting_pass_balance > 0) {
+            $insert_ledger_query = $database_connection->prepare("
+                INSERT INTO account_activity_ledger
+                    (user_id, bucket_type, entry_type, amount_delta, external_payment_reference, created_at)
+                VALUES
+                    (:user_id, 'check_pass', 'beta_grant', :amount_delta, 'admin_create_user', :created_at)
+            ");
+            $insert_ledger_query->execute([
+                ':user_id' => $created_user_id,
+                ':amount_delta' => $starting_pass_balance,
+                ':created_at' => $current_manila_time,
+            ]);
+        }
+
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $create_user_error) {
+        if ($database_connection->inTransaction()) {
+            $database_connection->exec('ROLLBACK');
+        }
+        send_json_response(['error' => 'Could not create user account.'], 500);
+    }
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Admin created user {$final_display_name} ({$normalized_login_identifier}) with {$starting_pass_balance} passes",
+        "created_user_id={$created_user_id}"
+    );
+    send_json_response([
+        'status' => 'created',
+        'user_id' => $created_user_id,
+        'username' => $normalized_login_identifier,
+        'display_name' => $final_display_name,
+        'check_pass_balance' => $starting_pass_balance,
+    ], 201);
+}
+
+if ($admin_action === 'set_user_check_pass_balance') {
+    $target_user_id = (int)($request_data['target_user_id'] ?? 0);
+    $raw_pass_balance = $request_data['check_pass_balance'] ?? null;
+    if ($target_user_id <= 0) {
+        send_json_response(['error' => 'Provide a valid target user ID.'], 422);
+    }
+    if (
+        $raw_pass_balance === null
+        || $raw_pass_balance === ''
+        || !is_numeric($raw_pass_balance)
+        || (int)$raw_pass_balance != (float)$raw_pass_balance
+    ) {
+        send_json_response(['error' => 'Enter a whole number for the Check Pass balance (0 to 10000).'], 422);
+    }
+    $desired_pass_balance = (int)$raw_pass_balance;
+    if ($desired_pass_balance < 0 || $desired_pass_balance > 10000) {
+        send_json_response(['error' => 'Check Pass balance must be between 0 and 10000.'], 422);
+    }
+
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $lookup_target = $database_connection->prepare('SELECT user_id, display_name, mobile_number, check_pass_balance FROM user_accounts WHERE user_id = :user_id');
+        $lookup_target->execute([':user_id' => $target_user_id]);
+        $target_row = $lookup_target->fetch();
+        if (!$target_row) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'User account not found.'], 404);
+        }
+
+        $previous_pass_balance = (int)$target_row['check_pass_balance'];
+        $pass_balance_delta = $desired_pass_balance - $previous_pass_balance;
+
+        if ($pass_balance_delta !== 0) {
+            $database_connection->prepare('UPDATE user_accounts SET check_pass_balance = :new_balance WHERE user_id = :user_id')
+                ->execute([
+                    ':new_balance' => $desired_pass_balance,
+                    ':user_id' => $target_user_id,
+                ]);
+
+            $database_connection->prepare("
+                INSERT INTO account_activity_ledger
+                    (user_id, bucket_type, entry_type, amount_delta, external_payment_reference, created_at)
+                VALUES
+                    (:user_id, 'check_pass', 'beta_grant', :amount_delta, 'admin_set_pass_balance', :created_at)
+            ")->execute([
+                ':user_id' => $target_user_id,
+                ':amount_delta' => $pass_balance_delta,
+                ':created_at' => $current_manila_time,
+            ]);
+        }
+
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $balance_update_error) {
+        if ($database_connection->inTransaction()) {
+            $database_connection->exec('ROLLBACK');
+        }
+        send_json_response(['error' => 'Could not update Check Pass balance.'], 500);
+    }
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'admin_console',
+        "Admin set passes for {$target_row['display_name']} ({$target_row['mobile_number']}) from {$previous_pass_balance} to {$desired_pass_balance}",
+        "target_user_id={$target_user_id}"
+    );
+    send_json_response([
+        'status' => 'updated',
+        'target_user_id' => $target_user_id,
+        'previous_pass_balance' => $previous_pass_balance,
+        'check_pass_balance' => $desired_pass_balance,
+    ]);
+}
+
 if ($admin_action === 'toggle_user_suspension') {
     $target_user_id = (int)($request_data['target_user_id'] ?? 0);
     $should_suspend = !empty($request_data['is_suspended']) ? 1 : 0;

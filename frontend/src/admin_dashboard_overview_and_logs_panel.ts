@@ -494,7 +494,12 @@ export function initialize_admin_dashboard_controller(
                     <div class="whisper_note">${escape_admin_html(user.mobile_number)}</div>
                   </td>
                   <td>${status_badge}</td>
-                  <td class="admin_num_cell">${user.check_pass_balance}</td>
+                  <td class="admin_num_cell">
+                    <div class="admin_inline_pass_control">
+                      <input type="number" class="clean_text_input admin_pass_number_input" id="dash_user_pass_input_${user.user_id}" min="0" max="10000" step="1" value="${user.check_pass_balance}" aria-label="Check passes for ${escape_admin_html(user.display_name)}">
+                      <button type="button" class="secondary_outline_button admin_compact_btn" data-dash-set-passes-user-id="${user.user_id}">Set</button>
+                    </div>
+                  </td>
                   <td class="admin_num_cell">${user.earned_reward_points}</td>
                   <td class="admin_num_cell">${user.total_approved_clips} / ${user.dispute_count_last_30_days}</td>
                   <td class="admin_action_cell">${action_html}</td>
@@ -632,6 +637,57 @@ export function initialize_admin_dashboard_controller(
   get_required_element<HTMLInputElement>('admin_dash_user_search_input').addEventListener('input', (input_event) => {
     active_user_search_query = (input_event.currentTarget as HTMLInputElement).value;
     render_users_and_data_pane();
+  });
+
+  get_required_element<HTMLButtonElement>('admin_dash_toggle_create_password_btn').addEventListener('click', () => {
+    const password_input = get_required_element<HTMLInputElement>('admin_dash_create_password_input');
+    const toggle_btn = get_required_element<HTMLButtonElement>('admin_dash_toggle_create_password_btn');
+    const should_reveal = password_input.type === 'password';
+    password_input.type = should_reveal ? 'text' : 'password';
+    toggle_btn.textContent = should_reveal ? 'Hide' : 'Show';
+  });
+
+  get_required_element<HTMLFormElement>('admin_dash_create_user_form').addEventListener('submit', async (submit_event) => {
+    submit_event.preventDefault();
+    const username_input = get_required_element<HTMLInputElement>('admin_dash_create_username_input');
+    const password_input = get_required_element<HTMLInputElement>('admin_dash_create_password_input');
+    const display_name_input = get_required_element<HTMLInputElement>('admin_dash_create_display_name_input');
+    const pass_count_input = get_required_element<HTMLInputElement>('admin_dash_create_pass_count_input');
+    const submit_btn = get_required_element<HTMLButtonElement>('admin_dash_create_user_submit_btn');
+
+    const requested_username = username_input.value.trim();
+    const requested_password = password_input.value;
+    const requested_display_name = display_name_input.value.trim();
+    const requested_pass_balance = Number(pass_count_input.value);
+
+    if (!Number.isInteger(requested_pass_balance) || requested_pass_balance < 0 || requested_pass_balance > 10000) {
+      callbacks.show_toast('Enter a whole number of Check Passes between 0 and 10000.', true);
+      return;
+    }
+
+    submit_btn.disabled = true;
+    try {
+      const result = await run_admin_operation({
+        action: 'create_user_account',
+        username: requested_username,
+        password: requested_password,
+        display_name: requested_display_name,
+        check_pass_balance: requested_pass_balance,
+      });
+      const created_username = typeof result.username === 'string' ? result.username : requested_username;
+      username_input.value = '';
+      password_input.value = '';
+      password_input.type = 'password';
+      get_required_element<HTMLButtonElement>('admin_dash_toggle_create_password_btn').textContent = 'Show';
+      display_name_input.value = '';
+      pass_count_input.value = '3';
+      callbacks.show_toast(`User "${created_username}" created with ${requested_pass_balance} passes`);
+      await Promise.all([load_and_render_dashboard_data(), callbacks.refresh_main_app_state()]);
+    } catch (error) {
+      callbacks.show_toast(error instanceof Error ? error.message : 'Could not create user account.', true);
+    } finally {
+      submit_btn.disabled = false;
+    }
   });
 
   // Quick Safety Controls inside Overview
@@ -810,6 +866,32 @@ export function initialize_admin_dashboard_controller(
         await Promise.all([load_and_render_dashboard_data(), callbacks.refresh_main_app_state()]);
       } catch (error) {
         callbacks.show_toast(error instanceof Error ? error.message : 'Could not fulfill load payout.', true);
+      }
+      return;
+    }
+
+    const set_passes_button = target_element.closest<HTMLButtonElement>('[data-dash-set-passes-user-id]');
+    if (set_passes_button) {
+      const target_user_id = Number(set_passes_button.dataset.dashSetPassesUserId);
+      const pass_input = document.getElementById(`dash_user_pass_input_${target_user_id}`) as HTMLInputElement | null;
+      const desired_pass_balance = Number(pass_input?.value ?? '');
+      if (!Number.isInteger(desired_pass_balance) || desired_pass_balance < 0 || desired_pass_balance > 10000) {
+        callbacks.show_toast('Enter a whole number of Check Passes between 0 and 10000.', true);
+        return;
+      }
+      set_passes_button.disabled = true;
+      try {
+        await run_admin_operation({
+          action: 'set_user_check_pass_balance',
+          target_user_id,
+          check_pass_balance: desired_pass_balance,
+        });
+        callbacks.show_toast(`Check Passes updated to ${desired_pass_balance}`);
+        await Promise.all([load_and_render_dashboard_data(), callbacks.refresh_main_app_state()]);
+      } catch (error) {
+        callbacks.show_toast(error instanceof Error ? error.message : 'Could not update Check Pass balance.', true);
+      } finally {
+        set_passes_button.disabled = false;
       }
       return;
     }

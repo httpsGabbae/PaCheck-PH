@@ -36,12 +36,27 @@ function assert_check(bool $condition, string $label): void
     echo "PASS: {$label}\n";
 }
 
-$non_numeric_login = call_json_endpoint($server_base_url . '/api/register_or_login_user_account.php', 'POST', $cookie_file_path, [
+$invalid_format_login = call_json_endpoint($server_base_url . '/api/register_or_login_user_account.php', 'POST', $cookie_file_path, [
     'action' => 'login',
-    'mobile_number' => 'hello',
+    'mobile_number' => 'bad user!',
     'password' => 'Admin123',
 ]);
-assert_check($non_numeric_login['status'] === 422, 'Non-numeric non-admin login is rejected (422)');
+assert_check($invalid_format_login['status'] === 422, 'Invalid login identifier format is rejected (422)');
+
+$unknown_username_login = call_json_endpoint($server_base_url . '/api/register_or_login_user_account.php', 'POST', $cookie_file_path, [
+    'action' => 'login',
+    'mobile_number' => 'nonexistent_user',
+    'password' => 'Admin123',
+]);
+assert_check($unknown_username_login['status'] === 401, 'Unknown username login returns invalid credentials (401)');
+
+$register_username_attempt = call_json_endpoint($server_base_url . '/api/register_or_login_user_account.php', 'POST', $cookie_file_path, [
+    'action' => 'register',
+    'display_name' => 'Non Mobile Signup',
+    'mobile_number' => 'hello_user',
+    'password' => 'Pass1234',
+]);
+assert_check($register_username_attempt['status'] === 422, 'Self-registration still requires 09XXXXXXXXX mobile number (422)');
 
 $register_admin_attempt = call_json_endpoint($server_base_url . '/api/register_or_login_user_account.php', 'POST', $cookie_file_path, [
     'action' => 'register',

@@ -364,18 +364,11 @@ function apply_visual_theme(theme_mode: VisualThemeMode): void {
   refresh_whole_area_zone_appearance();
 }
 
-const FIXED_ADMIN_LOGIN_CREDENTIAL = 'admin';
-
 function sanitize_auth_mobile_or_admin_input(raw_input_value: string, is_register_mode: boolean): string {
-  const normalized_lowercase = raw_input_value.trim().toLowerCase();
-  if (
-    !is_register_mode &&
-    normalized_lowercase !== '' &&
-    FIXED_ADMIN_LOGIN_CREDENTIAL.startsWith(normalized_lowercase)
-  ) {
-    return normalized_lowercase;
+  if (is_register_mode) {
+    return raw_input_value.replace(/\D+/g, '').slice(0, 11);
   }
-  return raw_input_value.replace(/\D+/g, '').slice(0, 11);
+  return raw_input_value.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 32);
 }
 
 function set_auth_modal_mode(mode: 'login' | 'register'): void {
@@ -387,7 +380,7 @@ function set_auth_modal_mode(mode: 'login' | 'register'): void {
     : 'Sign in to PaCheck PH';
   get_element<HTMLParagraphElement>('auth_modal_subheading').textContent = is_register
     ? 'New pilot accounts start with 3 free Check Passes.'
-    : 'Enter your Philippine mobile number to open the map.';
+    : 'Enter your Philippine mobile number or username to open the map.';
   get_element<HTMLDivElement>('register_name_group').hidden = !is_register;
   get_element<HTMLDivElement>('register_confirm_password_group').hidden = !is_register;
   get_element<HTMLLabelElement>('register_terms_consent_row').hidden = !is_register;
@@ -396,9 +389,14 @@ function set_auth_modal_mode(mode: 'login' | 'register'): void {
   const display_name_input = get_element<HTMLInputElement>('auth_display_name_input');
   const confirm_password_input = get_element<HTMLInputElement>('auth_confirm_password_input');
   const auth_mobile_input = get_element<HTMLInputElement>('auth_mobile_input');
+  const auth_mobile_label = get_element<HTMLLabelElement>('auth_mobile_input_label');
   display_name_input.required = is_register;
   confirm_password_input.required = is_register;
   auth_mobile_input.inputMode = is_register ? 'numeric' : 'text';
+  auth_mobile_input.maxLength = is_register ? 11 : 32;
+  auth_mobile_label.textContent = is_register
+    ? 'PH mobile number (09XXXXXXXXX)'
+    : 'Mobile number or username';
   auth_mobile_input.value = sanitize_auth_mobile_or_admin_input(auth_mobile_input.value, is_register);
 
   get_element<HTMLInputElement>('auth_password_input').autocomplete = is_register
