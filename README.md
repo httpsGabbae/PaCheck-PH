@@ -1,6 +1,26 @@
-# PaCheck PH — Web Platform
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="frontend/static_assets/pacheck_ph_logo_dark_surface.png" />
+    <source media="(prefers-color-scheme: light)" srcset="frontend/static_assets/pacheck_ph_logo_light_surface.png" />
+    <img alt="PaCheck PH" src="frontend/static_assets/pacheck_ph_logo_light_surface.png" width="380" />
+  </picture>
+</p>
 
-**Real-time, privacy-first 3-second street checks across the Philippines.**
+<p align="center">
+  <em>Real-Time, Privacy-First 3-Second Street Checks Across the Philippines.</em>
+</p>
+
+<p align="center">
+  <img alt="Project PaCheck PH" src="https://img.shields.io/badge/project-PaCheck%20PH-068457?style=flat" />
+  <img alt="Platform Web and Mobile Web" src="https://img.shields.io/badge/platform-Web%20%26%20Mobile%20Web-2563EB?style=flat" />
+  <img alt="Region Philippines" src="https://img.shields.io/badge/region-Philippines-0EA5E9?style=flat" />
+  <img alt="Clips 3s Silent and Blurred" src="https://img.shields.io/badge/clips-3s%20Silent%20%26%20Blurred-10B981?style=flat" />
+  <img alt="Privacy 24h Auto-Delete" src="https://img.shields.io/badge/privacy-24h%20Auto--Delete-D97706?style=flat" />
+  <img alt="Unlock Window 15 Minutes" src="https://img.shields.io/badge/fresh%20unlock-15%20min%20window-7C3AED?style=flat" />
+  <img alt="Status Public Beta" src="https://img.shields.io/badge/status-Beta-111827?style=flat" />
+</p>
+
+---
 
 Before commuting, lining up, heading out during heavy rain, or traveling across town, people often want one simple answer: *What does that public street or entrance look like right now?* PaCheck PH connects people who need a quick live look at a public outdoor spot with nearby community Scouts who are already passing by — turning everyday foot traffic into instant, verified visual updates.
 
