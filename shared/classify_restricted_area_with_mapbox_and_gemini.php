@@ -19,9 +19,10 @@ function load_external_api_keys_config(): array
     $gemini_env_key = trim((string)(getenv('PCPH_GEMINI_API_KEY') ?: getenv('SILIP_GEMINI_API_KEY') ?: ''));
     $gemini_env_model = trim((string)(getenv('PCPH_GEMINI_MODEL') ?: getenv('SILIP_GEMINI_MODEL') ?: ''));
 
-    // Default to 100% free OpenStreetMap street map + Nominatim/Photon (no card or Mapbox account required).
+    // Default to 100% free OpenStreetMap street map + OpenFreeMap/Nominatim (no card or Mapbox account required).
     // Opt into Mapbox only when PCPH_USE_MAPBOX=1 is explicitly enabled.
-    $use_mapbox_env = trim((string)(getenv('PCPH_USE_MAPBOX') ?: ''));
+    $raw_use_mapbox_env = getenv('PCPH_USE_MAPBOX');
+    $use_mapbox_env = $raw_use_mapbox_env !== false ? trim((string)$raw_use_mapbox_env) : '';
     $use_mapbox = $use_mapbox_env !== ''
         ? in_array(strtolower($use_mapbox_env), ['1', 'true', 'yes'], true)
         : !empty($file_values['use_mapbox']);
@@ -547,30 +548,41 @@ function classify_philippines_spot_with_gemini_api(
         'barangay' => $location_context['barangay_name'] ?? '',
         'city_or_town' => $location_context['city_or_town_name'] ?? 'Philippines',
         'feature_type' => $location_context['feature_type'] ?? '',
+        'inside_residential_landuse' => !empty($location_context['inside_residential_landuse']),
+        'is_on_building_footprint' => !empty($location_context['is_on_building_footprint']),
+        'has_public_major_road_at_pin' => !empty($location_context['has_public_major_road_at_pin']),
+        'openfreemap_landuse' => array_slice($location_context['containing_landuse_classes'] ?? [], 0, 5),
+        'openfreemap_places' => array_slice($location_context['nearby_places'] ?? [], 0, 5),
+        'openfreemap_road_names' => array_slice($location_context['nearby_road_names'] ?? [], 0, 4),
         'mapbox_landuse' => array_slice($location_context['landuse_hits'] ?? [], 0, 5),
-        'mapbox_pois' => array_slice($location_context['nearby_pois'] ?? [], 0, 6),
-        'mapbox_roads' => array_slice($location_context['road_hits'] ?? [], 0, 4),
+        'nearby_pois' => array_slice($location_context['nearby_pois'] ?? [], 0, 8),
+        'nearby_roads' => array_slice($location_context['road_hits'] ?? [], 0, 6),
         'mapbox_buildings' => array_slice($location_context['building_hits'] ?? [], 0, 3),
     ], JSON_UNESCAPED_UNICODE);
 
     $classification_prompt =
         "You are the Philippine street-safety and privacy geofence classifier for PaCheck PH (PCPH, a crowdsourced 3-second silent outdoor public road check app).\n"
-        . "Given the exact Philippine GPS coordinate and Mapbox/map metadata below, decide whether a Scout may film a 3-second outdoor clip here.\n\n"
+        . "Given the exact Philippine GPS coordinate and map metadata below, decide whether a Scout may film a 3-second outdoor clip here.\n\n"
         . "CLASSIFICATION RULES:\n"
         . "1. RESTRICTED (allowed=false, zone_kind='restricted'):\n"
         . "   - Military/AFP/Navy/Air Force/Coast Guard camps, bases, and reservations (e.g. Villamor Air Base, Camp Aguinaldo, Camp Crame, Fort Bonifacio military zone, Sangley Point, Camp Lapu-Lapu, Fort Magsaysay)\n"
-        . "   - Police stations, PNP camps, jails, prisons, correctional facilities\n"
+        . "   - Police stations, PNP camps/headquarters, jails, prisons, correctional facilities\n"
         . "   - Embassies, consulates, Malacañang, secure government/judicial security compounds\n"
         . "   - Hospitals, clinics, medical centers, emergency rooms\n"
         . "   - Schools, daycares, elementary/high schools, colleges, universities (inside campus grounds)\n"
         . "   - Airport airside/runways, military ports, power plants, bank vaults\n"
+        . "   - CRITICAL: If nearby_places/nearby_pois or coordinates indicate the pin is INSIDE a camp or sensitive compound (such as Camp Crame / Bagong Lipunan ng Crame), block it as restricted even if reverse geocoding mentions a nearby highway like EDSA and has_public_major_road_at_pin is false.\n"
         . "2. PRIVATE (allowed=false, zone_kind='private'):\n"
-        . "   - Gated residential subdivisions/villages (e.g. Ayala Alabang, Forbes Park, BF Homes interior, Greenmeadows, White Plains, Maria Luisa, Valle Verde)\n"
-        . "   - Private residential houses, residential lots, dormitories, apartment/condo private interiors, roads tagged access=private or access=restricted\n"
+        . "   - Gated residential subdivisions and exclusive villages (e.g. Forbes Park, Ayala Alabang, Dasmariñas Village, Urdaneta, Bel-Air residential village, BF Homes interior, Greenhills residential villages, Greenmeadows, White Plains, Corinthian Gardens, Maria Luisa, Valle Verde, exclusive townhouse compounds)\n"
+        . "   - Private-access roads (access=private, access=restricted, access=no) and private driveways/courts\n"
+        . "   - Individual private residential houses, residential lots, dormitories, apartment/condo private interiors (especially when is_on_building_footprint=true inside a residential area)\n"
         . "3. PUBLIC (allowed=true, zone_kind='public'):\n"
         . "   - Public national highways, avenues, major streets, bridges, footbridges, overpasses (e.g. EDSA, C-5, Taft Ave, Shaw Blvd, Osmeña Blvd, Roxas Blvd)\n"
+        . "   - Normal open public barangay and city streets that are open to general public traffic (NOT inside a gated subdivision/exclusive village and NOT directly on a private house lot)\n"
         . "   - Public transit stations/terminals (LRT, MRT, PNR, bus/jeepney terminals, public piers), public plazas, public parks, public markets, commercial mall exterior sidewalks\n"
-        . "   - Important: If the pin is directly on a major public highway/avenue passing OUTSIDE a restricted site or village, allow it as public.\n\n"
+        . "   - Important: If the pin is directly on a major public highway/avenue (has_public_major_road_at_pin=true) passing OUTSIDE a restricted site or gated village, allow it as public.\n"
+        . "   - Do NOT block a normal public commercial or barangay street solely because a clinic, school, or police station appears in nearby_pois 60+ meters away on a different block.\n"
+        . "   - When uncertain whether a residential area is a gated subdivision or a private compound, err on the side of privacy and mark it private (allowed=false).\n\n"
         . "Return ONLY valid JSON matching this schema:\n"
         . '{"allowed":boolean,"zone_kind":"public"|"restricted"|"private","zone_label":"short place name","reason":"concise reason under 115 chars","suggested_radius_meters":90}'
         . "\n\nLOCATION DATA:\n" . $context_summary_json;

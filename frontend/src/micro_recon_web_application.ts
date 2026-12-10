@@ -989,9 +989,20 @@ function ensure_workspace_leaflet_map_initialized(): LeafletNamespace.Map {
 
   const zone_border_and_click_pane = created_map.createPane('zoneBorderAndClickPane');
   zone_border_and_click_pane.style.zIndex = '380';
+  zone_border_and_click_pane.style.pointerEvents = 'none';
+
+  // Decorative overlayPane shapes (GPS accuracy, radar ring, geofence, route) must never block taps to zoneVectorMaskPane below.
+  const default_overlay_pane = created_map.getPane('overlayPane');
+  if (default_overlay_pane) {
+    default_overlay_pane.style.pointerEvents = 'none';
+  }
 
   const spot_pins_pane = created_map.createPane('spotPinsPane');
   spot_pins_pane.style.zIndex = '460';
+  spot_pins_pane.style.pointerEvents = 'none';
+
+  zone_boxes_svg_renderer = L.svg({ pane: 'zoneBorderAndClickPane' });
+  spot_pins_svg_renderer = L.svg({ pane: 'spotPinsPane' });
 
   foreign_countries_workspace_mask = L.polygon([WORLD_OUTER_RING, PHILIPPINES_ARCHIPELAGO_WINDOW_RING], {
     pane: 'philippinesWorkspaceMaskPane',
@@ -1721,6 +1732,11 @@ function clear_dynamic_restricted_box(): void {
 }
 
 function clear_selection_for_blocked_zone(): void {
+  if (active_pin_abort_controller) {
+    active_pin_abort_controller.abort();
+    active_pin_abort_controller = null;
+  }
+  latest_custom_pin_sequence++;
   clear_custom_pin_visuals();
   application_state.selected_poi_id = null;
   application_state.is_verifying_custom_pin = false;
@@ -1989,6 +2005,7 @@ function render_restricted_zone_boxes(): void {
     // Direct ~0.24 shading on Orange/Red zones only (no whole-map green wash underneath).
     const zone_box = L.rectangle(rectangle_bounds, {
       pane: 'zoneBorderAndClickPane',
+      renderer: zone_boxes_svg_renderer ?? undefined,
       color: zone_color,
       weight: is_private ? 1 : 1.1,
       opacity: is_private ? 0.78 : 0.86,
@@ -2049,6 +2066,7 @@ function show_dynamic_restricted_zone_box(
 
   dynamic_restricted_box = L.rectangle(rectangle_bounds, {
     pane: 'zoneBorderAndClickPane',
+    renderer: zone_boxes_svg_renderer ?? undefined,
     color: zone_color,
     weight: is_private ? 1 : 1.1,
     opacity: 0.88,
@@ -2139,6 +2157,7 @@ async function pin_custom_public_location(latitude: number, longitude: number, s
 
   custom_pin_marker = L.circleMarker([latitude, longitude], {
     pane: 'spotPinsPane',
+    renderer: spot_pins_svg_renderer ?? undefined,
     radius: 9,
     color: PALETTE_WHITE,
     weight: 2,
@@ -2352,6 +2371,104 @@ const RESTRICTED_AEROWAY_CLASSES = new Set(['aerodrome', 'runway', 'apron', 'tax
 
 let whole_map_zone_vector_layer: LeafletNamespace.Layer | null = null;
 let is_initializing_vector_layer = false;
+let has_patched_canvas_tile_click = false;
+let zone_boxes_svg_renderer: LeafletNamespace.SVG | null = null;
+let spot_pins_svg_renderer: LeafletNamespace.SVG | null = null;
+
+function patch_vectorgrid_canvas_tile_click_for_overzoom(): void {
+  if (has_patched_canvas_tile_click) {
+    return;
+  }
+  const leaflet_canvas_tile_proto = (
+    L as unknown as {
+      Canvas?: {
+        Tile?: {
+          prototype?: {
+            _onClick?: (dom_event: MouseEvent) => void;
+          };
+        };
+      };
+    }
+  ).Canvas?.Tile?.prototype;
+  if (!leaflet_canvas_tile_proto) {
+    return;
+  }
+  has_patched_canvas_tile_click = true;
+
+  // Leaflet.VectorGrid Canvas tiles break hit-testing above maxNativeZoom (zoom 15-19) and drop clicks on empty tile pixels.
+  // Scaling via the canvas bounding box fixes zoom 15-19 taps and forwards non-blocking pixels cleanly to the map.
+  leaflet_canvas_tile_proto._onClick = function (
+    this: {
+      _container?: HTMLCanvasElement;
+      _size?: { x: number; y: number };
+      _layers?: Record<
+        string,
+        {
+          options?: { interactive?: boolean };
+          properties?: Record<string, unknown>;
+          _containsPoint?: (tile_point: LeafletNamespace.Point) => boolean;
+        }
+      >;
+      _map?: {
+        _draggableMoved: (layer: unknown) => boolean;
+      };
+      _fireEvent: (layers: unknown[] | false, dom_event: MouseEvent) => void;
+    },
+    dom_event: MouseEvent
+  ): void {
+    if (!this._container || !this._size || !this._map) {
+      return;
+    }
+    if (dom_event.type !== 'click') {
+      this._fireEvent(false, dom_event);
+      return;
+    }
+    const tile_rect = this._container.getBoundingClientRect();
+    if (tile_rect.width <= 0 || tile_rect.height <= 0) {
+      this._fireEvent(false, dom_event);
+      return;
+    }
+    const tile_local_point = L.point(
+      ((dom_event.clientX - tile_rect.left) * this._size.x) / tile_rect.width,
+      ((dom_event.clientY - tile_rect.top) * this._size.y) / tile_rect.height
+    );
+
+    let matched_restricted_layer: unknown = null;
+    let matched_private_road_layer: unknown = null;
+
+    const tile_layers = this._layers ?? {};
+    for (const layer_key of Object.keys(tile_layers)) {
+      const candidate_layer = tile_layers[layer_key];
+      if (
+        !candidate_layer?.options?.interactive ||
+        typeof candidate_layer._containsPoint !== 'function' ||
+        !candidate_layer._containsPoint(tile_local_point) ||
+        this._map._draggableMoved(candidate_layer)
+      ) {
+        continue;
+      }
+      const feature_props = candidate_layer.properties ?? {};
+      const feature_class = String(feature_props.class ?? '');
+      const feature_access = String(feature_props.access ?? '');
+      if (RESTRICTED_LANDUSE_CLASSES.has(feature_class) || RESTRICTED_AEROWAY_CLASSES.has(feature_class)) {
+        matched_restricted_layer = candidate_layer;
+        break;
+      }
+      if (feature_access === 'private' || feature_access === 'no') {
+        matched_private_road_layer = candidate_layer;
+      }
+    }
+
+    const blocking_layer = matched_restricted_layer ?? matched_private_road_layer;
+    if (blocking_layer) {
+      const dom_event_any = L.DomEvent as unknown as { fakeStop?: (ev: MouseEvent) => void };
+      dom_event_any.fakeStop?.(dom_event);
+      this._fireEvent([blocking_layer], dom_event);
+    } else {
+      this._fireEvent(false, dom_event);
+    }
+  };
+}
 
 async function initialize_whole_map_restricted_vector_layer(): Promise<void> {
   if (!application_state.authenticated || !leaflet_map || whole_map_zone_vector_layer || is_initializing_vector_layer) {
@@ -2373,8 +2490,16 @@ async function initialize_whole_map_restricted_vector_layer(): Promise<void> {
 
   // Required for Leaflet 1.9 + Leaflet.VectorGrid Canvas tile clicks (prevents fakeStop TypeError).
   if (typeof leaflet_any.DomEvent.fakeStop !== 'function') {
-    leaflet_any.DomEvent.fakeStop = leaflet_any.DomEvent._fakeStop ?? (() => true);
+    leaflet_any.DomEvent.fakeStop =
+      leaflet_any.DomEvent._fakeStop ??
+      ((dom_event: { _stopped?: boolean }) => {
+        if (dom_event) {
+          dom_event._stopped = true;
+        }
+        return true;
+      });
   }
+  patch_vectorgrid_canvas_tile_click_for_overzoom();
 
   try {
     const tilejson_response = await fetch('https://tiles.openfreemap.org/planet');
@@ -2493,21 +2618,21 @@ async function initialize_whole_map_restricted_vector_layer(): Promise<void> {
 
       const is_red_restricted_click =
         RESTRICTED_LANDUSE_CLASSES.has(feature_class) || RESTRICTED_AEROWAY_CLASSES.has(feature_class);
-      const is_orange_private_click =
-        PRIVATE_LANDUSE_CLASSES.has(feature_class) || feature_access === 'private' || feature_access === 'no';
+      // Hard-block private-access roads immediately on tap; open barangay streets inside general residential shading are verified by the server.
+      const is_orange_private_click = feature_access === 'private' || feature_access === 'no';
 
       if (is_red_restricted_click || is_orange_private_click) {
         L.DomEvent.stopPropagation(vector_click_event);
         clear_selection_for_blocked_zone();
         const zone_kind: RestrictedZoneKind = is_red_restricted_click ? 'restricted' : 'private';
-        const readable_class = feature_class
-          ? feature_class.charAt(0).toUpperCase() + feature_class.slice(1).replace(/_/g, ' ')
-          : is_red_restricted_click
-          ? 'Restricted Site'
-          : 'Private Residential Area';
+        const readable_class = is_red_restricted_click
+          ? feature_class
+            ? feature_class.charAt(0).toUpperCase() + feature_class.slice(1).replace(/_/g, ' ')
+            : 'Restricted Site'
+          : 'Private Access Road';
         const reason_text = is_red_restricted_click
-          ? `${readable_class} area is unavailable for requests. Tap a clear public area instead.`
-          : `${readable_class} is a private residential area. Tap a clear public area instead.`;
+          ? `${readable_class} area is unavailable for requests. Tap an open public street instead.`
+          : 'Private or gated access road cannot be requested. Tap an open public street instead.';
         open_blocked_zone_popup_at_point(
           vector_click_event.latlng.lat,
           vector_click_event.latlng.lng,
@@ -2751,6 +2876,7 @@ function render_map_and_spot_dropdown(preserve_open_popup = false): void {
 
         const pin_marker = L.circleMarker([spot.latitude, spot.longitude], {
           pane: 'spotPinsPane',
+          renderer: spot_pins_svg_renderer ?? undefined,
           radius: is_selected || has_open_tasks ? 10 : 7.5,
           color: PALETTE_WHITE,
           weight: 2,

@@ -10,6 +10,7 @@ $blurred_videos_directory = $private_storage_directory . '/blurred_recon_videos'
 $sqlite_database_path = $private_storage_directory . '/micro_recon_database.sqlite';
 
 require_once __DIR__ . '/classify_restricted_area_with_mapbox_and_gemini.php';
+require_once __DIR__ . '/inspect_openfreemap_tile_restricted_zones.php';
 require_once __DIR__ . '/pacheck_ph_extended_platform_helpers.php';
 
 function is_local_development_environment(): bool
@@ -1235,6 +1236,81 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
 
     $api_config = load_external_api_keys_config();
     $allow_mapbox_geocode_persistence = !empty($api_config['mapbox_permanent_geocoding']);
+
+    // Check the exact same free OpenFreeMap vector polygons that shade Red restricted zones and private roads on the map.
+    $openfreemap_tile_context = inspect_openfreemap_tile_for_philippines_pin($latitude, $longitude);
+    if ($openfreemap_tile_context !== null) {
+        $hard_restricted_hit = $openfreemap_tile_context['hard_restricted_hit'] ?? null;
+        if (is_array($hard_restricted_hit)) {
+            $restricted_class = (string)($hard_restricted_hit['class'] ?? 'restricted');
+            $readable_class = ucfirst(str_replace('_', ' ', $restricted_class));
+            $nearest_poi_name = (string)($openfreemap_tile_context['nearby_pois'][0]['name'] ?? '');
+            $zone_label = $nearest_poi_name !== '' && ((int)($openfreemap_tile_context['nearby_pois'][0]['distance_meters'] ?? 999) <= 120)
+                ? $nearest_poi_name
+                : "{$readable_class} Area";
+            $reason_text = "{$readable_class} area is a restricted zone. Tap a clear public road outside the compound instead.";
+            $zone_bounds = is_array($hard_restricted_hit['bounds'] ?? null)
+                ? build_visible_restricted_box_bounds($latitude, $longitude, $hard_restricted_hit['bounds'])
+                : build_bounds_from_radius_meters($latitude, $longitude, 85);
+            $district_hint = (string)($openfreemap_tile_context['nearby_places'][0]['name'] ?? 'Philippines');
+
+            if ($active_database instanceof PDO) {
+                save_cached_restricted_area_verdict(
+                    $active_database,
+                    $latitude,
+                    $longitude,
+                    false,
+                    'restricted',
+                    $zone_label,
+                    $district_hint,
+                    $reason_text,
+                    $zone_bounds,
+                    'openfreemap_rules'
+                );
+            }
+            return [
+                'allowed' => false,
+                'error' => $reason_text,
+                'restricted_zone_kind' => 'restricted',
+                'restricted_zone_label' => $zone_label,
+                'restricted_zone_bounds' => $zone_bounds,
+                'verified_by' => 'openfreemap_rules',
+            ];
+        }
+
+        $private_road_hit = $openfreemap_tile_context['private_access_road_hit'] ?? null;
+        if (is_array($private_road_hit)) {
+            $nearest_road_name = (string)($openfreemap_tile_context['nearby_road_names'][0]['name'] ?? '');
+            $zone_label = $nearest_road_name !== '' ? $nearest_road_name : 'Private Access Road';
+            $reason_text = 'Private or restricted-access road cannot be requested. Tap an open public street instead.';
+            $zone_bounds = build_bounds_from_radius_meters($latitude, $longitude, 45);
+            $district_hint = (string)($openfreemap_tile_context['nearby_places'][0]['name'] ?? 'Philippines');
+
+            if ($active_database instanceof PDO) {
+                save_cached_restricted_area_verdict(
+                    $active_database,
+                    $latitude,
+                    $longitude,
+                    false,
+                    'private',
+                    $zone_label,
+                    $district_hint,
+                    $reason_text,
+                    $zone_bounds,
+                    'openfreemap_rules'
+                );
+            }
+            return [
+                'allowed' => false,
+                'error' => $reason_text,
+                'restricted_zone_kind' => 'private',
+                'restricted_zone_label' => $zone_label,
+                'restricted_zone_bounds' => $zone_bounds,
+                'verified_by' => 'openfreemap_rules',
+            ];
+        }
+    }
+
     $mapbox_context = fetch_mapbox_place_and_landuse_context(
         $latitude,
         $longitude,
@@ -1249,7 +1325,6 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
 
         // Check hard deterministic Mapbox landuse / access guards first when directly inside a polygon (distance 0).
         $hard_restricted_classes = ['military', 'hospital', 'school', 'university', 'college', 'kindergarten', 'prison', 'airport'];
-        $hard_private_classes = ['residential'];
         $deterministic_block = null;
         $has_major_public_road_at_pin = false;
         foreach (($mapbox_context['road_hits'] ?? []) as $road_hit) {
@@ -1264,7 +1339,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                     'zone_kind' => 'private',
                     'zone_label' => ($mapbox_context['road_or_place_name'] ?: 'Private Access Road'),
                     'cached_zone_label' => 'Private Access Road',
-                    'reason' => 'Private or restricted-access road detected by Mapbox. Pin a green public street instead.',
+                    'reason' => 'Private or restricted-access road detected. Pin an open public street instead.',
                     'radius_meters' => 65,
                 ];
             }
@@ -1281,19 +1356,10 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                         'zone_kind' => 'restricted',
                         'zone_label' => ($mapbox_context['road_or_place_name'] ?: $matched_label),
                         'cached_zone_label' => "{$matched_label} Zone",
-                        'reason' => "{$matched_label} zone detected by Mapbox. Pin a green public road outside the compound instead.",
+                        'reason' => "{$matched_label} zone detected. Pin an open public road outside the compound instead.",
                         'radius_meters' => 85,
                     ];
                     break;
-                }
-                if (in_array($land_class, $hard_private_classes, true) || in_array($land_type, $hard_private_classes, true)) {
-                    $deterministic_block = [
-                        'zone_kind' => 'private',
-                        'zone_label' => ($mapbox_context['road_or_place_name'] ?: 'Residential Area'),
-                        'cached_zone_label' => 'Private Residential Area',
-                        'reason' => 'Private residential zone detected by Mapbox. Pin a green public road instead.',
-                        'radius_meters' => 65,
-                    ];
                 }
             }
         }
@@ -1303,13 +1369,11 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         $barangay_name = (string)($mapbox_context['barangay_name'] ?? '');
         $city_or_town = (string)($mapbox_context['city_or_town_name'] ?: 'Philippines');
 
-        // Fast-path deterministic ground-truth Mapbox polygon blocks before spending seconds on a Gemini API call.
         if ($deterministic_block !== null) {
             $zone_bounds = is_array($mapbox_context['mapbox_bbox'] ?? null)
                 ? build_visible_restricted_box_bounds($latitude, $longitude, $mapbox_context['mapbox_bbox'])
                 : build_bounds_from_radius_meters($latitude, $longitude, (int)$deterministic_block['radius_meters']);
 
-            // Under Mapbox Temporary Geocoding terms, persist only our safety verdict/bounds without Mapbox geocode address strings.
             $cache_zone_label = $allow_mapbox_geocode_persistence
                 ? (string)$deterministic_block['zone_label']
                 : (string)($deterministic_block['cached_zone_label'] ?? 'Restricted Zone');
@@ -1340,17 +1404,33 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
             ];
         }
 
-        // Run Gemini API classifier using Mapbox ground-truth context for full Philippine restricted/private intelligence.
-        $gemini_verdict = classify_philippines_spot_with_gemini_api($latitude, $longitude, $mapbox_context, $api_config);
+        if ($openfreemap_tile_context !== null) {
+            $mapbox_context['inside_residential_landuse'] = !empty($openfreemap_tile_context['inside_residential_landuse']);
+            $mapbox_context['is_on_building_footprint'] = !empty($openfreemap_tile_context['is_on_building_footprint']);
+            $mapbox_context['has_public_major_road_at_pin'] = $has_major_public_road_at_pin || !empty($openfreemap_tile_context['has_public_major_road_at_pin']);
+            $mapbox_context['containing_landuse_classes'] = $openfreemap_tile_context['containing_landuse_classes'] ?? [];
+            $mapbox_context['nearby_places'] = $openfreemap_tile_context['nearby_places'] ?? [];
+            $mapbox_context['nearby_road_names'] = $openfreemap_tile_context['nearby_road_names'] ?? [];
+        }
 
-        if ($gemini_verdict !== null && !$gemini_verdict['allowed']) {
+        $gemini_verdict = classify_philippines_spot_with_gemini_api($latitude, $longitude, $mapbox_context, $api_config);
+        // Fail closed when Gemini is unavailable so restricted/private spots are never approved unverified.
+        if ($gemini_verdict === null) {
+            return [
+                'allowed' => false,
+                'service_unavailable' => true,
+                'error' => 'Location safety verifier is temporarily unavailable. Please retry in a moment.',
+            ];
+        }
+
+        if (!$gemini_verdict['allowed']) {
             $zone_kind = $gemini_verdict['zone_kind'] === 'private' ? 'private' : 'restricted';
             $zone_label = $gemini_verdict['zone_label'] !== '' ? $gemini_verdict['zone_label'] : $road_or_place;
             $reason_text = $gemini_verdict['reason'] !== ''
                 ? $gemini_verdict['reason']
                 : ($zone_kind === 'private'
-                    ? 'Private residential area cannot be pinned. Choose a green public street instead.'
-                    : 'Restricted security or sensitive area cannot be pinned. Choose a green public street instead.');
+                    ? 'Private residential subdivision or property cannot be pinned. Choose an open public street instead.'
+                    : 'Restricted security or sensitive area cannot be pinned. Choose an open public street instead.');
             $zone_bounds = is_array($mapbox_context['mapbox_bbox'] ?? null)
                 ? build_visible_restricted_box_bounds($latitude, $longitude, $mapbox_context['mapbox_bbox'])
                 : build_bounds_from_radius_meters($latitude, $longitude, (int)$gemini_verdict['suggested_radius_meters']);
@@ -1360,7 +1440,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                 : ($zone_kind === 'private' ? 'Private Residential Area' : 'Restricted Area');
             $cache_district_label = $allow_mapbox_geocode_persistence ? $city_or_town : 'Philippines';
 
-            if ($active_database instanceof PDO && $allow_mapbox_geocode_persistence) {
+            if ($active_database instanceof PDO) {
                 save_cached_restricted_area_verdict(
                     $active_database,
                     $latitude,
@@ -1390,8 +1470,8 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
             : $road_or_place;
         $clean_location_name = mb_substr(trim($location_name), 0, 118);
         $clean_district_label = mb_substr(trim($city_or_town), 0, 58);
-        $verified_by = $gemini_verdict !== null ? 'mapbox_gemini' : 'mapbox_rules';
-        $ai_reason = $gemini_verdict['reason'] ?? 'Verified public street exterior via Mapbox.';
+        $verified_by = 'mapbox_gemini';
+        $ai_reason = $gemini_verdict['reason'] ?? 'Verified public street exterior.';
 
         $persisted_location_name = $allow_mapbox_geocode_persistence
             ? $clean_location_name
@@ -1427,44 +1507,42 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         ];
     }
 
-    // Fallback to OpenStreetMap Nominatim + Gemini when Mapbox is unavailable, respecting 1 req/s OSM usage policy.
-    if ($active_database instanceof PDO && !try_consume_nominatim_slot($active_database)) {
-        return [
-            'allowed' => false,
-            'service_unavailable' => true,
-            'error' => 'Location safety verifier is busy. Please retry in a couple of seconds.',
-        ];
+    // 100% free path: OpenFreeMap vector tile context + OpenStreetMap Nominatim (when slot available) + Gemini fail-closed.
+    $geo_data = null;
+    $nominatim_slot_available = !($active_database instanceof PDO) || try_consume_nominatim_slot($active_database);
+    if ($nominatim_slot_available) {
+        $nominatim_url = sprintf(
+            'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.6f&lon=%.6f&zoom=18&addressdetails=1&extratags=1',
+            $latitude,
+            $longitude
+        );
+        $contact_email = (string)($api_config['contact_email'] ?? 'support@pacheck.ph');
+
+        $curl_handle = curl_init($nominatim_url);
+        configure_verified_https_curl($curl_handle, 5);
+        curl_setopt($curl_handle, CURLOPT_HTTPHEADER, [
+            "User-Agent: PaCheckPH-PCPH/3.0 (contact: {$contact_email})",
+            'Accept-Language: en',
+        ]);
+        $raw_response = curl_exec($curl_handle);
+        $http_status = (int)curl_getinfo($curl_handle, CURLINFO_HTTP_CODE);
+        curl_close($curl_handle);
+
+        if ($raw_response !== false && $http_status === 200) {
+            $decoded_nominatim = json_decode((string)$raw_response, true);
+            if (is_array($decoded_nominatim)) {
+                $geo_data = $decoded_nominatim;
+            }
+        }
     }
 
-    $nominatim_url = sprintf(
-        'https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=%.6f&lon=%.6f&zoom=18&addressdetails=1&extratags=1',
-        $latitude,
-        $longitude
-    );
-    $contact_email = (string)($api_config['contact_email'] ?? 'support@pacheck.ph');
-
-    $curl_handle = curl_init($nominatim_url);
-    configure_verified_https_curl($curl_handle, 5);
-    curl_setopt($curl_handle, CURLOPT_HTTPHEADER, [
-        "User-Agent: PaCheckPH-PCPH/3.0 (contact: {$contact_email})",
-        'Accept-Language: en',
-    ]);
-    $raw_response = curl_exec($curl_handle);
-    $http_status = (int)curl_getinfo($curl_handle, CURLINFO_HTTP_CODE);
-    curl_close($curl_handle);
-
-    // Fail closed when upstream safety verifiers are unreachable so restricted/private sites are never allowed unverified.
-    if ($raw_response === false || $http_status !== 200) {
+    // Fail closed if both OpenFreeMap and Nominatim are unavailable so no pin is ever approved blindly.
+    if ($openfreemap_tile_context === null && $geo_data === null) {
         return [
             'allowed' => false,
             'service_unavailable' => true,
             'error' => 'Location safety verifier is temporarily unavailable. Please retry in a moment.',
         ];
-    }
-
-    $geo_data = json_decode((string)$raw_response, true);
-    if (!is_array($geo_data)) {
-        return ['allowed' => false, 'error' => 'Could not verify that map location.'];
     }
 
     $address = is_array($geo_data['address'] ?? null) ? $geo_data['address'] : [];
@@ -1476,10 +1554,11 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
     $osm_category = strtolower((string)($geo_data['category'] ?? ''));
     $osm_type = strtolower((string)($geo_data['type'] ?? ''));
     $place_name = strtolower((string)($geo_data['name'] ?? ''));
+    $full_display_name = strtolower((string)($geo_data['display_name'] ?? ''));
     $extra_tags = is_array($geo_data['extratags'] ?? null) ? $geo_data['extratags'] : [];
     $access_tag = strtolower((string)($extra_tags['access'] ?? ''));
 
-    $is_private_gated_road = $osm_category === 'highway' && in_array($access_tag, ['private', 'no'], true);
+    $is_private_gated_road = $osm_category === 'highway' && in_array($access_tag, ['private', 'restricted', 'no'], true);
     $private_building_types = [
         'house', 'detached', 'residential', 'apartments', 'dormitory', 'bungalow', 'semidetached_house', 'terrace',
     ];
@@ -1490,19 +1569,31 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
     ];
     $is_private_residence = $is_private_gated_road
         || ($osm_category === 'building' && (in_array($osm_type, $private_building_types, true) || !empty($address['house_number'])))
-        || ($osm_category === 'landuse' && $osm_type === 'residential');
+        || (!empty($openfreemap_tile_context['inside_residential_landuse']) && !empty($openfreemap_tile_context['is_on_building_footprint']));
     $is_restricted_site = in_array($osm_type, $restricted_sensitive_types, true)
         || in_array($osm_category, ['military'], true);
 
-    $city_or_town = (string)($address['city'] ?? $address['town'] ?? $address['municipality'] ?? $address['county'] ?? $address['state'] ?? 'Philippines');
+    $tile_place_hint = (string)($openfreemap_tile_context['nearby_places'][0]['name'] ?? '');
+    $city_or_town = (string)(
+        $address['city']
+        ?? $address['town']
+        ?? $address['municipality']
+        ?? $address['county']
+        ?? $address['state']
+        ?? ($tile_place_hint !== '' ? $tile_place_hint : 'Philippines')
+    );
 
     if ($is_private_residence || $is_restricted_site) {
         $zone_kind = ($is_private_residence && !$is_restricted_site) ? 'private' : 'restricted';
-        $zone_label = trim((string)($geo_data['name'] ?? '')) ?: ucfirst(str_replace('_', ' ', $osm_type ?: ($zone_kind === 'private' ? 'Private residence' : 'Restricted area')));
+        $zone_label = trim((string)($geo_data['name'] ?? ''))
+            ?: ($tile_place_hint !== '' && $zone_kind === 'private'
+                ? $tile_place_hint
+                : ucfirst(str_replace('_', ' ', $osm_type ?: ($zone_kind === 'private' ? 'Private residence' : 'Restricted area'))));
         $reason_text = $zone_kind === 'private'
-            ? 'Private residences and residential compounds cannot be pinned. Tap a public road, highway, bridge, or plaza instead.'
-            : 'Schools, hospitals, police/military, and restricted sites cannot be pinned. Tap a public road, highway, bridge, or plaza instead.';
+            ? 'Private houses, residential lots, and private roads cannot be pinned. Tap an open public street instead.'
+            : 'Schools, hospitals, police/military, and restricted sites cannot be pinned. Tap an open public street instead.';
         $zone_bounds = build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null);
+        $rule_source = $geo_data !== null ? 'nominatim_rules' : 'openfreemap_rules';
         if ($active_database instanceof PDO) {
             save_cached_restricted_area_verdict(
                 $active_database,
@@ -1514,7 +1605,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                 $city_or_town,
                 $reason_text,
                 $zone_bounds,
-                'nominatim_rules'
+                $rule_source
             );
         }
         return [
@@ -1523,14 +1614,18 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
             'restricted_zone_kind' => $zone_kind,
             'restricted_zone_label' => $zone_label,
             'restricted_zone_bounds' => $zone_bounds,
-            'verified_by' => 'nominatim_rules',
+            'verified_by' => $rule_source,
         ];
     }
 
-    foreach (['elementary school', 'high school', 'hospital', 'camp ', 'police station'] as $sensitive_phrase) {
+    $sensitive_name_phrases = [
+        'elementary school', 'high school', 'hospital', 'medical center',
+        'camp crame', 'camp aguinaldo', 'fort bonifacio', 'air base', 'naval base', 'camp ', 'police station',
+    ];
+    foreach ($sensitive_name_phrases as $sensitive_phrase) {
         if (str_contains($place_name, $sensitive_phrase)) {
             $zone_label = trim((string)($geo_data['name'] ?? '')) ?: 'Restricted sensitive site';
-            $reason_text = 'Sensitive sites (schools, hospitals, police/military) are blocked. Pin the nearest public street instead.';
+            $reason_text = 'Sensitive sites (schools, hospitals, police/military) are blocked. Pin an open public street outside instead.';
             $zone_bounds = build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null);
             if ($active_database instanceof PDO) {
                 save_cached_restricted_area_verdict(
@@ -1557,28 +1652,56 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         }
     }
 
+    $tile_road_hint = (string)($openfreemap_tile_context['nearby_road_names'][0]['name'] ?? '');
     $road_or_landmark = (string)(
-        $geo_data['name']
+        ($geo_data['name'] ?? '')
         ?: ($address['road'] ?? '')
+        ?: $tile_road_hint
         ?: ($address['neighbourhood'] ?? '')
         ?: ($address['suburb'] ?? '')
+        ?: $tile_place_hint
         ?: sprintf('Public Spot %.4f, %.4f', $latitude, $longitude)
     );
-    $barangay = (string)($address['quarter'] ?? $address['suburb'] ?? $address['village'] ?? '');
+    $barangay = (string)(
+        ($address['quarter'] ?? '')
+        ?: ($address['suburb'] ?? '')
+        ?: ($address['village'] ?? '')
+        ?: $tile_place_hint
+    );
 
-    $nominatim_context = [
-        'full_address' => (string)($geo_data['display_name'] ?? ''),
+    $free_map_context = [
+        'full_address' => (string)($geo_data['display_name'] ?? trim("{$road_or_landmark}, {$city_or_town}")),
         'road_or_place_name' => $road_or_landmark,
         'barangay_name' => $barangay,
         'city_or_town_name' => $city_or_town,
-        'feature_type' => "{$osm_category}:{$osm_type}",
+        'feature_type' => $geo_data !== null ? "{$osm_category}:{$osm_type}" : 'openfreemap_tile',
+        'inside_residential_landuse' => !empty($openfreemap_tile_context['inside_residential_landuse']),
+        'is_on_building_footprint' => !empty($openfreemap_tile_context['is_on_building_footprint']),
+        'has_public_major_road_at_pin' => !empty($openfreemap_tile_context['has_public_major_road_at_pin']),
+        'containing_landuse_classes' => $openfreemap_tile_context['containing_landuse_classes'] ?? [],
+        'nearby_places' => $openfreemap_tile_context['nearby_places'] ?? [],
+        'nearby_road_names' => $openfreemap_tile_context['nearby_road_names'] ?? [],
+        'nearby_pois' => $openfreemap_tile_context['nearby_pois'] ?? [],
+        'road_hits' => $openfreemap_tile_context['nearby_roads'] ?? [],
     ];
-    $gemini_fallback_verdict = classify_philippines_spot_with_gemini_api($latitude, $longitude, $nominatim_context, $api_config);
-    if ($gemini_fallback_verdict !== null && !$gemini_fallback_verdict['allowed']) {
+    $gemini_fallback_verdict = classify_philippines_spot_with_gemini_api($latitude, $longitude, $free_map_context, $api_config);
+    // Strict fail-closed: never approve an unverified coordinate if Gemini is unreachable, unconfigured, or throttled.
+    if ($gemini_fallback_verdict === null) {
+        return [
+            'allowed' => false,
+            'service_unavailable' => true,
+            'error' => 'Location safety verifier is temporarily unavailable. Please retry in a moment.',
+        ];
+    }
+
+    if (!$gemini_fallback_verdict['allowed']) {
         $zone_kind = $gemini_fallback_verdict['zone_kind'] === 'private' ? 'private' : 'restricted';
         $zone_label = $gemini_fallback_verdict['zone_label'] ?: $road_or_landmark;
-        $zone_bounds = build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'] ?? null);
-        $reason_text = (string)($gemini_fallback_verdict['reason'] ?: 'This area cannot be pinned. Choose a public street instead.');
+        $zone_bounds = is_array($geo_data['boundingbox'] ?? null)
+            ? build_visible_restricted_box_bounds($latitude, $longitude, $geo_data['boundingbox'])
+            : build_bounds_from_radius_meters($latitude, $longitude, (int)($gemini_fallback_verdict['suggested_radius_meters'] ?? 75));
+        $reason_text = (string)($gemini_fallback_verdict['reason'] ?: 'This area cannot be pinned. Choose an open public street instead.');
+        $verified_source = $geo_data !== null ? 'openfreemap_nominatim_gemini' : 'openfreemap_gemini';
         if ($active_database instanceof PDO) {
             save_cached_restricted_area_verdict(
                 $active_database,
@@ -1590,7 +1713,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
                 $city_or_town,
                 $reason_text,
                 $zone_bounds,
-                'nominatim_gemini'
+                $verified_source
             );
         }
         return [
@@ -1599,7 +1722,7 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
             'restricted_zone_kind' => $zone_kind,
             'restricted_zone_label' => $zone_label,
             'restricted_zone_bounds' => $zone_bounds,
-            'verified_by' => 'nominatim_gemini',
+            'verified_by' => $verified_source,
         ];
     }
 
@@ -1608,8 +1731,8 @@ function reverse_geocode_and_validate_philippines_pin(float $latitude, float $lo
         : $road_or_landmark;
     $clean_location_name = mb_substr(trim($location_name), 0, 118);
     $clean_district_label = mb_substr(trim($city_or_town), 0, 58);
-    $verified_by = $gemini_fallback_verdict !== null ? 'nominatim_gemini' : 'nominatim_rules';
-    $ai_reason = $gemini_fallback_verdict['reason'] ?? 'Verified public street exterior via OpenStreetMap.';
+    $verified_by = $geo_data !== null ? 'openfreemap_nominatim_gemini' : 'openfreemap_gemini';
+    $ai_reason = $gemini_fallback_verdict['reason'] ?? 'Verified public street exterior.';
 
     if ($active_database instanceof PDO) {
         save_cached_restricted_area_verdict(

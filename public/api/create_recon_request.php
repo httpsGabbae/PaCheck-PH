@@ -92,6 +92,20 @@ if ($point_of_interest_id > 0) {
     ");
     $location_lookup_query->execute([':point_of_interest_id' => $point_of_interest_id]);
     $approved_location = $location_lookup_query->fetch();
+    if ($approved_location) {
+        // Re-verify saved spots so previously leaked restricted or private coordinates cannot be requested again.
+        $saved_spot_check = reverse_geocode_and_validate_philippines_pin(
+            (float)$approved_location['latitude'],
+            (float)$approved_location['longitude'],
+            $database_connection
+        );
+        if (empty($saved_spot_check['allowed'])) {
+            $error_status = !empty($saved_spot_check['service_unavailable']) ? 503 : 403;
+            send_json_response([
+                'error' => (string)($saved_spot_check['error'] ?? 'This location is not allowed for requests.'),
+            ], $error_status);
+        }
+    }
 } elseif ($custom_latitude !== null && $custom_longitude !== null) {
     $pin_check = reverse_geocode_and_validate_philippines_pin($custom_latitude, $custom_longitude, $database_connection);
     if (empty($pin_check['allowed'])) {

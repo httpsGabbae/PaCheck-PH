@@ -6,6 +6,7 @@ private_storage/blurred_recon_videos/*
 !private_storage/blurred_recon_videos/.gitkeep
 private_storage/raw_uploads_temp/*
 !private_storage/raw_uploads_temp/.gitkeep
+private_storage/openfreemap_tile_cache/
 frontend/node_modules/
 scripts/__pycache__/
 tests/__pycache__/
