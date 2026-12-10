@@ -68,6 +68,7 @@ $memory_pdo->exec("
     CREATE TABLE recon_requests (
         recon_request_id INTEGER PRIMARY KEY AUTOINCREMENT,
         requester_user_id INTEGER NOT NULL,
+        claimed_by_scout_id INTEGER NULL,
         point_of_interest_id INTEGER NOT NULL,
         recon_tag TEXT NOT NULL,
         requester_note TEXT NULL,
@@ -144,9 +145,12 @@ assert_upgrade_check(
         $guest_share['payload']['location_name'] === 'Ayala Triangle Walkway' &&
         $guest_share['payload']['requires_sign_in_for_video'] === true &&
         $guest_share['payload']['can_watch_video'] === false &&
+        $guest_share['payload']['is_verdict_locked'] === true &&
+        $guest_share['payload']['scout_quick_verdict'] !== 'Short (<10)' &&
+        $guest_share['payload']['can_unlock_for_pass'] === true &&
         !isset($guest_share['payload']['requester_note']) &&
         !isset($guest_share['payload']['blurred_video_filename']),
-    'Guest 24h share preview returns anonymized metadata only (no requester note, no raw video access)'
+    'Guest 24h share preview returns anonymized locked metadata only (no free verdict, no requester note, no raw video access)'
 );
 
 $owner_share = build_shared_sighting_preview_result($memory_pdo, 1, 1, false);

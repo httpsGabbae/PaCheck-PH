@@ -26,7 +26,7 @@ if ($current_session_user_id <= 0) {
                p.location_name, p.district_label, p.latitude, p.longitude
         FROM recon_requests r
         JOIN approved_points_of_interest p ON p.point_of_interest_id = r.point_of_interest_id
-        WHERE r.request_status IN ('submitted', 'approved')
+        WHERE r.request_status = 'approved'
           AND r.submitted_at >= :guest_cutoff_time
           AND (r.video_expires_at IS NULL OR r.video_expires_at > :current_time)
           AND p.is_active = 1
@@ -48,6 +48,7 @@ if ($current_session_user_id <= 0) {
         $seen_poi_names[$spot_name_key] = true;
         $submitted_epoch = strtotime((string)$sighting_row['submitted_at']) ?: time();
         $minutes_ago = max(1, (int)round((time() - $submitted_epoch) / 60));
+        $is_fresh_guest_clip = is_recon_clip_within_fresh_unlock_window((string)$sighting_row['submitted_at']);
         $guest_live_sightings[] = [
             'sighting_id' => (int)$sighting_row['recon_request_id'],
             'location_name' => $spot_name_key,
@@ -56,7 +57,7 @@ if ($current_session_user_id <= 0) {
             'approx_latitude' => round((float)$sighting_row['latitude'], 3),
             'approx_longitude' => round((float)$sighting_row['longitude'], 3),
             'recon_tag' => (string)$sighting_row['recon_tag'],
-            'scout_quick_verdict' => (string)($sighting_row['scout_quick_verdict'] ?? 'Street checked'),
+            'scout_quick_verdict' => $is_fresh_guest_clip ? 'Fresh clip available' : 'Street checked',
             'submitted_at' => (string)$sighting_row['submitted_at'],
             'minutes_ago' => $minutes_ago,
             'expires_at' => (string)($sighting_row['video_expires_at'] ?? date('Y-m-d H:i:s', $submitted_epoch + 86400)),
@@ -72,7 +73,8 @@ if ($current_session_user_id <= 0) {
     ]);
 }
 
-require_authenticated_user($database_connection);
+$current_authenticated_user = require_authenticated_user($database_connection);
+$current_user_is_admin = (int)$current_authenticated_user['is_admin'] === 1;
 ensure_heat_presence_column_exists($database_connection);
 run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory);
 
@@ -137,11 +139,15 @@ foreach ($open_tasks_query->fetchAll() as $task_row) {
     ];
 }
 
+$unlocked_clip_id_lookup = load_unlocked_clip_id_lookup_for_user($database_connection, $current_session_user_id);
+$current_manila_time = date('Y-m-d H:i:s');
 $recent_sightings_cutoff = date('Y-m-d H:i:s', time() - 3600);
 $recent_sightings_query = $database_connection->prepare("
-    SELECT recon_request_id, point_of_interest_id, claimed_by_scout_id, recon_tag, scout_quick_verdict, ai_match_status, submitted_at
+    SELECT recon_request_id, point_of_interest_id, requester_user_id, claimed_by_scout_id,
+           recon_tag, scout_quick_verdict, ai_match_status, submitted_at,
+           blurred_video_filename, video_expires_at
     FROM recon_requests
-    WHERE request_status IN ('submitted', 'approved')
+    WHERE request_status = 'approved'
       AND submitted_at >= :cutoff_time
     ORDER BY recon_request_id DESC
 ");
@@ -154,15 +160,36 @@ foreach ($recent_sightings_query->fetchAll() as $sighting_row) {
     }
     $poi_key = (int)$sighting_row['point_of_interest_id'];
     if (!isset($latest_sighting_by_location[$poi_key])) {
-        $submitted_epoch = strtotime((string)$sighting_row['submitted_at']) ?: time();
+        $clip_request_id = (int)$sighting_row['recon_request_id'];
+        $submitted_at = (string)$sighting_row['submitted_at'];
+        $submitted_epoch = strtotime($submitted_at) ?: time();
         $minutes_ago = max(1, (int)round((time() - $submitted_epoch) / 60));
+        $has_playable_video = !empty($sighting_row['blurred_video_filename'])
+            && !empty($sighting_row['video_expires_at'])
+            && (string)$sighting_row['video_expires_at'] > $current_manila_time;
+        $is_fresh_clip = $has_playable_video && is_recon_clip_within_fresh_unlock_window($submitted_at);
+        $is_owner_or_scout_or_admin = $current_user_is_admin
+            || (int)$sighting_row['requester_user_id'] === $current_session_user_id
+            || ($scout_id > 0 && $scout_id === $current_session_user_id);
+        $already_unlocked = !empty($unlocked_clip_id_lookup[$clip_request_id]);
+        $can_watch_video = $has_playable_video && ($is_owner_or_scout_or_admin || $already_unlocked);
+        $can_unlock_for_pass = !$can_watch_video && $is_fresh_clip;
+        $is_verdict_locked = !$can_watch_video;
+
         $latest_sighting_by_location[$poi_key] = [
-            'recon_request_id' => (int)$sighting_row['recon_request_id'],
+            'recon_request_id' => $clip_request_id,
             'recon_tag' => $sighting_row['recon_tag'],
-            'scout_quick_verdict' => (string)($sighting_row['scout_quick_verdict'] ?? 'Clip verified'),
-            'submitted_at' => $sighting_row['submitted_at'],
+            'scout_quick_verdict' => $is_verdict_locked
+                ? 'Unlock clip to view'
+                : (string)($sighting_row['scout_quick_verdict'] ?? 'Clip verified'),
+            'is_verdict_locked' => $is_verdict_locked,
+            'submitted_at' => $submitted_at,
             'minutes_ago' => $minutes_ago,
-            'is_fresh_clip' => $minutes_ago <= 15,
+            'is_fresh_clip' => $is_fresh_clip,
+            'can_watch_video' => $can_watch_video,
+            'already_unlocked' => $already_unlocked,
+            'can_unlock_for_pass' => $can_unlock_for_pass,
+            'unlock_pass_cost' => 1,
             'ai_match_status' => $sighting_row['ai_match_status'],
         ];
     }

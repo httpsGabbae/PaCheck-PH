@@ -94,6 +94,35 @@ $requester_requests = array_values(array_map(
     )
 ));
 
+ensure_recon_clip_unlocks_table_exists($database_connection);
+$unlocked_clips_query = $database_connection->prepare("
+    SELECT r.recon_request_id, r.point_of_interest_id, r.claimed_by_scout_id,
+           p.location_name, p.district_label,
+           r.recon_tag, r.scout_quick_verdict, r.request_status,
+           r.ai_match_status, r.ai_match_summary,
+           r.submitted_at, r.video_expires_at,
+           u.created_at AS unlocked_at,
+           u.pass_cost_count,
+           CASE WHEN r.request_status = 'approved' AND r.blurred_video_filename IS NOT NULL AND r.video_expires_at > :current_time THEN 1 ELSE 0 END AS has_playable_video
+    FROM recon_clip_unlocks u
+    JOIN recon_requests r ON r.recon_request_id = u.recon_request_id
+    JOIN approved_points_of_interest p ON p.point_of_interest_id = r.point_of_interest_id
+    WHERE u.buyer_user_id = :user_id
+    ORDER BY u.created_at DESC
+    LIMIT 20
+");
+$unlocked_clips_query->execute([
+    ':current_time' => date('Y-m-d H:i:s'),
+    ':user_id' => $current_user_id,
+]);
+$unlocked_clips = array_values(array_filter(
+    $unlocked_clips_query->fetchAll(),
+    static function (array $row) use ($blocked_contributor_ids): bool {
+        $scout_id = isset($row['claimed_by_scout_id']) ? (int)$row['claimed_by_scout_id'] : 0;
+        return $scout_id <= 0 || !in_array($scout_id, $blocked_contributor_ids, true);
+    }
+));
+
 $scout_active_and_recent_query = $database_connection->prepare("
     SELECT r.recon_request_id, r.point_of_interest_id, p.location_name, p.exterior_vantage_note,
            p.latitude, p.longitude, p.allowed_radius_meters,
@@ -234,6 +263,7 @@ send_json_response([
     'prepaid_load_catalog' => get_authoritative_prepaid_load_catalog(),
     'available_egc_catalog' => $available_egc_catalog,
     'requester_requests' => $requester_requests,
+    'unlocked_clips' => $unlocked_clips,
     'scout_assignments' => $scout_assignments,
     'reward_redemptions' => $reward_redemptions,
     'pass_topup_requests' => $pass_topup_requests,

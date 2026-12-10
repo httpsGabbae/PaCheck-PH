@@ -2,6 +2,89 @@
 declare(strict_types=1);
 
 const PCPH_API_VERSION = '1.1';
+const FRESH_CLIP_UNLOCK_WINDOW_SECONDS = 900;
+
+function ensure_recon_clip_unlocks_table_exists(PDO $database_connection): void
+{
+    static $initialized_connection_ids = [];
+    $connection_object_id = spl_object_id($database_connection);
+    if (!empty($initialized_connection_ids[$connection_object_id])) {
+        return;
+    }
+
+    $database_connection->exec("
+        CREATE TABLE IF NOT EXISTS recon_clip_unlocks (
+            recon_request_id INTEGER NOT NULL,
+            buyer_user_id INTEGER NOT NULL,
+            scout_user_id INTEGER NOT NULL,
+            pass_cost_count INTEGER NOT NULL DEFAULT 1,
+            scout_reward_points INTEGER NOT NULL DEFAULT 15,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (recon_request_id, buyer_user_id),
+            FOREIGN KEY (recon_request_id) REFERENCES recon_requests(recon_request_id),
+            FOREIGN KEY (buyer_user_id) REFERENCES user_accounts(user_id),
+            FOREIGN KEY (scout_user_id) REFERENCES user_accounts(user_id)
+        );
+        CREATE INDEX IF NOT EXISTS index_clip_unlocks_buyer ON recon_clip_unlocks (buyer_user_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS index_clip_unlocks_scout ON recon_clip_unlocks (scout_user_id, created_at DESC);
+    ");
+    $initialized_connection_ids[$connection_object_id] = true;
+}
+
+function has_user_unlocked_recon_clip(
+    PDO $database_connection,
+    int $recon_request_id,
+    int $viewer_user_id
+): bool {
+    if ($recon_request_id <= 0 || $viewer_user_id <= 0) {
+        return false;
+    }
+    ensure_recon_clip_unlocks_table_exists($database_connection);
+    $unlock_lookup_query = $database_connection->prepare("
+        SELECT 1
+        FROM recon_clip_unlocks
+        WHERE recon_request_id = :recon_request_id
+          AND buyer_user_id = :buyer_user_id
+        LIMIT 1
+    ");
+    $unlock_lookup_query->execute([
+        ':recon_request_id' => $recon_request_id,
+        ':buyer_user_id' => $viewer_user_id,
+    ]);
+    return (bool)$unlock_lookup_query->fetchColumn();
+}
+
+function load_unlocked_clip_id_lookup_for_user(PDO $database_connection, int $viewer_user_id): array
+{
+    if ($viewer_user_id <= 0) {
+        return [];
+    }
+    ensure_recon_clip_unlocks_table_exists($database_connection);
+    $unlocked_ids_query = $database_connection->prepare("
+        SELECT recon_request_id
+        FROM recon_clip_unlocks
+        WHERE buyer_user_id = :buyer_user_id
+    ");
+    $unlocked_ids_query->execute([':buyer_user_id' => $viewer_user_id]);
+    $unlocked_clip_lookup = [];
+    foreach ($unlocked_ids_query->fetchAll(PDO::FETCH_COLUMN) as $unlocked_request_id) {
+        $unlocked_clip_lookup[(int)$unlocked_request_id] = true;
+    }
+    return $unlocked_clip_lookup;
+}
+
+function is_recon_clip_within_fresh_unlock_window(string $submitted_at_timestamp, ?int $reference_epoch = null): bool
+{
+    if ($submitted_at_timestamp === '') {
+        return false;
+    }
+    $submitted_epoch = strtotime($submitted_at_timestamp);
+    if ($submitted_epoch === false) {
+        return false;
+    }
+    $now_epoch = $reference_epoch ?? time();
+    return ($now_epoch - $submitted_epoch) <= FRESH_CLIP_UNLOCK_WINDOW_SECONDS;
+}
 
 function ensure_extended_platform_tables_and_columns(PDO $database_connection): void
 {
@@ -135,6 +218,7 @@ function ensure_extended_platform_tables_and_columns(PDO $database_connection): 
         CREATE INDEX IF NOT EXISTS index_beta_access_mobile_status ON beta_access_requests (mobile_number, request_status);
     ");
 
+    ensure_recon_clip_unlocks_table_exists($database_connection);
     $has_checked_extended_schema = true;
 }
 

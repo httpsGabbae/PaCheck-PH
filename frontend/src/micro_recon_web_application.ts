@@ -42,6 +42,7 @@ import {
   submit_clip_approval_or_dispute,
   submit_community_outdoor_spot_suggestion,
   submit_gcash_pass_bundle_topup,
+  unlock_fresh_recon_clip,
   update_user_profile_or_password,
 } from './micro_recon_api_client.js';
 import type {
@@ -66,6 +67,7 @@ import type {
   SafetyStatus,
   ScoutAssignmentRecord,
   SharedSightingPreviewResponse,
+  UnlockedClipRecord,
   UserAccountSnapshot,
 } from './micro_recon_api_types.js';
 import {
@@ -173,6 +175,7 @@ interface ApplicationState {
   selected_reward_subtab: 'load' | 'egc' | 'topup' | 'history';
   available_egc_catalog: AvailableEgcVoucherOption[];
   requester_requests: ReconRequestRecord[];
+  unlocked_clips: UnlockedClipRecord[];
   scout_assignments: ScoutAssignmentRecord[];
   nearby_open_requests: NearbyOpenReconRequest[];
   own_nearby_request_count: number;
@@ -216,6 +219,7 @@ const application_state: ApplicationState = {
   selected_reward_subtab: 'load',
   available_egc_catalog: [],
   requester_requests: [],
+  unlocked_clips: [],
   scout_assignments: [],
   nearby_open_requests: [],
   own_nearby_request_count: 0,
@@ -1798,6 +1802,93 @@ function build_custom_pin_loading_popup_html(): string {
   `;
 }
 
+function build_fresh_sighting_callout_html(options: {
+  recon_request_id?: number;
+  location_name: string;
+  recon_tag: ReconTag;
+  scout_quick_verdict: string;
+  age_label: string;
+  is_fresh_clip: boolean;
+  can_watch_video?: boolean;
+  already_unlocked?: boolean;
+  can_unlock_for_pass?: boolean;
+  unlock_pass_cost?: number;
+  near_location_hint?: string;
+}): string {
+  const clip_id = options.recon_request_id ?? 0;
+  const tag_label = get_tag_label(options.recon_tag);
+  const location_caption = options.near_location_hint
+    ? `${tag_label} near ${options.near_location_hint}`
+    : tag_label;
+
+  if (options.can_watch_video && clip_id > 0) {
+    const watch_label = options.already_unlocked ? 'Watch unlocked clip' : 'Watch clip';
+    return `<div class="fresh_sighting_callout">
+      <strong>Checked ${escape_html(options.age_label)} · ${escape_html(options.scout_quick_verdict)}</strong>
+      <span>${escape_html(location_caption)}</span>
+      <div class="fresh_sighting_callout_actions">
+        <button type="button" class="primary_accent_button compact_pill_button"
+          data-watch-clip-id="${clip_id}"
+          data-watch-clip-status="approved"
+          data-watch-clip-title="${escape_html(options.location_name)}"
+          data-watch-verdict="${escape_html(options.scout_quick_verdict)}">
+          ${escape_html(watch_label)}
+        </button>
+      </div>
+    </div>`;
+  }
+
+  if (options.is_fresh_clip && options.can_unlock_for_pass && clip_id > 0) {
+    const pass_cost = options.unlock_pass_cost ?? 1;
+    return `<div class="fresh_sighting_callout">
+      <strong>Fresh 3s clip · ${escape_html(options.age_label)}</strong>
+      <span>${escape_html(location_caption)} — unlock to view the clip and verdict.</span>
+      <div class="fresh_sighting_callout_actions">
+        <button type="button" class="primary_accent_button compact_pill_button"
+          data-unlock-clip-id="${clip_id}"
+          data-unlock-clip-title="${escape_html(options.location_name)}">
+          Unlock &amp; Watch · ${pass_cost} pass
+        </button>
+        <span class="fresh_sighting_callout_hint">Scout earns +15 pts</span>
+      </div>
+    </div>`;
+  }
+
+  if (options.is_fresh_clip) {
+    return `<div class="fresh_sighting_callout">
+      <strong>Fresh 3s clip · ${escape_html(options.age_label)}</strong>
+      <span>${escape_html(location_caption)}</span>
+    </div>`;
+  }
+
+  return `<div class="requester_note_callout">Checked ${escape_html(
+    options.age_label
+  )} — unlock window closed; request a fresh clip if you need a new check.</div>`;
+}
+
+function open_unlocked_clip_video_modal(clip_details: {
+  recon_request_id: number;
+  location_name: string;
+  scout_quick_verdict: string;
+  ai_match_summary?: string;
+}): void {
+  application_state.active_review_request_id = clip_details.recon_request_id;
+  get_element<HTMLHeadingElement>('video_review_heading').textContent = clip_details.location_name;
+  const summary_parts = [
+    clip_details.scout_quick_verdict ? `Scout verdict: ${clip_details.scout_quick_verdict}` : '',
+    clip_details.ai_match_summary ?? '',
+    'Muted, faces blurred, 24h TTL',
+  ].filter(Boolean);
+  get_element<HTMLParagraphElement>('video_review_ai_summary').textContent = summary_parts.join(' — ');
+  const player = get_element<HTMLVideoElement>('blurred_review_video_player');
+  player.src = `/api/stream_blurred_recon_video.php?recon_request_id=${clip_details.recon_request_id}&t=${Date.now()}`;
+  get_element<HTMLDivElement>('video_review_controls_block').hidden = true;
+  get_element<HTMLButtonElement>('share_reviewed_clip_link_button').hidden = false;
+  const review_overlay = get_element<HTMLDivElement>('video_review_overlay');
+  review_overlay.hidden = false;
+  activate_modal_focus_trap(review_overlay, get_element<HTMLButtonElement>('close_video_review_button'));
+}
+
 function build_custom_pin_popup_html(custom_pin: CustomPinnedLocation): string {
   const copy = get_copy();
   const verification_badge = custom_pin.verified_by?.includes('gemini')
@@ -1808,10 +1899,19 @@ function build_custom_pin_popup_html(custom_pin: CustomPinnedLocation): string {
 
   const fresh_sighting = custom_pin.fresh_sighting;
   const fresh_callout_html = fresh_sighting
-    ? `<div class="fresh_sighting_callout">
-         <strong>Checked ${Math.max(1, fresh_sighting.minutes_ago)}m ago · ${escape_html(fresh_sighting.scout_quick_verdict)}</strong>
-         <span>${escape_html(get_tag_label(fresh_sighting.recon_tag))} near ${escape_html(fresh_sighting.location_name)}</span>
-       </div>`
+    ? build_fresh_sighting_callout_html({
+        recon_request_id: fresh_sighting.recon_request_id,
+        location_name: fresh_sighting.location_name,
+        recon_tag: fresh_sighting.recon_tag,
+        scout_quick_verdict: fresh_sighting.scout_quick_verdict,
+        age_label: `${Math.max(1, fresh_sighting.minutes_ago)}m ago`,
+        is_fresh_clip: true,
+        can_watch_video: fresh_sighting.can_watch_video,
+        already_unlocked: fresh_sighting.already_unlocked,
+        can_unlock_for_pass: fresh_sighting.can_unlock_for_pass,
+        unlock_pass_cost: fresh_sighting.unlock_pass_cost,
+        near_location_hint: fresh_sighting.location_name,
+      })
     : '';
 
   return `
@@ -2626,14 +2726,18 @@ function build_spot_popup_html(spot: ApprovedPointOfInterest, force_request_cont
       : format_minutes_ago(spot.latest_sighting.submitted_at)
     : '';
   const sighting_html = spot.latest_sighting
-    ? is_fresh_sighting
-      ? `<div class="fresh_sighting_callout">
-           <strong>Checked ${escape_html(sighting_age_label)} · ${escape_html(spot.latest_sighting.scout_quick_verdict)}</strong>
-           <span>${escape_html(get_tag_label(spot.latest_sighting.recon_tag))} — fresh clip available; save a pass unless you need a new angle.</span>
-         </div>`
-      : `<div class="requester_note_callout">Last sighting (${escape_html(
-          sighting_age_label
-        )}): ${escape_html(spot.latest_sighting.scout_quick_verdict)}</div>`
+    ? build_fresh_sighting_callout_html({
+        recon_request_id: spot.latest_sighting.recon_request_id,
+        location_name: spot.location_name,
+        recon_tag: spot.latest_sighting.recon_tag,
+        scout_quick_verdict: spot.latest_sighting.scout_quick_verdict,
+        age_label: sighting_age_label,
+        is_fresh_clip: is_fresh_sighting,
+        can_watch_video: spot.latest_sighting.can_watch_video,
+        already_unlocked: spot.latest_sighting.already_unlocked,
+        can_unlock_for_pass: spot.latest_sighting.can_unlock_for_pass,
+        unlock_pass_cost: spot.latest_sighting.unlock_pass_cost,
+      })
     : '';
 
   const tasks_section_html =
@@ -2843,10 +2947,19 @@ function render_selected_spot_details(): void {
       ? '<span class="status_badge">Street verified</span>'
       : '';
     const fresh_block = custom_pin.fresh_sighting
-      ? `<div class="fresh_sighting_callout">
-           <strong>Checked ${Math.max(1, custom_pin.fresh_sighting.minutes_ago)}m ago · ${escape_html(custom_pin.fresh_sighting.scout_quick_verdict)}</strong>
-           <span>Recent clip already captured nearby — save a pass or request a new angle.</span>
-         </div>`
+      ? build_fresh_sighting_callout_html({
+          recon_request_id: custom_pin.fresh_sighting.recon_request_id,
+          location_name: custom_pin.fresh_sighting.location_name,
+          recon_tag: custom_pin.fresh_sighting.recon_tag,
+          scout_quick_verdict: custom_pin.fresh_sighting.scout_quick_verdict,
+          age_label: `${Math.max(1, custom_pin.fresh_sighting.minutes_ago)}m ago`,
+          is_fresh_clip: true,
+          can_watch_video: custom_pin.fresh_sighting.can_watch_video,
+          already_unlocked: custom_pin.fresh_sighting.already_unlocked,
+          can_unlock_for_pass: custom_pin.fresh_sighting.can_unlock_for_pass,
+          unlock_pass_cost: custom_pin.fresh_sighting.unlock_pass_cost,
+          near_location_hint: custom_pin.fresh_sighting.location_name,
+        })
       : '';
     details_box.innerHTML = `
       <div class="row_between">
@@ -2894,14 +3007,18 @@ function render_selected_spot_details(): void {
       : format_minutes_ago(selected_spot.latest_sighting.submitted_at)
     : '';
   const sighting_line = selected_spot.latest_sighting
-    ? selected_spot.latest_sighting.is_fresh_clip
-      ? `<div class="fresh_sighting_callout">
-           <strong>Checked ${escape_html(sighting_age_text)} · ${escape_html(selected_spot.latest_sighting.scout_quick_verdict)}</strong>
-           <span>Fresh clip available (&lt;15m) — save a pass or request a fresh angle.</span>
-         </div>`
-      : `<p class="whisper_note">Last sighting (${escape_html(
-          sighting_age_text
-        )}): <strong>${escape_html(selected_spot.latest_sighting.scout_quick_verdict)}</strong></p>`
+    ? build_fresh_sighting_callout_html({
+        recon_request_id: selected_spot.latest_sighting.recon_request_id,
+        location_name: selected_spot.location_name,
+        recon_tag: selected_spot.latest_sighting.recon_tag,
+        scout_quick_verdict: selected_spot.latest_sighting.scout_quick_verdict,
+        age_label: sighting_age_text,
+        is_fresh_clip: Boolean(selected_spot.latest_sighting.is_fresh_clip),
+        can_watch_video: selected_spot.latest_sighting.can_watch_video,
+        already_unlocked: selected_spot.latest_sighting.already_unlocked,
+        can_unlock_for_pass: selected_spot.latest_sighting.can_unlock_for_pass,
+        unlock_pass_cost: selected_spot.latest_sighting.unlock_pass_cost,
+      })
     : '';
 
   details_box.innerHTML = `
@@ -3051,6 +3168,12 @@ function render_requester_clips_list(force_render = false): void {
       item.ai_match_status,
       item.request_expires_at,
     ]),
+    unlocked: application_state.unlocked_clips.map((item) => [
+      item.recon_request_id,
+      item.request_status,
+      item.has_playable_video,
+      item.unlocked_at,
+    ]),
   });
   if (!force_render && requester_signature === last_rendered_signatures.requester) {
     return;
@@ -3058,6 +3181,46 @@ function render_requester_clips_list(force_render = false): void {
   last_rendered_signatures.requester = requester_signature;
 
   const container = get_element<HTMLDivElement>('requester_checks_list');
+  const unlocked_section = get_element<HTMLDivElement>('unlocked_clips_section');
+  const unlocked_list = get_element<HTMLDivElement>('unlocked_clips_list');
+
+  if (!application_state.authenticated || application_state.unlocked_clips.length === 0) {
+    unlocked_section.hidden = true;
+    unlocked_list.innerHTML = '';
+  } else {
+    unlocked_section.hidden = false;
+    unlocked_list.innerHTML = application_state.unlocked_clips
+      .map((clip) => {
+        const verdict_chip = clip.scout_quick_verdict
+          ? `<span class="status_badge is_live">${escape_html(clip.scout_quick_verdict)}</span>`
+          : '';
+        const status_badge =
+          Number(clip.has_playable_video) === 1
+            ? '<span class="status_badge is_live">Unlocked</span>'
+            : '<span class="status_badge">Expired</span>';
+        const watch_button =
+          Number(clip.has_playable_video) === 1
+            ? `<button type="button" class="primary_accent_button compact_pill_button" data-watch-clip-id="${clip.recon_request_id}" data-watch-clip-status="approved" data-watch-clip-title="${escape_html(clip.location_name)}" data-watch-ai-summary="${escape_html(clip.ai_match_summary ?? '')}" data-watch-verdict="${escape_html(clip.scout_quick_verdict ?? '')}">Watch clip</button>`
+            : '';
+        return `
+          <div class="item_row_card">
+            <div class="row_between">
+              <strong class="row_title">${escape_html(clip.location_name)}</strong>
+              ${status_badge}
+            </div>
+            <div class="row_between">
+              <div class="inline_group wrap_group">
+                <span class="whisper_note">${escape_html(get_tag_label(clip.recon_tag))}</span>
+                ${verdict_chip}
+              </div>
+              <div class="inline_group">${watch_button}</div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
   if (!application_state.authenticated || application_state.requester_requests.length === 0) {
     container.innerHTML = '<p class="secondary_text">No clips requested yet.</p>';
     return;
@@ -3091,7 +3254,7 @@ function render_requester_clips_list(force_render = false): void {
           ? `<button type="button" class="primary_accent_button compact_pill_button" data-watch-clip-id="${record.recon_request_id}" data-watch-clip-status="${record.request_status}" data-watch-clip-title="${escape_html(record.location_name)}" data-watch-ai-summary="${ai_summary_attr}" data-watch-verdict="${escape_html(record.scout_quick_verdict ?? '')}">Watch clip</button>`
           : '';
       const share_button =
-        (record.request_status === 'submitted' || record.request_status === 'approved') &&
+        record.request_status === 'approved' &&
         Number(record.has_playable_video) === 1
           ? `<button type="button" class="secondary_outline_button" data-share-sighting-id="${record.recon_request_id}" data-share-sighting-name="${escape_html(record.location_name)}">Share 24h</button>`
           : '';
@@ -3379,6 +3542,10 @@ function render_rewards_view(force_render = false): void {
             const entry_label =
               entry.external_payment_reference === 'points_to_check_pass_conversion'
                 ? 'Scout Points → Check Pass'
+                : entry.external_payment_reference === 'clip_unlock_purchase'
+                ? 'Clip unlocked'
+                : entry.external_payment_reference === 'clip_unlock_royalty'
+                ? 'Clip unlock reward'
                 : LEDGER_LABELS[entry.entry_type] ?? entry.entry_type;
             return `
               <div class="item_row_card">
@@ -4041,6 +4208,7 @@ async function refresh_application_data(): Promise<void> {
     sync_beta_access_and_apk_ui();
     application_state.available_egc_catalog = account_response.available_egc_catalog;
     application_state.requester_requests = account_response.requester_requests ?? [];
+    application_state.unlocked_clips = account_response.unlocked_clips ?? [];
     application_state.scout_assignments = account_response.scout_assignments ?? [];
     application_state.reward_redemptions = account_response.reward_redemptions ?? [];
     application_state.pass_topup_requests = account_response.pass_topup_requests ?? [];
@@ -4692,6 +4860,7 @@ get_element<HTMLFormElement>('authentication_form').addEventListener('submit', a
     close_auth_modal();
     show_sonner_toast(application_state.auth_mode === 'register' ? 'Account created' : 'Signed in');
     await refresh_application_data();
+    await open_shared_sighting_preview_from_url();
   } catch (error) {
     const failure_msg = error instanceof Error ? error.message : 'Sign-in failed.';
     set_auth_modal_error(failure_msg);
@@ -5304,7 +5473,7 @@ async function share_24h_sighting_link(sighting_id: number, location_name: strin
   }
   try {
     await navigator.clipboard?.writeText(share_url);
-    show_sonner_toast('Copied 24-hour sighting link (metadata-only public preview)');
+    show_sonner_toast('Copied clip link — recipients pay 1 Check Pass within 15m to unlock');
   } catch {
     show_sonner_toast(`Share link: ${share_url}`);
   }
@@ -5328,15 +5497,22 @@ async function open_shared_sighting_preview_from_url(): Promise<void> {
     get_element<HTMLParagraphElement>('shared_sighting_district_text').textContent = preview.district_label;
     get_element<HTMLElement>('shared_sighting_tag_value').textContent = get_tag_label(preview.recon_tag);
     get_element<HTMLElement>('shared_sighting_verdict_value').textContent = preview.scout_quick_verdict;
-    get_element<HTMLParagraphElement>('shared_sighting_expiry_note').textContent =
-      `Auto-deletes at ${preview.expires_at} PHT (RA 10173). Blurred 3-second clips stay login-gated.`;
+    get_element<HTMLParagraphElement>('shared_sighting_expiry_note').textContent = preview.can_watch_video
+      ? `Auto-deletes at ${preview.expires_at} PHT (RA 10173).`
+      : preview.can_unlock_for_pass
+      ? `Unlock within 15 minutes for 1 Check Pass (Scout earns +15 pts). Auto-deletes at ${preview.expires_at} PHT.`
+      : `The 15-minute unlock window for this clip has ended. Request a fresh clip on the map instead.`;
 
     const primary_cta = get_element<HTMLButtonElement>('shared_sighting_primary_cta');
     primary_cta.textContent = preview.can_watch_video
       ? 'Watch blurred 3s clip'
+      : preview.can_unlock_for_pass
+      ? application_state.authenticated
+        ? `Unlock & Watch · ${preview.unlock_pass_cost ?? 1} pass`
+        : `Sign in to unlock · ${preview.unlock_pass_cost ?? 1} pass`
       : application_state.authenticated
       ? 'Open live Philippines map'
-      : 'Sign in to check or request';
+      : 'Sign in to request a fresh clip';
 
     const shared_overlay = get_element<HTMLDivElement>('shared_sighting_overlay');
     shared_overlay.hidden = false;
@@ -5360,28 +5536,51 @@ get_element<HTMLButtonElement>('share_reviewed_clip_link_button').addEventListen
   void share_24h_sighting_link(application_state.active_review_request_id, clip_title);
 });
 
-get_element<HTMLButtonElement>('shared_sighting_primary_cta').addEventListener('click', () => {
+get_element<HTMLButtonElement>('shared_sighting_primary_cta').addEventListener('click', async () => {
   const preview = active_shared_sighting_preview;
-  close_shared_sighting_modal();
   if (!preview) {
+    close_shared_sighting_modal();
     return;
   }
   if (preview.can_watch_video) {
-    application_state.active_review_request_id = preview.sighting_id;
-    get_element<HTMLHeadingElement>('video_review_heading').textContent = preview.location_name;
-    get_element<HTMLParagraphElement>('video_review_ai_summary').textContent =
-      `Scout verdict: ${preview.scout_quick_verdict} — Muted, faces blurred, 24h TTL`;
-    const player = get_element<HTMLVideoElement>('blurred_review_video_player');
-    player.src = `/api/stream_blurred_recon_video.php?recon_request_id=${preview.sighting_id}&t=${Date.now()}`;
-    get_element<HTMLDivElement>('video_review_controls_block').hidden = true;
-    const review_overlay = get_element<HTMLDivElement>('video_review_overlay');
-    review_overlay.hidden = false;
-    activate_modal_focus_trap(review_overlay, get_element<HTMLButtonElement>('close_video_review_button'));
+    close_shared_sighting_modal();
+    open_unlocked_clip_video_modal({
+      recon_request_id: preview.sighting_id,
+      location_name: preview.location_name,
+      scout_quick_verdict: preview.scout_quick_verdict,
+    });
     return;
   }
   if (!application_state.authenticated) {
+    close_shared_sighting_modal();
     open_auth_modal('login');
+    return;
   }
+  if (preview.can_unlock_for_pass) {
+    const primary_cta = get_element<HTMLButtonElement>('shared_sighting_primary_cta');
+    if (primary_cta.disabled) {
+      return;
+    }
+    primary_cta.disabled = true;
+    try {
+      const unlocked = await unlock_fresh_recon_clip(preview.sighting_id);
+      close_shared_sighting_modal();
+      show_sonner_toast(unlocked.message);
+      open_unlocked_clip_video_modal({
+        recon_request_id: unlocked.recon_request_id,
+        location_name: unlocked.location_name,
+        scout_quick_verdict: unlocked.scout_quick_verdict,
+        ai_match_summary: unlocked.ai_match_summary,
+      });
+      await refresh_application_data();
+    } catch (error) {
+      show_sonner_toast(error instanceof Error ? error.message : 'Could not unlock this clip.', true);
+    } finally {
+      primary_cta.disabled = false;
+    }
+    return;
+  }
+  close_shared_sighting_modal();
 });
 
 get_element<HTMLButtonElement>('approve_reviewed_clip_button').addEventListener('click', async () => {
@@ -5624,6 +5823,48 @@ document.addEventListener('click', async (click_event) => {
       show_sonner_toast(error instanceof Error ? error.message : 'Point conversion failed.', true);
     } finally {
       convert_passes_button.disabled = false;
+    }
+    return;
+  }
+
+  const unlock_clip_button = target.closest<HTMLButtonElement>('[data-unlock-clip-id]');
+  if (unlock_clip_button) {
+    if (unlock_clip_button.disabled) {
+      return;
+    }
+    const target_clip_id = Number(unlock_clip_button.dataset.unlockClipId ?? 0);
+    if (target_clip_id <= 0) {
+      return;
+    }
+    unlock_clip_button.disabled = true;
+    const original_label = unlock_clip_button.textContent ?? 'Unlock & Watch · 1 pass';
+    unlock_clip_button.textContent = 'Unlocking...';
+    try {
+      const unlocked = await unlock_fresh_recon_clip(target_clip_id);
+      show_sonner_toast(unlocked.message);
+      leaflet_map?.closePopup();
+      open_unlocked_clip_video_modal({
+        recon_request_id: unlocked.recon_request_id,
+        location_name: unlocked.location_name,
+        scout_quick_verdict: unlocked.scout_quick_verdict,
+        ai_match_summary: unlocked.ai_match_summary,
+      });
+      if (application_state.custom_pinned_location?.fresh_sighting?.recon_request_id === target_clip_id) {
+        application_state.custom_pinned_location.fresh_sighting = {
+          ...application_state.custom_pinned_location.fresh_sighting,
+          scout_quick_verdict: unlocked.scout_quick_verdict,
+          is_verdict_locked: false,
+          can_watch_video: true,
+          already_unlocked: true,
+          can_unlock_for_pass: false,
+        };
+      }
+      await refresh_application_data();
+    } catch (error) {
+      show_sonner_toast(error instanceof Error ? error.message : 'Could not unlock this clip.', true);
+    } finally {
+      unlock_clip_button.disabled = false;
+      unlock_clip_button.textContent = original_label;
     }
     return;
   }
@@ -5934,6 +6175,8 @@ document.addEventListener('click', async (click_event) => {
     player.src = `/api/stream_blurred_recon_video.php?recon_request_id=${request_id}&t=${Date.now()}`;
     get_element<HTMLDivElement>('video_review_controls_block').hidden =
       watch_button.dataset.watchClipStatus !== 'submitted';
+    get_element<HTMLButtonElement>('share_reviewed_clip_link_button').hidden =
+      watch_button.dataset.watchClipStatus !== 'approved';
     const review_overlay = get_element<HTMLDivElement>('video_review_overlay');
     review_overlay.hidden = false;
     activate_modal_focus_trap(review_overlay, get_element<HTMLButtonElement>('close_video_review_button'));

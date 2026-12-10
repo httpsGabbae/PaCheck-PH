@@ -20,9 +20,9 @@ function build_shared_sighting_preview_result(
     }
 
     $lookup_query = $database_connection->prepare("
-        SELECT r.recon_request_id, r.requester_user_id, r.recon_tag, r.scout_quick_verdict,
-               r.request_status, r.submitted_at, r.video_expires_at, r.blurred_video_filename,
-               p.location_name, p.district_label
+        SELECT r.recon_request_id, r.requester_user_id, r.claimed_by_scout_id, r.recon_tag,
+               r.scout_quick_verdict, r.request_status, r.submitted_at, r.video_expires_at,
+               r.blurred_video_filename, p.location_name, p.district_label
         FROM recon_requests r
         JOIN approved_points_of_interest p ON p.point_of_interest_id = r.point_of_interest_id
         WHERE r.recon_request_id = :sighting_id
@@ -41,7 +41,15 @@ function build_shared_sighting_preview_result(
     $current_manila_time = date('Y-m-d H:i:s');
     $cutoff_24h_time = date('Y-m-d H:i:s', time() - 86400);
 
-    $is_shareable_status = in_array($status_value, ['submitted', 'approved'], true);
+    $original_requester_id = (int)$sighting_row['requester_user_id'];
+    $filming_scout_id = isset($sighting_row['claimed_by_scout_id']) ? (int)$sighting_row['claimed_by_scout_id'] : 0;
+    $is_owner_or_scout_or_admin =
+        $viewer_user_id > 0 &&
+        ($viewer_is_admin || $original_requester_id === $viewer_user_id || $filming_scout_id === $viewer_user_id);
+
+    $is_shareable_status = $is_owner_or_scout_or_admin
+        ? in_array($status_value, ['submitted', 'approved'], true)
+        : $status_value === 'approved';
     $is_expired =
         $submitted_at === '' ||
         $submitted_at <= $cutoff_24h_time ||
@@ -50,19 +58,29 @@ function build_shared_sighting_preview_result(
     if (!$is_shareable_status || $is_expired) {
         return [
             'http_status' => 410,
-            'payload' => ['error' => 'This 24-hour sighting link has expired or is no longer available (RA 10173 auto-delete).'],
+            'payload' => ['error' => 'This sighting link has expired or is not yet approved for sharing.'],
         ];
     }
 
     $submitted_epoch = strtotime($submitted_at) ?: time();
     $minutes_ago = max(1, (int)round((time() - $submitted_epoch) / 60));
     $has_playable_video = !empty($sighting_row['blurred_video_filename']) && $video_expires_at > $current_manila_time;
-    $can_watch_video =
-        $viewer_user_id > 0 &&
-        $has_playable_video &&
-        ($viewer_is_admin || (int)$sighting_row['requester_user_id'] === $viewer_user_id);
 
-    // Strictly return anonymized public metadata only; blurred clips remain login-gated.
+    $already_unlocked =
+        $viewer_user_id > 0 &&
+        !$is_owner_or_scout_or_admin &&
+        $status_value === 'approved' &&
+        has_user_unlocked_recon_clip($database_connection, $sighting_id, $viewer_user_id);
+
+    $can_watch_video = $has_playable_video && ($is_owner_or_scout_or_admin || $already_unlocked);
+    $is_within_unlock_window =
+        $status_value === 'approved' &&
+        $has_playable_video &&
+        is_recon_clip_within_fresh_unlock_window($submitted_at);
+    $can_unlock_for_pass = !$can_watch_video && $is_within_unlock_window;
+    $is_verdict_locked = !$can_watch_video;
+
+    // Strictly return anonymized metadata; quick verdict stays hidden until viewer owns or unlocks the clip.
     return [
         'http_status' => 200,
         'payload' => [
@@ -70,12 +88,19 @@ function build_shared_sighting_preview_result(
             'location_name' => (string)$sighting_row['location_name'],
             'district_label' => (string)$sighting_row['district_label'],
             'recon_tag' => (string)$sighting_row['recon_tag'],
-            'scout_quick_verdict' => (string)($sighting_row['scout_quick_verdict'] ?? 'Street checked'),
+            'scout_quick_verdict' => $is_verdict_locked
+                ? 'Unlock clip to view'
+                : (string)($sighting_row['scout_quick_verdict'] ?? 'Street checked'),
+            'is_verdict_locked' => $is_verdict_locked,
             'submitted_at' => $submitted_at,
             'minutes_ago' => $minutes_ago,
             'expires_at' => $video_expires_at !== '' ? $video_expires_at : date('Y-m-d H:i:s', $submitted_epoch + 86400),
             'requires_sign_in_for_video' => true,
             'can_watch_video' => $can_watch_video,
+            'already_unlocked' => $already_unlocked,
+            'can_unlock_for_pass' => $can_unlock_for_pass,
+            'unlock_pass_cost' => 1,
+            'unlock_window_expired' => !$can_watch_video && !$is_within_unlock_window,
         ],
     ];
 }

@@ -51,8 +51,8 @@ if ($action === 'revoke') {
     ]);
 }
 
-if (!in_array((string)$clip_row['request_status'], ['submitted', 'approved'], true)) {
-    send_json_response(['error' => 'Only active verified clips can be shared via temporary links.'], 409);
+if ((string)$clip_row['request_status'] !== 'approved') {
+    send_json_response(['error' => 'Approve this clip first before sharing a paid unlock link.'], 409);
 }
 
 $current_manila_time = date('Y-m-d H:i:s');
@@ -80,14 +80,14 @@ $database_connection->prepare("
 
 $scheme = is_https_request() ? 'https' : 'http';
 $host = trim((string)($_SERVER['HTTP_HOST'] ?? 'pacheck.ph'));
-$share_stream_path = "/api/stream_blurred_recon_video.php?recon_request_id={$recon_request_id}&share_token={$raw_share_token}";
+$share_preview_path = "/?sighting={$recon_request_id}";
 
 send_json_response([
     'status' => 'created',
     'recon_request_id' => $recon_request_id,
     'share_token' => $raw_share_token,
-    'share_stream_path' => $share_stream_path,
-    'share_url' => "{$scheme}://{$host}{$share_stream_path}",
+    'share_stream_path' => $share_preview_path,
+    'share_url' => "{$scheme}://{$host}{$share_preview_path}",
     'expires_at' => $share_expires_at,
-    'message' => 'Temporary private clip link created (auto-expires and respects 24-hour clip deletion).',
+    'message' => 'Paid sighting link created. Recipients must sign in and pay 1 Check Pass within 15 minutes to unlock and watch.',
 ], 201);

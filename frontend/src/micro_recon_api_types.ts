@@ -35,8 +35,13 @@ export interface FreshSightingPreview {
   location_name: string;
   recon_tag: ReconTag;
   scout_quick_verdict: string;
+  is_verdict_locked?: boolean;
   submitted_at: string;
   minutes_ago: number;
+  can_watch_video?: boolean;
+  already_unlocked?: boolean;
+  can_unlock_for_pass?: boolean;
+  unlock_pass_cost?: number;
   ai_match_status?: string | null;
 }
 
@@ -76,9 +81,14 @@ export interface LatestSpotSighting {
   recon_request_id?: number;
   recon_tag: ReconTag;
   scout_quick_verdict: string;
+  is_verdict_locked?: boolean;
   submitted_at: string;
   minutes_ago?: number;
   is_fresh_clip?: boolean;
+  can_watch_video?: boolean;
+  already_unlocked?: boolean;
+  can_unlock_for_pass?: boolean;
+  unlock_pass_cost?: number;
   ai_match_status?: string | null;
 }
 
@@ -109,11 +119,49 @@ export interface SharedSightingPreviewResponse {
   district_label: string;
   recon_tag: ReconTag;
   scout_quick_verdict: string;
+  is_verdict_locked?: boolean;
   submitted_at: string;
   minutes_ago: number;
   expires_at: string;
   requires_sign_in_for_video: boolean;
   can_watch_video: boolean;
+  already_unlocked?: boolean;
+  can_unlock_for_pass?: boolean;
+  unlock_pass_cost?: number;
+  unlock_window_expired?: boolean;
+}
+
+export interface UnlockedClipRecord {
+  recon_request_id: number;
+  point_of_interest_id: number;
+  location_name: string;
+  district_label: string;
+  recon_tag: ReconTag;
+  scout_quick_verdict: string | null;
+  request_status: ReconRequestStatus;
+  ai_match_status: string | null;
+  ai_match_summary: string | null;
+  submitted_at: string | null;
+  video_expires_at: string | null;
+  unlocked_at: string;
+  pass_cost_count: number;
+  has_playable_video: number;
+}
+
+export interface UnlockFreshClipResponse {
+  status: 'unlocked' | 'already_unlocked' | 'already_accessible';
+  recon_request_id: number;
+  location_name: string;
+  district_label: string;
+  recon_tag: ReconTag;
+  scout_quick_verdict: string;
+  ai_match_summary: string;
+  submitted_at: string;
+  video_expires_at: string;
+  charged_passes: number;
+  scout_reward_points_awarded: number;
+  buyer_check_pass_balance: number;
+  message: string;
 }
 
 export interface ApprovedPointOfInterest {
@@ -334,6 +382,7 @@ export interface AccountActivityResponse {
   beta_access_config?: BetaAccessConfig;
   available_egc_catalog: AvailableEgcVoucherOption[];
   requester_requests?: ReconRequestRecord[];
+  unlocked_clips?: UnlockedClipRecord[];
   scout_assignments?: ScoutAssignmentRecord[];
   reward_redemptions?: RewardRedemptionRecord[];
   pass_topup_requests?: PassBundleTopupRecord[];

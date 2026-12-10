@@ -99,6 +99,22 @@ CREATE INDEX IF NOT EXISTS index_recon_requests_requester ON recon_requests (req
 CREATE INDEX IF NOT EXISTS index_recon_requests_scout ON recon_requests (claimed_by_scout_id, recon_request_id DESC);
 CREATE INDEX IF NOT EXISTS index_recon_requests_poi_status ON recon_requests (point_of_interest_id, request_status, submitted_at DESC);
 
+CREATE TABLE IF NOT EXISTS recon_clip_unlocks (
+    recon_request_id INTEGER NOT NULL,
+    buyer_user_id INTEGER NOT NULL,
+    scout_user_id INTEGER NOT NULL,
+    pass_cost_count INTEGER NOT NULL DEFAULT 1,
+    scout_reward_points INTEGER NOT NULL DEFAULT 15,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (recon_request_id, buyer_user_id),
+    FOREIGN KEY (recon_request_id) REFERENCES recon_requests(recon_request_id),
+    FOREIGN KEY (buyer_user_id) REFERENCES user_accounts(user_id),
+    FOREIGN KEY (scout_user_id) REFERENCES user_accounts(user_id)
+);
+
+CREATE INDEX IF NOT EXISTS index_clip_unlocks_buyer ON recon_clip_unlocks (buyer_user_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS index_clip_unlocks_scout ON recon_clip_unlocks (scout_user_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS account_activity_ledger (
     ledger_entry_id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL,

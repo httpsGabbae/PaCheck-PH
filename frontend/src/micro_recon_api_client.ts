@@ -12,6 +12,7 @@ import type {
   ReconTag,
   RestrictedZoneBox,
   SharedSightingPreviewResponse,
+  UnlockFreshClipResponse,
   UploadVideoResponse,
 } from './micro_recon_api_types.js';
 
@@ -278,6 +279,12 @@ export function fetch_shared_sighting_preview(sighting_id: number): Promise<Shar
   return send_typed_json_request(
     `/api/get_shared_sighting_preview.php?sighting_id=${encodeURIComponent(String(sighting_id))}`
   );
+}
+
+export function unlock_fresh_recon_clip(recon_request_id: number): Promise<UnlockFreshClipResponse> {
+  return send_typed_json_request('/api/unlock_fresh_recon_clip.php', 'POST', {
+    recon_request_id,
+  });
 }
 
 export function submit_gcash_pass_bundle_topup(payload: {
