@@ -201,10 +201,8 @@ foreach ($approved_locations as $location_row) {
     ];
 }
 
-$combined_restricted_zones = array_merge(
-    get_known_restricted_zone_boxes(),
-    list_cached_ai_restricted_zone_boxes($database_connection)
-);
+// Only send tight preset diplomatic/presidential boxes; real vector polygons handle schools, hospitals, bases, and residential areas without overlapping squares.
+$combined_restricted_zones = get_known_restricted_zone_boxes();
 
 send_json_response([
     'points_of_interest' => $enriched_locations,

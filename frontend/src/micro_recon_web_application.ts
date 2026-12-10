@@ -951,7 +951,6 @@ let marker_layer_group: LeafletNamespace.LayerGroup | null = null;
 let has_upgraded_to_mapbox_tiles = false;
 let active_geofence_circle: LeafletNamespace.Circle | null = null;
 let custom_pin_marker: LeafletNamespace.CircleMarker | null = null;
-let dynamic_restricted_box: LeafletNamespace.Rectangle | null = null;
 let user_location_marker: LeafletNamespace.Marker | null = null;
 let user_accuracy_circle: LeafletNamespace.Circle | null = null;
 let scout_radar_ring: LeafletNamespace.Circle | null = null;
@@ -1735,13 +1734,6 @@ function set_active_map_layer(layer_mode: PreferredMapLayer, should_persist = fa
   refresh_whole_area_zone_appearance();
 }
 
-function clear_dynamic_restricted_box(): void {
-  if (dynamic_restricted_box && leaflet_map) {
-    leaflet_map.removeLayer(dynamic_restricted_box);
-    dynamic_restricted_box = null;
-  }
-}
-
 function clear_selection_for_blocked_zone(): void {
   if (active_pin_abort_controller) {
     active_pin_abort_controller.abort();
@@ -1975,56 +1967,6 @@ function render_restricted_zone_boxes(): void {
   });
 }
 
-function show_dynamic_restricted_zone_box(
-  bounds: [number, number, number, number],
-  zone_label: string,
-  error_reason: string,
-  zone_kind: RestrictedZoneKind = 'restricted'
-): void {
-  if (!leaflet_map) {
-    return;
-  }
-  clear_dynamic_restricted_box();
-  const [south, north, west, east] = bounds;
-  const is_private = zone_kind === 'private';
-  const zone_color = is_private ? PALETTE_ZONE_PRIVATE_ORANGE : PALETTE_ZONE_RESTRICTED_RED;
-  const rectangle_bounds: [[number, number], [number, number]] = [
-    [south, west],
-    [north, east],
-  ];
-
-  dynamic_restricted_box = L.rectangle(rectangle_bounds, {
-    pane: 'zoneBorderAndClickPane',
-    renderer: zone_boxes_svg_renderer ?? undefined,
-    color: zone_color,
-    weight: is_private ? 1 : 1.1,
-    opacity: 0.88,
-    dashArray: is_private ? '4 4' : undefined,
-    fill: true,
-    fillColor: zone_color,
-    fillOpacity: 0.24,
-  }).addTo(leaflet_map);
-
-  if (!IS_TOUCH_COARSE_POINTER) {
-    dynamic_restricted_box.bindTooltip(
-      `${is_private ? 'Private' : 'Restricted (High Risk)'}: ${escape_html(zone_label)}`,
-      {
-        sticky: true,
-        direction: 'top',
-      }
-    );
-  }
-
-  dynamic_restricted_box.on('click', (event: LeafletNamespace.LeafletMouseEvent) => {
-    L.DomEvent.stopPropagation(event);
-    clear_selection_for_blocked_zone();
-    open_blocked_zone_popup_at_point(event.latlng.lat, event.latlng.lng, zone_kind, zone_label, error_reason);
-  });
-
-  const box_center = dynamic_restricted_box.getBounds().getCenter();
-  open_blocked_zone_popup_at_point(box_center.lat, box_center.lng, zone_kind, zone_label, error_reason);
-}
-
 function clear_custom_pin_visuals(): void {
   if (custom_pin_marker && leaflet_map) {
     leaflet_map.removeLayer(custom_pin_marker);
@@ -2065,7 +2007,6 @@ async function pin_custom_public_location(latitude: number, longitude: number, s
   active_pin_abort_controller = pin_abort_controller;
   const current_pin_sequence = ++latest_custom_pin_sequence;
 
-  clear_dynamic_restricted_box();
   application_state.selected_poi_id = null;
   application_state.is_verifying_custom_pin = true;
   if (should_fly_map) {
@@ -2126,36 +2067,19 @@ async function pin_custom_public_location(latitude: number, longitude: number, s
         active_map.removeLayer(active_geofence_circle);
         active_geofence_circle = null;
       }
-      if (verified.restricted_zone_bounds) {
-        const discovered_label =
-          verified.restricted_zone_label ??
-          (verified.restricted_zone_kind === 'private' ? 'Private Location' : 'Restricted Site');
-        show_dynamic_restricted_zone_box(
-          verified.restricted_zone_bounds,
-          discovered_label,
-          verified.error,
-          verified.restricted_zone_kind
-        );
-        const already_exists = application_state.restricted_zones.some((zone) => zone.label === discovered_label);
-        if (!already_exists) {
-          application_state.restricted_zones.push({
-            zone_id: `live_ai_${Date.now()}`,
-            zone_kind: verified.restricted_zone_kind,
-            label: discovered_label,
-            reason: verified.error,
-            bounds: verified.restricted_zone_bounds,
-          });
-          render_restricted_zone_boxes();
-        }
-      } else {
-        open_blocked_zone_popup_at_point(
-          latitude,
-          longitude,
-          verified.restricted_zone_kind === 'private' ? 'private' : 'restricted',
-          verified.restricted_zone_label ?? 'Unavailable Area',
-          verified.error
-        );
-      }
+      const blocked_zone_kind: RestrictedZoneKind =
+        verified.restricted_zone_kind === 'private' ? 'private' : 'restricted';
+      const blocked_zone_label =
+        verified.restricted_zone_label ??
+        (blocked_zone_kind === 'private' ? 'Private Location' : 'Restricted Area');
+      // Show only the clean inline popup at the tapped spot — never stamp overlapping square boxes over real map shapes.
+      open_blocked_zone_popup_at_point(
+        latitude,
+        longitude,
+        blocked_zone_kind,
+        blocked_zone_label,
+        verified.error
+      );
       render_selected_spot_details();
       if (verified.verified_by === 'service_unavailable') {
         show_sonner_toast(verified.error, true);

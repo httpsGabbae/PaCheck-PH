@@ -188,50 +188,7 @@ function lookup_cached_restricted_area_verdict(PDO $database_connection, float $
         ];
     }
 
-    // Next enforce bounding-box containment (with a small ~8m border-snap margin so hairline edge taps never slip through).
-    // Compare directly against REAL columns so SQLite always uses numeric affinity.
-    $border_margin_degrees = 0.00008;
-    $box_containment_query = $database_connection->prepare("
-        SELECT zone_kind, zone_label, reason_text, south_lat, north_lat, west_lng, east_lng, verified_by
-        FROM ai_restricted_area_cache
-        WHERE is_allowed = 0
-          AND south_lat IS NOT NULL
-          AND north_lat IS NOT NULL
-          AND west_lng IS NOT NULL
-          AND east_lng IS NOT NULL
-          AND south_lat <= :lat_plus_margin
-          AND north_lat >= :lat_minus_margin
-          AND west_lng <= :lng_plus_margin
-          AND east_lng >= :lng_minus_margin
-          AND cached_at >= :expiry_cutoff
-        ORDER BY CASE WHEN zone_kind = 'restricted' THEN 0 ELSE 1 END, cached_at DESC
-        LIMIT 1
-    ");
-    $box_containment_query->execute([
-        ':lat_plus_margin' => $latitude + $border_margin_degrees,
-        ':lat_minus_margin' => $latitude - $border_margin_degrees,
-        ':lng_plus_margin' => $longitude + $border_margin_degrees,
-        ':lng_minus_margin' => $longitude - $border_margin_degrees,
-        ':expiry_cutoff' => $expiry_cutoff,
-    ]);
-    $containing_blocked_box = $box_containment_query->fetch();
-    if ($containing_blocked_box) {
-        $zone_kind = ((string)$containing_blocked_box['zone_kind'] === 'private') ? 'private' : 'restricted';
-        return [
-            'allowed' => false,
-            'error' => (string)$containing_blocked_box['reason_text'],
-            'restricted_zone_kind' => $zone_kind,
-            'restricted_zone_label' => (string)$containing_blocked_box['zone_label'],
-            'restricted_zone_bounds' => [
-                (float)$containing_blocked_box['south_lat'],
-                (float)$containing_blocked_box['north_lat'],
-                (float)$containing_blocked_box['west_lng'],
-                (float)$containing_blocked_box['east_lng'],
-            ],
-            'verified_by' => (string)$containing_blocked_box['verified_by'] . '_cached',
-        ];
-    }
-
+    // Match cached automated verdicts by exact ~11m coordinate cell only (not rough 70m squares) so nearby public streets outside a school or village are never swallowed.
     $lookup_query = $database_connection->prepare("
         SELECT is_allowed, zone_kind, zone_label, district_label, reason_text,
                south_lat, north_lat, west_lng, east_lng, verified_by
