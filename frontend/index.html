@@ -414,7 +414,7 @@
   <!-- =======================================================================
        2. AFTER-LOGIN MAIN APPLICATION (Full-bleed map + Floating Glass UI)
        ======================================================================= -->
-  <div id="main_app_workspace" class="main_app_workspace" hidden>
+  <div id="main_app_workspace" class="main_app_workspace" data-app-mode="requester" hidden>
     <!-- Full-bleed interactive Street / Satellite map -->
     <div id="metro_manila_leaflet_map" class="full_bleed_map is_street_layer"
       aria-label="Philippines live public spots map"></div>
@@ -468,6 +468,31 @@
       </div>
 
       <div class="nav_right_cluster">
+        <!-- 1-Tap Sliding Mode Switcher Pill (Requester <-> Scout) -->
+        <div class="app_mode_switcher_pill" id="nav_mode_switcher_pill" data-mode-switcher-pill="nav"
+          data-active-mode="requester" role="radiogroup" aria-label="Switch between Requester Mode and Scout Mode">
+          <span class="app_mode_switcher_thumb" aria-hidden="true"></span>
+          <button type="button" class="app_mode_switcher_option is_active" role="radio" aria-checked="true"
+            data-switch-app-mode="requester">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+              <circle cx="12" cy="10" r="3"></circle>
+            </svg>
+            <span class="mode_switcher_option_label">Requester</span>
+          </button>
+          <button type="button" class="app_mode_switcher_option" role="radio" aria-checked="false"
+            data-switch-app-mode="scout">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="2.2"></circle>
+              <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
+            </svg>
+            <span class="mode_switcher_option_label">Scout</span>
+          </button>
+        </div>
+
         <button type="button" class="admin_dashboard_nav_pill" id="open_admin_dashboard_nav_button" hidden
           aria-label="Open Admin Dashboard">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"
@@ -561,6 +586,26 @@
 
     <!-- Quiet Safety Banner (shown only during curfew or typhoon pause) -->
     <div class="floating_safety_pill" id="safety_alert_ribbon" hidden role="status"></div>
+
+    <!-- Compact Top Mode Banners (Non-blocking Ready-Clip Banner in Scout Mode + GPS/Claim Guard Banner) -->
+    <div class="mode_top_banner_stack" id="mode_top_banner_stack">
+      <div class="scout_ready_clip_banner" id="scout_ready_clip_banner" hidden role="status" aria-live="polite">
+        <div class="mode_banner_copy">
+          <span class="meta_dot_live" aria-hidden="true"></span>
+          <span id="scout_ready_clip_banner_text">Your street clip is ready — Switch to Requester Mode to watch</span>
+        </div>
+        <button type="button" class="primary_accent_button compact_pill_button mode_banner_action_btn"
+          id="scout_ready_clip_switch_button">
+          Switch &amp; watch
+        </button>
+      </div>
+
+      <div class="mode_switch_status_banner" id="mode_switch_status_banner" hidden role="alert" aria-live="assertive">
+        <span id="mode_switch_status_banner_text"></span>
+        <button type="button" class="quiet_text_button mode_banner_dismiss_btn" id="dismiss_mode_switch_banner_button"
+          aria-label="Dismiss notice">Dismiss</button>
+      </div>
+    </div>
 
     <!-- Google-Maps-Style Floating Directions Card (100% Free Keyless Valhalla OSM Routing + Turn-by-Turn Steps) -->
     <div class="floating_route_card" id="scout_route_card" hidden role="region" aria-label="Directions to spot">
@@ -713,7 +758,7 @@
         <span class="mobile_dock_tab_label" id="mobile_dock_check_label">Check</span>
       </button>
 
-      <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="scout"
+      <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="scout" hidden
         aria-controls="right_side_panel" aria-expanded="false">
         <span class="mobile_dock_icon_wrap">
           <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -724,7 +769,7 @@
           <span class="mobile_dock_badge" id="mobile_dock_scout_badge" hidden>0</span>
           <span class="mobile_dock_live_dot" id="mobile_dock_scout_live_dot" hidden aria-hidden="true"></span>
         </span>
-        <span class="mobile_dock_tab_label" id="mobile_dock_earn_label">Earn</span>
+        <span class="mobile_dock_tab_label" id="mobile_dock_earn_label">Radar</span>
       </button>
 
       <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="rewards"
@@ -735,7 +780,7 @@
             <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"></polygon>
           </svg>
         </span>
-        <span class="mobile_dock_tab_label" id="mobile_dock_rewards_label">Rewards</span>
+        <span class="mobile_dock_tab_label" id="mobile_dock_rewards_label">Passes</span>
       </button>
 
       <button type="button" class="mobile_dock_tab_button" data-mobile-dock-tab="admin"
@@ -780,9 +825,9 @@
           <button type="button" class="segmented_tab_button is_active" role="tab" aria-selected="true"
             data-tab="requester" id="tab_label_check">Check</button>
           <button type="button" class="segmented_tab_button" role="tab" aria-selected="false" data-tab="scout"
-            id="tab_label_earn">Earn</button>
+            id="tab_label_earn" hidden>Radar</button>
           <button type="button" class="segmented_tab_button" role="tab" aria-selected="false" data-tab="rewards"
-            id="tab_label_rewards">Rewards</button>
+            id="tab_label_rewards">Passes</button>
           <button type="button" class="segmented_tab_button" role="tab" aria-selected="false" data-tab="admin"
             id="admin_mode_tab_button" hidden>Admin</button>
         </div>
@@ -961,12 +1006,12 @@
         <!-- PANEL 3: REWARDS, TOP-UP & LEDGER -->
         <section class="sheet_view_section" id="drawer_panel_rewards" hidden>
           <div class="two_balance_cards">
-            <div class="mini_stat_card">
+            <div class="mini_stat_card" id="rewards_pass_stat_card">
               <span class="quiet_label">Check passes</span>
               <strong class="big_stat_number" id="rewards_pass_stat">0</strong>
               <span class="whisper_note">In-app only, non-withdrawable</span>
             </div>
-            <div class="mini_stat_card is_highlight">
+            <div class="mini_stat_card is_highlight" id="rewards_points_stat_card">
               <span class="quiet_label">Scout points</span>
               <strong class="big_stat_number" id="rewards_points_stat">0</strong>
               <span class="whisper_note">Redeem for load or eGCs</span>
@@ -1401,6 +1446,37 @@
               </div>
 
               <div class="settings_inset_list">
+                <div class="settings_list_row">
+                  <div class="settings_row_copy">
+                    <strong class="settings_row_label">App mode</strong>
+                    <p class="settings_row_hint" id="settings_app_mode_hint">Requester Mode: request 3-second street clips. Switch to Scout Mode to scan and film nearby checks.</p>
+                  </div>
+                  <div class="app_mode_switcher_pill is_settings_size" id="settings_mode_switcher_pill"
+                    data-mode-switcher-pill="settings" data-active-mode="requester" role="radiogroup"
+                    aria-label="Account active app mode">
+                    <span class="app_mode_switcher_thumb" aria-hidden="true"></span>
+                    <button type="button" class="app_mode_switcher_option is_active" role="radio" aria-checked="true"
+                      data-switch-app-mode="requester">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                        <circle cx="12" cy="10" r="3"></circle>
+                      </svg>
+                      <span class="mode_switcher_option_label">Requester</span>
+                    </button>
+                    <button type="button" class="app_mode_switcher_option" role="radio" aria-checked="false"
+                      data-switch-app-mode="scout">
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="2.2"></circle>
+                        <path d="M16.24 7.76a6 6 0 0 1 0 8.49m-8.48-.01a6 6 0 0 1 0-8.49"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14m-14.14 0a10 10 0 0 1 0-14.14"></path>
+                      </svg>
+                      <span class="mode_switcher_option_label">Scout</span>
+                    </button>
+                  </div>
+                </div>
+
                 <form id="profile_update_name_form" class="settings_form_row">
                   <div class="settings_row_copy">
                     <label class="settings_row_label" for="profile_new_name_input">Display name</label>
@@ -1934,6 +2010,36 @@
           </div>
         </div>
       </section>
+    </div>
+    <!-- ~650ms Pure Inline SVG + CSS Mode Transition Overlay (Tap to skip; respects prefers-reduced-motion) -->
+    <div class="mode_transition_overlay" id="mode_transition_overlay" data-transition-mode="scout" hidden
+      role="status" aria-live="polite" aria-label="Switching app mode — tap anywhere to skip">
+      <div class="mode_transition_stage">
+        <div class="mode_transition_emblem is_scout_emblem" aria-hidden="true">
+          <svg width="112" height="112" viewBox="0 0 112 112" fill="none">
+            <circle class="radar_ring_outer" cx="56" cy="56" r="46" stroke="#34D399" stroke-width="2.2"></circle>
+            <circle class="radar_ring_inner" cx="56" cy="56" r="32" stroke="#068457" stroke-width="2.4"></circle>
+            <circle cx="56" cy="56" r="24" fill="#068457"></circle>
+            <circle cx="56" cy="48" r="5" fill="#FFFFFF"></circle>
+            <path d="M47 64c0-4.4 4-7.5 9-7.5s9 3.1 9 7.5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"></path>
+            <rect x="66" y="34" width="18" height="13" rx="3.5" fill="#111513" stroke="#34D399" stroke-width="1.8"></rect>
+            <circle cx="75" cy="40.5" r="3" fill="#34D399"></circle>
+          </svg>
+        </div>
+        <div class="mode_transition_emblem is_requester_emblem" aria-hidden="true">
+          <svg width="112" height="112" viewBox="0 0 112 112" fill="none">
+            <ellipse class="street_ripple_outer" cx="56" cy="84" rx="34" ry="11" stroke="#34D399" stroke-width="2.2"></ellipse>
+            <ellipse class="street_ripple_inner" cx="56" cy="84" rx="20" ry="6.5" stroke="#068457" stroke-width="2.4"></ellipse>
+            <g class="map_pin_drop_group">
+              <path d="M56 22c-12.7 0-23 10.3-23 23 0 16.2 23 37 23 37s23-20.8 23-37c0-12.7-10.3-23-23-23z" fill="#068457" stroke="#FFFFFF" stroke-width="2.4"></path>
+              <circle cx="56" cy="45" r="8.5" fill="#FFFFFF"></circle>
+              <path d="M52.5 45.2l2.4 2.4 4.8-5.1" stroke="#068457" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"></path>
+            </g>
+          </svg>
+        </div>
+        <strong class="mode_transition_headline" id="mode_transition_headline">Scout Mode Active · Radar On</strong>
+        <span class="mode_transition_skip_hint">Tap anywhere to skip</span>
+      </div>
     </div>
   </div>
 

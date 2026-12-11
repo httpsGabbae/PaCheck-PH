@@ -35,6 +35,12 @@ $gps_accuracy_meters = (int)($request_data['gps_accuracy_meters'] ?? 999);
 $scout_user_id = (int)$current_user['user_id'];
 $is_admin_user = (int)$current_user['is_admin'] === 1;
 
+if (!$is_admin_user && (int)$current_user['is_scout_on_duty'] !== 1) {
+    send_json_response([
+        'error' => 'Switch to Scout Mode (On Duty) before claiming a street check.',
+    ], 409);
+}
+
 if ($recon_request_id <= 0 || (!$is_admin_user && ($scout_latitude === null || $scout_longitude === null))) {
     send_json_response(['error' => 'Missing check ID or live GPS coordinates.'], 422);
 }

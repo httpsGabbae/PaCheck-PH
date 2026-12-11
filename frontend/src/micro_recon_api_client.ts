@@ -16,6 +16,16 @@ import type {
   UploadVideoResponse,
 } from './micro_recon_api_types.js';
 
+export class ApiHttpRequestError extends Error {
+  readonly status_code: number;
+
+  constructor(message: string, status_code: number) {
+    super(message);
+    this.name = 'ApiHttpRequestError';
+    this.status_code = status_code;
+  }
+}
+
 let active_session_csrf_token = '';
 
 function capture_csrf_token_from_payload(payload: unknown): void {
@@ -63,7 +73,10 @@ async function send_typed_json_request<ResponseShape>(
   capture_csrf_token_from_payload(parsed_body);
 
   if (!http_response.ok) {
-    throw new Error(typeof parsed_body.error === 'string' ? parsed_body.error : 'Request failed.');
+    throw new ApiHttpRequestError(
+      typeof parsed_body.error === 'string' ? parsed_body.error : 'Request failed.',
+      http_response.status
+    );
   }
 
   return parsed_body as ResponseShape;

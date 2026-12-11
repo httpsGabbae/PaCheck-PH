@@ -324,15 +324,6 @@ a {
   flex-shrink: 0;
 }
 
-.brand_wordmark {
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 16px;
-  letter-spacing: -0.03em;
-  color: var(--ink-primary);
-  white-space: nowrap;
-}
-
 .row_between {
   display: flex;
   align-items: center;
@@ -531,40 +522,6 @@ a {
   }
 }
 
-.pcph_monogram_mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: var(--color-emerald);
-  color: #FFFFFF;
-  font-family: var(--font-display);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-  flex-shrink: 0;
-}
-
-.pcph_monogram_mark.is_mini {
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
-  font-size: 10.5px;
-}
-
-.brand_abbrev_tag {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--accent-tint);
-  color: var(--color-emerald-ink);
-  font-family: var(--font-display);
-  font-size: 10.5px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-}
-
 .brand_logo_link {
   display: inline-flex;
   align-items: center;
@@ -598,19 +555,6 @@ a {
   width: auto;
   display: block;
   object-fit: contain;
-}
-
-.brand_logo_full_dark,
-.brand_logo_pin_compact {
-  display: none;
-}
-
-[data-theme="dark"] .brand_logo_full_light {
-  display: none;
-}
-
-[data-theme="dark"] .brand_logo_full_dark {
-  display: block;
 }
 
 .landing_brand_mark {
@@ -1101,10 +1045,6 @@ a {
   border-top: 1px solid var(--border-hairline);
 }
 
-.landing_footer .brand_wordmark {
-  color: var(--ink-on-footer);
-}
-
 .landing_footer_grid {
   display: grid;
   grid-template-columns: 1.5fr 1fr 0.8fr 1fr;
@@ -1487,11 +1427,6 @@ html.is_restoring_app_session #main_app_workspace {
   gap: 8px;
   padding-right: 2px;
   flex-shrink: 0;
-}
-
-.brand_logo_svg_mini {
-  flex-shrink: 0;
-  border-radius: 7px;
 }
 
 .mobile_search_toggle_button {
@@ -2053,15 +1988,6 @@ body.is_picking_route_origin .full_bleed_map {
   body.view_mode_app:not(.is_panel_hidden) .leaflet-bottom.leaflet-right {
     right: 408px;
   }
-}
-
-.mobile_quick_scout_pill.is_on_duty {
-  background: var(--color-emerald);
-  color: #FFFFFF;
-}
-
-.mobile_quick_scout_pill.is_on_duty .duty_toggle_dot {
-  background: #FFFFFF;
 }
 
 .mobile_starred_quick_button {
@@ -4972,19 +4898,6 @@ body.is_panel_hidden .floating_sheet_panel {
     padding-right: 0;
   }
 
-  .nav_brand_lockup .brand_logo_full_light,
-  .nav_brand_lockup .brand_logo_full_dark,
-  .nav_brand_lockup .brand_wordmark,
-  .nav_brand_lockup .brand_abbrev_tag {
-    display: none;
-  }
-
-  .nav_brand_lockup .brand_logo_pin_compact {
-    display: block;
-    height: 24px;
-    width: auto;
-  }
-
   /* Always-accessible Top Search Bar on Mobile so results open cleanly downward */
   .floating_search_shell {
     position: relative;
@@ -5435,18 +5348,6 @@ body.is_panel_hidden .floating_sheet_panel {
   }
 }
 
-@media (max-width: 600px) {
-  .landing_top_right_brand .brand_logo_full_light,
-  .landing_top_right_brand .brand_logo_full_dark {
-    display: none;
-  }
-
-  .landing_top_right_brand .brand_logo_pin_compact {
-    display: block;
-    height: 30px;
-  }
-}
-
 .leaflet-control-attribution {
   border-radius: 8px;
   background: var(--surface-glass-strong) !important;
@@ -5816,8 +5717,14 @@ body.view_mode_landing .sonner_toast_stack {
   .landing_explore_cue svg,
   .you_are_here_pulse,
   .notification_bell_button.has_new_alert svg,
-  .pin_skeleton_bar {
-    animation: none;
+  .pin_skeleton_bar,
+  .mode_transition_overlay,
+  .mode_transition_overlay * {
+    animation: none !important;
+  }
+
+  .app_mode_switcher_thumb {
+    transition: none;
   }
 
   button:active:not(:disabled) {
@@ -5922,5 +5829,284 @@ body.view_mode_landing .sonner_toast_stack {
   padding: 4px 8px;
   font-size: 12px;
   text-align: right;
+}
+
+/* 1-Tap Sliding Mode Switcher Pill (Requester <-> Scout) */
+.app_mode_switcher_pill {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  height: 38px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.app_mode_switcher_pill.is_busy {
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.app_mode_switcher_thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc(50% - 3px);
+  border-radius: 999px;
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+  transition: transform 240ms var(--ease-out), background-color 220ms ease;
+  pointer-events: none;
+}
+
+.app_mode_switcher_pill[data-active-mode="scout"] .app_mode_switcher_thumb {
+  transform: translateX(100%);
+  background: var(--color-emerald);
+}
+
+.app_mode_switcher_option {
+  position: relative;
+  z-index: 1;
+  height: 30px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 180ms ease;
+}
+
+.app_mode_switcher_option.is_active {
+  color: var(--ink-primary);
+}
+
+.app_mode_switcher_pill[data-active-mode="scout"] .app_mode_switcher_option[data-switch-app-mode="scout"].is_active {
+  color: var(--ink-on-accent);
+}
+
+/* Non-Blocking Top Mode Banners (Ready-Clip & GPS/Claim Guard) */
+.mode_top_banner_stack {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 445;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: min(560px, calc(100vw - 24px));
+  pointer-events: none;
+}
+
+.scout_ready_clip_banner,
+.mode_switch_status_banner {
+  pointer-events: auto;
+  width: 100%;
+  padding: 8px 10px 8px 14px;
+  border-radius: 16px;
+  background: var(--surface-glass-strong);
+  border: 1px solid var(--accent-ring);
+  box-shadow: var(--shadow-glass);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.mode_switch_status_banner {
+  border-color: var(--color-zone-private-border);
+  background: var(--surface-card);
+  color: var(--color-zone-private-ink);
+}
+
+.mode_banner_copy {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.mode_banner_action_btn,
+.mode_banner_dismiss_btn {
+  flex-shrink: 0;
+}
+
+/* ~650ms Pure Inline SVG + CSS Mode Transition Overlay */
+.mode_transition_overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 980;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(17, 21, 19, 0.74);
+  cursor: pointer;
+  animation: pcph_overlay_in 180ms var(--ease-out) both;
+  transition: opacity 130ms ease;
+}
+
+.mode_transition_overlay.is_exiting {
+  opacity: 0;
+}
+
+.mode_transition_stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 30px;
+  border-radius: 24px;
+  background: var(--surface-card);
+  border: 1px solid var(--accent-ring);
+  box-shadow: var(--shadow-modal);
+  text-align: center;
+}
+
+.mode_transition_emblem {
+  display: none;
+}
+
+.mode_transition_overlay[data-transition-mode="scout"] .is_scout_emblem,
+.mode_transition_overlay[data-transition-mode="requester"] .is_requester_emblem {
+  display: block;
+}
+
+.mode_transition_headline {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.mode_transition_skip_hint {
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.radar_ring_outer,
+.radar_ring_inner {
+  transform-origin: 56px 56px;
+  animation: pcph_radar_pulse 560ms var(--ease-out) both;
+}
+
+.radar_ring_outer {
+  animation-delay: 80ms;
+}
+
+.map_pin_drop_group {
+  transform-origin: 56px 82px;
+  animation: pcph_pin_drop 420ms var(--ease-out) both;
+}
+
+.street_ripple_inner,
+.street_ripple_outer {
+  transform-origin: 56px 84px;
+  animation: pcph_street_ripple 560ms var(--ease-out) 110ms both;
+}
+
+.street_ripple_outer {
+  animation-delay: 190ms;
+}
+
+@keyframes pcph_overlay_in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pcph_radar_pulse {
+  from {
+    opacity: 0.9;
+    transform: scale(0.55);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes pcph_pin_drop {
+  0% {
+    opacity: 0;
+    transform: translateY(-24px) scale(0.9);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(3px) scale(1.03);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes pcph_street_ripple {
+  from {
+    opacity: 0.85;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.32);
+  }
+}
+
+@media (max-width: 860px) {
+  .floating_glass_nav_bar .app_mode_switcher_pill {
+    height: 34px;
+    padding: 2px;
+  }
+
+  .floating_glass_nav_bar .app_mode_switcher_thumb {
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    width: calc(50% - 2px);
+  }
+
+  .floating_glass_nav_bar .app_mode_switcher_option {
+    height: 28px;
+    padding: 0 7px;
+    font-size: 11px;
+    gap: 3px;
+  }
+
+  .mode_top_banner_stack {
+    top: calc(max(10px, env(safe-area-inset-top)) + 58px);
+    width: calc(100vw - 20px);
+  }
+
+  .scout_ready_clip_banner,
+  .mode_switch_status_banner {
+    padding: 8px 10px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .floating_glass_nav_bar .app_mode_switcher_option svg {
+    display: none;
+  }
 }
 

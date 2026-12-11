@@ -30,6 +30,27 @@ $scout_user_id = (int)$current_user['user_id'];
 $current_manila_time = date('Y-m-d H:i:s');
 
 if (!$is_scout_on_duty) {
+    $active_assignment_count_query = $database_connection->prepare("
+        SELECT COUNT(*)
+        FROM recon_requests
+        WHERE claimed_by_scout_id = :scout_user_id
+          AND request_status IN ('claimed', 'processing_video')
+    ");
+    $active_assignment_count_query->execute([':scout_user_id' => $scout_user_id]);
+    $active_assignment_count = (int)$active_assignment_count_query->fetchColumn();
+
+    if ($active_assignment_count > 0) {
+        run_lightweight_expiry_maintenance($database_connection, $blurred_videos_directory, true);
+        $active_assignment_count_query->execute([':scout_user_id' => $scout_user_id]);
+        $active_assignment_count = (int)$active_assignment_count_query->fetchColumn();
+    }
+
+    if ($active_assignment_count > 0) {
+        send_json_response([
+            'error' => 'Finish uploading or safely withdraw your active claimed check before switching back to Requester Mode.',
+        ], 409);
+    }
+
     $turn_off_duty_query = $database_connection->prepare('UPDATE user_accounts SET is_scout_on_duty = 0 WHERE user_id = :user_id');
     $turn_off_duty_query->execute([':user_id' => $scout_user_id]);
     send_json_response([

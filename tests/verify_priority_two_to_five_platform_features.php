@@ -114,9 +114,38 @@ $admin_token = (string)$admin_auth['body']['mobile_tokens']['access_token'];
 $health_admin = p25_api_call('GET', "{$base_url}/api/system_health.php", null, $admin_token);
 assert_p25(isset($health_admin['body']['admin_diagnostics']['database_size_bytes']), 'Admin system_health must include diagnostics.');
 
-// 3. Saved locations CRUD & Scout radius settings
+// 3. Saved locations CRUD & Scout radius settings (seed 2 public spots on a clean DB if fewer than 2 exist)
 $pois_resp = p25_api_call('GET', "{$base_url}/api/list_active_points_of_interest.php", null, $req_token);
 $pois = $pois_resp['body']['points_of_interest'] ?? [];
+if (count($pois) < 2) {
+    $starter_public_spots = [
+        [
+            'location_name' => 'EDSA Shaw Public Sidewalk ' . bin2hex(random_bytes(2)),
+            'district_label' => 'Mandaluyong',
+            'exterior_vantage_note' => 'Film the public EDSA Shaw sidewalk commuter lane from outside.',
+            'latitude' => 14.5815,
+            'longitude' => 121.0537,
+            'allowed_radius_meters' => 200,
+        ],
+        [
+            'location_name' => 'Fuente Osmena Public Circle ' . bin2hex(random_bytes(2)),
+            'district_label' => 'Cebu City',
+            'exterior_vantage_note' => 'Film the public sidewalk traffic around Fuente Osmena Circle.',
+            'latitude' => 10.3099,
+            'longitude' => 123.8931,
+            'allowed_radius_meters' => 200,
+        ],
+    ];
+    foreach ($starter_public_spots as $spot) {
+        if (count($pois) >= 2) {
+            break;
+        }
+        $seed_resp = p25_api_call('POST', "{$base_url}/api/admin_manage_safety_and_fulfillment.php", array_merge(['action' => 'add_point_of_interest'], $spot), $admin_token);
+        assert_p25($seed_resp['status'] === 201, 'Admin seeding public POI on clean DB must succeed.');
+        $pois_resp = p25_api_call('GET', "{$base_url}/api/list_active_points_of_interest.php", null, $req_token);
+        $pois = $pois_resp['body']['points_of_interest'] ?? [];
+    }
+}
 assert_p25(count($pois) >= 2, 'At least 2 seeded POIs required for comparison & saved location tests.');
 $poi_one = $pois[0];
 $poi_two = $pois[1];
@@ -179,7 +208,7 @@ assert_p25(!empty($acct_after_cancel['body']['prepaid_load_catalog']), 'Account 
 assert_p25(!empty($acct_after_cancel['body']['scout_reputation']['tier_label']), 'Account endpoint must return scout_reputation.');
 assert_p25(!empty($acct_after_cancel['body']['requester_requests'][0]['lifecycle_timeline']), 'Requester check must include real lifecycle_timeline.');
 
-// 5. Multiple Viewing Angles: parent request claimed by Scout A cannot also have companion angle claimed by Scout A
+// 5. Strict Mode Mutual Exclusion (HTTP 409 rules) + Multiple Viewing Angles (independent Scout enforcement)
 $parent_req = p25_api_call('POST', "{$base_url}/api/create_recon_request.php", [
     'point_of_interest_id' => $poi_two['point_of_interest_id'],
     'recon_tag' => 'crowd_density',
@@ -188,13 +217,62 @@ $parent_req = p25_api_call('POST', "{$base_url}/api/create_recon_request.php", [
 assert_p25($parent_req['status'] === 201, 'Parent check creation should succeed.');
 $parent_id = (int)$parent_req['body']['recon_request_id'];
 
+// Rule 1: Off-duty non-admin Scout MUST be blocked (409) from claiming.
+$off_duty_claim = p25_api_call('POST', "{$base_url}/api/claim_open_recon_request.php", [
+    'recon_request_id' => $parent_id,
+    'scout_latitude' => $poi_two['latitude'],
+    'scout_longitude' => $poi_two['longitude'],
+    'gps_accuracy_meters' => 15,
+], $scout_token);
+assert_p25(
+    $off_duty_claim['status'] === 409 && str_contains((string)($off_duty_claim['body']['error'] ?? ''), 'Scout Mode'),
+    'Off-duty Scout must be blocked (409) from claiming a check (got ' . $off_duty_claim['status'] . ').'
+);
+
+// Turn Scout Duty ON so Scout can claim and verify user.is_scout_on_duty === true.
+$scout_on_duty = p25_api_call('POST', "{$base_url}/api/poll_nearby_open_recon_requests.php", [
+    'is_scout_on_duty' => true,
+    'scout_latitude' => $poi_two['latitude'],
+    'scout_longitude' => $poi_two['longitude'],
+], $scout_token);
+assert_p25(
+    $scout_on_duty['status'] === 200 && ($scout_on_duty['body']['is_scout_on_duty'] ?? false) === true,
+    'Scout switching On Duty must return 200 with is_scout_on_duty=true.'
+);
+
+$scout_account_on = p25_api_call('GET', "{$base_url}/api/get_current_user_account_and_activity.php", null, $scout_token);
+assert_p25(
+    ($scout_account_on['body']['user']['is_scout_on_duty'] ?? false) === true,
+    'Account endpoint must report user.is_scout_on_duty=true while Scout Mode is active.'
+);
+
+// Rule 2: On-duty Scout MUST be blocked (409) from creating a new street check request.
+$on_duty_request = p25_api_call('POST', "{$base_url}/api/create_recon_request.php", [
+    'point_of_interest_id' => $poi_one['point_of_interest_id'],
+    'recon_tag' => 'road_traffic',
+    'requester_note' => 'Should fail while in Scout Mode',
+], $scout_token);
+assert_p25(
+    $on_duty_request['status'] === 409 && str_contains((string)($on_duty_request['body']['error'] ?? ''), 'Requester Mode'),
+    'On-duty Scout must be blocked (409) from sending a new street check (got ' . $on_duty_request['status'] . ').'
+);
+
 $claim_parent = p25_api_call('POST', "{$base_url}/api/claim_open_recon_request.php", [
     'recon_request_id' => $parent_id,
     'scout_latitude' => $poi_two['latitude'],
     'scout_longitude' => $poi_two['longitude'],
     'gps_accuracy_meters' => 15,
 ], $scout_token);
-assert_p25($claim_parent['status'] === 200, 'Scout should claim parent request.');
+assert_p25($claim_parent['status'] === 200, 'On-duty Scout should claim parent request.');
+
+// Rule 3: Scout holding an active claimed check MUST be blocked (409) from turning Off Duty.
+$off_duty_while_claimed = p25_api_call('POST', "{$base_url}/api/poll_nearby_open_recon_requests.php", [
+    'is_scout_on_duty' => false,
+], $scout_token);
+assert_p25(
+    $off_duty_while_claimed['status'] === 409 && str_contains((string)($off_duty_while_claimed['body']['error'] ?? ''), 'withdraw'),
+    'Turning Off Duty while holding an active claimed assignment must return 409 (got ' . $off_duty_while_claimed['status'] . ').'
+);
 
 $second_angle_req = p25_api_call('POST', "{$base_url}/api/create_recon_request.php", [
     'parent_request_id' => $parent_id,
@@ -211,6 +289,27 @@ $same_scout_second_claim = p25_api_call('POST', "{$base_url}/api/claim_open_reco
     'gps_accuracy_meters' => 15,
 ], $scout_token);
 assert_p25($same_scout_second_claim['status'] === 403, 'Same Scout must be blocked (403) from claiming companion second viewing angle.');
+
+// Safely withdraw parent claim, then verify turning Off Duty NOW succeeds (200) and flips user.is_scout_on_duty=false.
+$withdraw_parent = p25_api_call('POST', "{$base_url}/api/report_unsafe_or_guard_block.php", [
+    'recon_request_id' => $parent_id,
+    'reason' => 'personal_emergency',
+], $scout_token);
+assert_p25($withdraw_parent['status'] === 200, 'Safe withdrawal of claimed parent request must succeed.');
+
+$off_duty_after_withdraw = p25_api_call('POST', "{$base_url}/api/poll_nearby_open_recon_requests.php", [
+    'is_scout_on_duty' => false,
+], $scout_token);
+assert_p25(
+    $off_duty_after_withdraw['status'] === 200 && ($off_duty_after_withdraw['body']['is_scout_on_duty'] ?? true) === false,
+    'Turning Off Duty must succeed (200) after safely withdrawing active claimed check.'
+);
+
+$scout_account_off = p25_api_call('GET', "{$base_url}/api/get_current_user_account_and_activity.php", null, $scout_token);
+assert_p25(
+    ($scout_account_off['body']['user']['is_scout_on_duty'] ?? true) === false,
+    'Account endpoint must report user.is_scout_on_duty=false after switching back to Requester Mode.'
+);
 
 // Clean up open second angle via cancel
 p25_api_call('POST', "{$base_url}/api/cancel_open_recon_request.php", ['recon_request_id' => $second_angle_id], $req_token);

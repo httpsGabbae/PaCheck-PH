@@ -211,7 +211,14 @@ assert_true(
     'Restricted zone guard returns 403 + red box bounding coordinates for Camp Crame'
 );
 
-// 5. Verify geofence enforcement (reject >200m away) and duplicate-claim race protection.
+// 5. Switch Scout to On Duty, then verify geofence enforcement (reject >200m away) and duplicate-claim race protection.
+$scout_on_duty = send_http_request($server_base_url . '/api/poll_nearby_open_recon_requests.php', 'POST', $scout_cookie, [
+    'is_scout_on_duty' => true,
+    'scout_latitude' => $first_poi['latitude'] + 0.0001,
+    'scout_longitude' => $first_poi['longitude'] + 0.0001,
+]);
+assert_true($scout_on_duty['status'] === 200 && ($scout_on_duty['json']['is_scout_on_duty'] ?? false) === true, 'Scout switches to Scout Mode (On Duty) before claiming');
+
 $far_claim = send_http_request($server_base_url . '/api/claim_open_recon_request.php', 'POST', $scout_cookie, [
     'recon_request_id' => $recon_request_id,
     'scout_latitude' => $first_poi['latitude'] + 0.05,

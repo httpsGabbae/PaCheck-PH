@@ -25,6 +25,7 @@ import {
   type LiveNotificationItem,
 } from './build_live_notification_feed.js';
 import {
+  ApiHttpRequestError,
   claim_open_recon_request,
   convert_scout_points_to_check_passes,
   create_live_recon_request,
@@ -147,6 +148,7 @@ interface PhotonFeature {
 }
 
 type WorkspaceTab = 'requester' | 'scout' | 'rewards' | 'admin';
+type AppWorkspaceMode = 'requester' | 'scout';
 
 interface ApplicationState {
   active_tab: WorkspaceTab;
@@ -258,6 +260,11 @@ let latest_custom_pin_sequence = 0;
 let active_pin_abort_controller: AbortController | null = null;
 let is_refreshing_application_data = false;
 let is_scout_radar_polling = false;
+let is_switching_app_mode = false;
+let has_synced_initial_server_mode = false;
+let mode_transition_fade_timer_id: number | null = null;
+let mode_transition_hide_timer_id: number | null = null;
+let mode_transition_complete_callback: (() => void) | null = null;
 let last_applied_language: SupportedLanguage | null = null;
 let cached_browser_gps_fix: { fix: GpsCoordinateFix; captured_at_ms: number } | null = null;
 const spot_markers_by_poi_id = new Map<number, LeafletNamespace.CircleMarker>();
@@ -654,13 +661,20 @@ function apply_language_copy(): void {
   get_element<HTMLSpanElement>('locate_me_label').textContent = copy.where_am_i;
   get_element<HTMLButtonElement>('tab_label_check').textContent = copy.tab_check;
   get_element<HTMLButtonElement>('tab_label_earn').textContent = copy.tab_earn;
-  get_element<HTMLButtonElement>('tab_label_rewards').textContent = copy.tab_rewards;
+  const wallet_tab_label = application_state.is_scout_on_duty ? copy.tab_rewards : copy.tab_passes;
+  get_element<HTMLButtonElement>('tab_label_rewards').textContent = wallet_tab_label;
   get_element<HTMLButtonElement>('admin_mode_tab_button').textContent = copy.tab_admin;
   get_element<HTMLSpanElement>('mobile_dock_check_label').textContent = copy.tab_check;
   get_element<HTMLSpanElement>('mobile_dock_earn_label').textContent = copy.tab_earn;
-  get_element<HTMLSpanElement>('mobile_dock_rewards_label').textContent = copy.tab_rewards;
+  get_element<HTMLSpanElement>('mobile_dock_rewards_label').textContent = wallet_tab_label;
   get_element<HTMLSpanElement>('mobile_dock_admin_label').textContent = copy.tab_admin;
   get_element<HTMLSpanElement>('mobile_dock_menu_label').textContent = copy.tab_menu;
+  document.querySelectorAll<HTMLButtonElement>('[data-switch-app-mode="requester"] .mode_switcher_option_label').forEach((el) => {
+    el.textContent = copy.mode_requester;
+  });
+  document.querySelectorAll<HTMLButtonElement>('[data-switch-app-mode="scout"] .mode_switcher_option_label').forEach((el) => {
+    el.textContent = copy.mode_scout;
+  });
   get_element<HTMLLabelElement>('label_step_pick_spot').textContent = copy.step_pick_spot;
   get_element<HTMLSpanElement>('label_step_what_to_see').textContent = copy.step_what_to_see;
   get_element<HTMLLabelElement>('label_step_note').textContent = copy.step_note_label;
@@ -782,7 +796,9 @@ function sync_mobile_dock_and_quick_bars(): void {
   check_badge.hidden = check_badge_count === 0;
   check_badge.classList.toggle('is_ready', submitted_ready_clips.length > 0);
 
-  const active_scout_claims = application_state.scout_assignments.filter((item) => item.request_status === 'claimed');
+  const active_scout_claims = application_state.scout_assignments.filter(
+    (item) => item.request_status === 'claimed' || item.request_status === 'processing_video'
+  );
   const scout_badge = get_element<HTMLSpanElement>('mobile_dock_scout_badge');
   const scout_badge_count = active_scout_claims.length + application_state.nearby_open_requests.length;
   scout_badge.textContent = String(scout_badge_count);
@@ -792,6 +808,7 @@ function sync_mobile_dock_and_quick_bars(): void {
     !application_state.is_scout_on_duty || scout_badge_count > 0;
 
   const quick_scout_button = get_element<HTMLButtonElement>('mobile_quick_scout_duty_button');
+  quick_scout_button.hidden = true;
   quick_scout_button.classList.toggle('is_on_duty', application_state.is_scout_on_duty);
   quick_scout_button.setAttribute('aria-pressed', String(application_state.is_scout_on_duty));
   get_element<HTMLSpanElement>('mobile_quick_scout_duty_label').textContent = application_state.is_scout_on_duty
@@ -814,6 +831,39 @@ function sync_mobile_dock_and_quick_bars(): void {
     return;
   }
 
+  // Strictly scope mobile quick status bar to the active role (Ready-Clip Banner handles ready clips in Scout Mode).
+  if (application_state.is_scout_on_duty) {
+    if (active_scout_claims.length > 0) {
+      const active_claim = active_scout_claims[0];
+      status_bar.innerHTML = `
+        <div class="mobile_status_bar_copy">
+          <span class="meta_dot_live" aria-hidden="true"></span>
+          <span class="mobile_status_bar_text">Claimed: <strong>${escape_html(active_claim.location_name)}</strong> (${escape_html(format_remaining_minutes(active_claim.claim_expires_at))})</span>
+        </div>
+        <div class="inline_group">
+          <button type="button" class="secondary_outline_button mobile_status_bar_btn"
+            data-route-lat="${active_claim.latitude}"
+            data-route-lng="${active_claim.longitude}"
+            data-route-name="${escape_html(active_claim.location_name)}">
+            Route
+          </button>
+          <button type="button" class="primary_accent_button mobile_status_bar_btn"
+            data-open-camera-id="${active_claim.recon_request_id}"
+            data-camera-tag="${active_claim.recon_tag}"
+            data-camera-vantage="${escape_html(active_claim.exterior_vantage_note)}"
+            data-camera-note="${escape_html(active_claim.requester_note ?? '')}">
+            Camera
+          </button>
+        </div>
+      `;
+      status_bar.hidden = false;
+      return;
+    }
+    status_bar.hidden = true;
+    status_bar.innerHTML = '';
+    return;
+  }
+
   if (submitted_ready_clips.length > 0) {
     const ready_clip = submitted_ready_clips[0];
     const ai_summary_attr = ready_clip.ai_match_summary ? escape_html(ready_clip.ai_match_summary) : '';
@@ -830,33 +880,6 @@ function sync_mobile_dock_and_quick_bars(): void {
         data-watch-verdict="${escape_html(ready_clip.scout_quick_verdict ?? '')}">
         Watch clip
       </button>
-    `;
-    status_bar.hidden = false;
-    return;
-  }
-
-  if (active_scout_claims.length > 0) {
-    const active_claim = active_scout_claims[0];
-    status_bar.innerHTML = `
-      <div class="mobile_status_bar_copy">
-        <span class="meta_dot_live" aria-hidden="true"></span>
-        <span class="mobile_status_bar_text">Claimed: <strong>${escape_html(active_claim.location_name)}</strong> (${escape_html(format_remaining_minutes(active_claim.claim_expires_at))})</span>
-      </div>
-      <div class="inline_group">
-        <button type="button" class="secondary_outline_button mobile_status_bar_btn"
-          data-route-lat="${active_claim.latitude}"
-          data-route-lng="${active_claim.longitude}"
-          data-route-name="${escape_html(active_claim.location_name)}">
-          Route
-        </button>
-        <button type="button" class="primary_accent_button mobile_status_bar_btn"
-          data-open-camera-id="${active_claim.recon_request_id}"
-          data-camera-tag="${active_claim.recon_tag}"
-          data-camera-vantage="${escape_html(active_claim.exterior_vantage_note)}"
-          data-camera-note="${escape_html(active_claim.requester_note ?? '')}">
-          Camera
-        </button>
-      </div>
     `;
     status_bar.hidden = false;
     return;
@@ -898,18 +921,218 @@ function flush_dirty_workspace_tab(target_tab: WorkspaceTab): void {
   }
 }
 
-function switch_active_workspace_tab(target_tab: WorkspaceTab): void {
-  application_state.active_tab = target_tab;
+function get_active_app_mode(): AppWorkspaceMode {
+  return application_state.is_scout_on_duty ? 'scout' : 'requester';
+}
+
+function find_active_blocking_scout_assignment(): ScoutAssignmentRecord | undefined {
+  return application_state.scout_assignments.find(
+    (item) => item.request_status === 'claimed' || item.request_status === 'processing_video'
+  );
+}
+
+function find_ready_requester_clip(): ReconRequestRecord | undefined {
+  const submitted_ready = application_state.requester_requests.find(
+    (record) => record.request_status === 'submitted' && Number(record.has_playable_video) === 1
+  );
+  if (submitted_ready) {
+    return submitted_ready;
+  }
+  return application_state.requester_requests.find((record) => Number(record.has_playable_video) === 1);
+}
+
+function show_mode_switch_status_banner(message: string): void {
+  const banner = get_element<HTMLDivElement>('mode_switch_status_banner');
+  get_element<HTMLSpanElement>('mode_switch_status_banner_text').textContent = message;
+  banner.hidden = false;
+}
+
+function hide_mode_switch_status_banner(): void {
+  get_element<HTMLDivElement>('mode_switch_status_banner').hidden = true;
+}
+
+function render_scout_ready_clip_banner(): void {
+  const ready_banner = get_element<HTMLDivElement>('scout_ready_clip_banner');
+  if (!application_state.authenticated || !application_state.is_scout_on_duty) {
+    ready_banner.hidden = true;
+    return;
+  }
+  const ready_clip = find_ready_requester_clip();
+  if (!ready_clip) {
+    ready_banner.hidden = true;
+    return;
+  }
+  get_element<HTMLSpanElement>('scout_ready_clip_banner_text').textContent =
+    'Your street clip is ready — Switch to Requester Mode to watch';
+  ready_banner.hidden = false;
+}
+
+function dismiss_mode_transition_overlay(): void {
+  if (mode_transition_fade_timer_id !== null) {
+    window.clearTimeout(mode_transition_fade_timer_id);
+    mode_transition_fade_timer_id = null;
+  }
+  if (mode_transition_hide_timer_id !== null) {
+    window.clearTimeout(mode_transition_hide_timer_id);
+    mode_transition_hide_timer_id = null;
+  }
+  const overlay = get_element<HTMLDivElement>('mode_transition_overlay');
+  overlay.classList.remove('is_exiting');
+  overlay.hidden = true;
+  const pending_callback = mode_transition_complete_callback;
+  mode_transition_complete_callback = null;
+  pending_callback?.();
+}
+
+function play_mode_transition_overlay(target_mode: AppWorkspaceMode, on_complete?: () => void): void {
+  dismiss_mode_transition_overlay();
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    on_complete?.();
+    return;
+  }
+  const overlay = get_element<HTMLDivElement>('mode_transition_overlay');
+  const headline = get_element<HTMLElement>('mode_transition_headline');
+  overlay.dataset.transitionMode = target_mode;
+  headline.textContent =
+    target_mode === 'scout'
+      ? 'Scout Mode Active · Radar On'
+      : 'Requester Mode · Tap Any Street';
+  mode_transition_complete_callback = on_complete ?? null;
+  overlay.classList.remove('is_exiting');
+  overlay.hidden = false;
+  void overlay.offsetWidth;
+
+  mode_transition_fade_timer_id = window.setTimeout(() => {
+    overlay.classList.add('is_exiting');
+  }, 520);
+  mode_transition_hide_timer_id = window.setTimeout(() => {
+    dismiss_mode_transition_overlay();
+  }, 650);
+}
+
+function sync_mode_switcher_controls(): void {
+  const active_mode = get_active_app_mode();
+  const is_scout = active_mode === 'scout';
+  get_element<HTMLDivElement>('main_app_workspace').dataset.appMode = active_mode;
+
+  document.querySelectorAll<HTMLDivElement>('[data-mode-switcher-pill]').forEach((switcher_pill) => {
+    switcher_pill.dataset.activeMode = active_mode;
+    switcher_pill.classList.toggle('is_busy', is_switching_app_mode);
+    switcher_pill.querySelectorAll<HTMLButtonElement>('[data-switch-app-mode]').forEach((mode_button) => {
+      const is_selected = mode_button.dataset.switchAppMode === active_mode;
+      mode_button.classList.toggle('is_active', is_selected);
+      mode_button.setAttribute('aria-checked', String(is_selected));
+      mode_button.disabled = is_switching_app_mode;
+    });
+  });
+
+  const duty_toggle_button = get_element<HTMLButtonElement>('toggle_scout_duty_button');
+  duty_toggle_button.classList.toggle('is_on_duty', is_scout);
+  duty_toggle_button.setAttribute('aria-pressed', String(is_scout));
+  duty_toggle_button.disabled = is_switching_app_mode;
+  get_element<HTMLSpanElement>('toggle_scout_duty_label').textContent = is_scout
+    ? get_copy().scout_on_duty
+    : get_copy().scout_off_duty;
+
+  const mode_hint = document.getElementById('settings_app_mode_hint');
+  if (mode_hint) {
+    mode_hint.textContent = is_scout
+      ? 'Scout Mode active: scan nearby open checks and earn points. Request submission is disabled until you switch back.'
+      : 'Requester Mode active: tap any public street to request a 3-second clip. Switch to Scout Mode to go On Duty.';
+  }
+}
+
+function apply_strict_mode_navigation_and_panels(preferred_tab?: WorkspaceTab): void {
+  const is_scout = application_state.is_scout_on_duty;
+  const is_admin = Boolean(application_state.authenticated && application_state.user?.is_admin);
+  const copy = get_copy();
+
+  get_element<HTMLButtonElement>('tab_label_check').hidden = is_scout;
+  get_element<HTMLButtonElement>('tab_label_earn').hidden = !is_scout;
+  get_element<HTMLButtonElement>('admin_mode_tab_button').hidden = !is_admin;
+  const wallet_label = is_scout ? copy.tab_rewards : copy.tab_passes;
+  get_element<HTMLButtonElement>('tab_label_rewards').textContent = wallet_label;
+
+  const mobile_requester_btn = document.querySelector<HTMLButtonElement>('[data-mobile-dock-tab="requester"]');
+  const mobile_scout_btn = document.querySelector<HTMLButtonElement>('[data-mobile-dock-tab="scout"]');
+  if (mobile_requester_btn) {
+    mobile_requester_btn.hidden = is_scout;
+  }
+  if (mobile_scout_btn) {
+    mobile_scout_btn.hidden = !is_scout;
+  }
+  get_element<HTMLSpanElement>('mobile_dock_rewards_label').textContent = wallet_label;
+  get_element<HTMLButtonElement>('mobile_dock_admin_button').hidden = !is_admin;
+
+  // Scope Wallet / Rewards panel strictly to Check Passes (Requester) vs Scout Rewards (Scout).
+  const pass_card = document.getElementById('rewards_pass_stat_card');
+  const points_card = document.getElementById('rewards_points_stat_card');
+  const convert_card = document.getElementById('convert_points_to_pass_card');
+  if (pass_card) {
+    pass_card.hidden = is_scout;
+  }
+  if (points_card) {
+    points_card.hidden = !is_scout;
+  }
+  if (convert_card) {
+    convert_card.hidden = !is_scout;
+  }
+  document.querySelectorAll<HTMLButtonElement>('[data-reward-subtab]').forEach((subtab_button) => {
+    const key = subtab_button.dataset.rewardSubtab;
+    if (key === 'load' || key === 'egc') {
+      subtab_button.hidden = !is_scout;
+    } else if (key === 'topup') {
+      subtab_button.hidden = is_scout;
+    }
+  });
+  if (!is_scout && (application_state.selected_reward_subtab === 'load' || application_state.selected_reward_subtab === 'egc')) {
+    switch_reward_subtab('topup');
+  } else if (is_scout && application_state.selected_reward_subtab === 'topup') {
+    switch_reward_subtab('load');
+  }
+
+  let resolved_tab: WorkspaceTab = preferred_tab ?? application_state.active_tab;
+  if (resolved_tab === 'admin' && !is_admin) {
+    resolved_tab = is_scout ? 'scout' : 'requester';
+  }
+  if (is_scout && resolved_tab === 'requester') {
+    resolved_tab = 'scout';
+  } else if (!is_scout && resolved_tab === 'scout') {
+    resolved_tab = 'requester';
+  }
+
+  application_state.active_tab = resolved_tab;
   document.querySelectorAll<HTMLButtonElement>('#primary_mode_tabs .segmented_tab_button').forEach((tab_button) => {
-    const is_current = tab_button.dataset.tab === target_tab;
+    const is_current = tab_button.dataset.tab === resolved_tab && !tab_button.hidden;
     tab_button.classList.toggle('is_active', is_current);
     tab_button.setAttribute('aria-selected', String(is_current));
   });
   (['requester', 'scout', 'rewards', 'admin'] as const).forEach((panel_key) => {
-    get_element<HTMLElement>(`drawer_panel_${panel_key}`).hidden = panel_key !== target_tab;
+    get_element<HTMLElement>(`drawer_panel_${panel_key}`).hidden = panel_key !== resolved_tab;
   });
-  flush_dirty_workspace_tab(target_tab);
-  if (target_tab === 'scout') {
+
+  sync_mode_switcher_controls();
+  render_scout_ready_clip_banner();
+  sync_mobile_dock_and_quick_bars();
+  flush_dirty_workspace_tab(resolved_tab);
+  window.requestAnimationFrame(position_segmented_thumb);
+}
+
+function switch_active_workspace_tab(target_tab: WorkspaceTab): void {
+  const is_scout = application_state.is_scout_on_duty;
+  const resolved_tab: WorkspaceTab =
+    target_tab === 'requester' && is_scout
+      ? 'scout'
+      : target_tab === 'scout' && !is_scout
+      ? 'requester'
+      : target_tab === 'admin' && !application_state.user?.is_admin
+      ? is_scout
+        ? 'scout'
+        : 'requester'
+      : target_tab;
+
+  apply_strict_mode_navigation_and_panels(resolved_tab);
+  if (resolved_tab === 'scout') {
     clear_custom_pin_visuals();
     if (application_state.is_scout_on_duty) {
       void run_scout_radar_poll();
@@ -2266,12 +2489,7 @@ function handle_workspace_map_click(click_event: LeafletNamespace.LeafletMouseEv
     apply_manual_route_origin(click_event.latlng.lat, click_event.latlng.lng);
     return;
   }
-  const is_active_scout_map_mode =
-    application_state.active_tab === 'scout' &&
-    (application_state.is_scout_on_duty ||
-      Boolean(application_state.user?.is_admin) ||
-      application_state.is_workspace_panel_visible);
-  if (is_active_scout_map_mode) {
+  if (application_state.is_scout_on_duty) {
     if (application_state.user?.is_admin) {
       const spots_with_open_requests = application_state.points_of_interest.filter(
         (spot) => spot.open_request_count > 0
@@ -2306,7 +2524,7 @@ function handle_workspace_map_click(click_event: LeafletNamespace.LeafletMouseEv
       );
       return;
     }
-    show_sonner_toast('In Scout mode, tap an emerald map pin to view and claim open tasks.');
+    show_sonner_toast('Scout Mode active — tap an emerald pin to claim open checks, or switch to Requester Mode to request a clip.');
     return;
   }
   void pin_custom_public_location(click_event.latlng.lat, click_event.latlng.lng, false);
@@ -2711,12 +2929,9 @@ function render_starred_spots_strip(): void {
     .join('');
 }
 
-function build_spot_popup_html(spot: ApprovedPointOfInterest, force_request_controls = false): string {
+function build_spot_popup_html(spot: ApprovedPointOfInterest): string {
   const open_tasks = spot.open_requests ?? [];
-  const is_active_scout_mode =
-    !force_request_controls &&
-    application_state.active_tab === 'scout' &&
-    (application_state.is_scout_on_duty || application_state.is_workspace_panel_visible);
+  const is_active_scout_mode = application_state.is_scout_on_duty;
   const is_starred = application_state.starred_spot_ids.includes(spot.point_of_interest_id);
 
   const is_fresh_sighting = Boolean(spot.latest_sighting?.is_fresh_clip);
@@ -2725,27 +2940,28 @@ function build_spot_popup_html(spot: ApprovedPointOfInterest, force_request_cont
       ? `${Math.max(1, spot.latest_sighting.minutes_ago)}m ago`
       : format_minutes_ago(spot.latest_sighting.submitted_at)
     : '';
-  const sighting_html = spot.latest_sighting
-    ? build_fresh_sighting_callout_html({
-        recon_request_id: spot.latest_sighting.recon_request_id,
-        location_name: spot.location_name,
-        recon_tag: spot.latest_sighting.recon_tag,
-        scout_quick_verdict: spot.latest_sighting.scout_quick_verdict,
-        age_label: sighting_age_label,
-        is_fresh_clip: is_fresh_sighting,
-        can_watch_video: spot.latest_sighting.can_watch_video,
-        already_unlocked: spot.latest_sighting.already_unlocked,
-        can_unlock_for_pass: spot.latest_sighting.can_unlock_for_pass,
-        unlock_pass_cost: spot.latest_sighting.unlock_pass_cost,
-      })
-    : '';
+  // Strictly hide Requester sighting unlock UI in Scout Mode and hide Scout claim UI in Requester Mode.
+  const sighting_html =
+    !is_active_scout_mode && spot.latest_sighting
+      ? build_fresh_sighting_callout_html({
+          recon_request_id: spot.latest_sighting.recon_request_id,
+          location_name: spot.location_name,
+          recon_tag: spot.latest_sighting.recon_tag,
+          scout_quick_verdict: spot.latest_sighting.scout_quick_verdict,
+          age_label: sighting_age_label,
+          is_fresh_clip: is_fresh_sighting,
+          can_watch_video: spot.latest_sighting.can_watch_video,
+          already_unlocked: spot.latest_sighting.already_unlocked,
+          can_unlock_for_pass: spot.latest_sighting.can_unlock_for_pass,
+          unlock_pass_cost: spot.latest_sighting.unlock_pass_cost,
+        })
+      : '';
 
-  const tasks_section_html =
-    open_tasks.length === 0
-      ? is_active_scout_mode
-        ? '<p class="map_popup_subtitle">No open tasks at this spot right now.</p>'
-        : ''
-      : `<div class="map_popup_task_list">
+  const tasks_section_html = !is_active_scout_mode
+    ? ''
+    : open_tasks.length === 0
+    ? '<p class="map_popup_subtitle">No open tasks at this spot right now.</p>'
+    : `<div class="map_popup_task_list">
           ${open_tasks
             .map(
               (task) => `
@@ -2776,12 +2992,6 @@ function build_spot_popup_html(spot: ApprovedPointOfInterest, force_request_cont
     ? `<div class="map_popup_secondary_actions">
          <button type="button" class="map_popup_action_btn" data-route-lat="${spot.latitude}" data-route-lng="${spot.longitude}" data-route-name="${escape_html(spot.location_name)}">
            Directions
-         </button>
-         <button type="button" class="map_popup_action_btn" data-popup-reveal-request="${spot.point_of_interest_id}">
-           Request clip
-         </button>
-         <button type="button" class="map_popup_action_btn" data-toggle-star-id="${spot.point_of_interest_id}" data-popup-star-button="true">
-           ${is_starred ? '★ Starred' : '☆ Star'}
          </button>
        </div>`
     : `<div class="map_popup_secondary_actions">
@@ -2848,10 +3058,7 @@ function render_map_and_spot_dropdown(preserve_open_popup = false): void {
           L.DomEvent.stopPropagation(marker_click_event);
           clear_custom_pin_visuals();
           application_state.selected_poi_id = spot.point_of_interest_id;
-          const is_scout_active_click =
-            application_state.active_tab === 'scout' &&
-            (application_state.is_scout_on_duty || application_state.is_workspace_panel_visible);
-          if (!is_scout_active_click) {
+          if (!application_state.is_scout_on_duty) {
             switch_active_workspace_tab('requester');
             set_workspace_panel_visibility(true);
             if (window.innerWidth <= 860) {
@@ -3336,7 +3543,9 @@ function render_scout_view(force_render = false): void {
   const nearby_container = get_element<HTMLDivElement>('scout_nearby_open_checks_list');
   const completed_container = get_element<HTMLDivElement>('scout_completed_history_list');
 
-  const active_claims = application_state.scout_assignments.filter((item) => item.request_status === 'claimed');
+  const active_claims = application_state.scout_assignments.filter(
+    (item) => item.request_status === 'claimed' || item.request_status === 'processing_video'
+  );
   claimed_wrapper.hidden = active_claims.length === 0;
   claimed_container.innerHTML = active_claims
     .map(
@@ -3401,7 +3610,9 @@ function render_scout_view(force_render = false): void {
       .join('');
   }
 
-  const past = application_state.scout_assignments.filter((item) => item.request_status !== 'claimed');
+  const past = application_state.scout_assignments.filter(
+    (item) => item.request_status !== 'claimed' && item.request_status !== 'processing_video'
+  );
   completed_container.innerHTML =
     past.length === 0
       ? '<p class="secondary_text">No completed clips yet.</p>'
@@ -4129,24 +4340,37 @@ function handle_notification_item_action(notification_id: string): void {
       }
       break;
     case 'watch_clip':
-      if (!matched_item.recon_request_id || !open_requester_clip_review_by_id(matched_item.recon_request_id)) {
+      if (application_state.is_scout_on_duty) {
+        void switch_workspace_app_mode('requester', {
+          auto_watch_clip_id: matched_item.recon_request_id,
+          open_workspace_panel: true,
+        });
+      } else if (!matched_item.recon_request_id || !open_requester_clip_review_by_id(matched_item.recon_request_id)) {
         set_workspace_panel_visibility(true);
         switch_active_workspace_tab('requester');
       }
       break;
     case 'open_earn_tab':
-      set_workspace_panel_visibility(true);
-      switch_active_workspace_tab('scout');
+      if (application_state.is_scout_on_duty) {
+        set_workspace_panel_visibility(true);
+        switch_active_workspace_tab('scout');
+      } else {
+        void switch_workspace_app_mode('scout', { open_workspace_panel: true });
+      }
       break;
     case 'open_rewards_load':
       set_workspace_panel_visibility(true);
       switch_active_workspace_tab('rewards');
-      switch_reward_subtab('load');
+      if (application_state.is_scout_on_duty) {
+        switch_reward_subtab('load');
+      }
       break;
     case 'open_rewards_egc':
       set_workspace_panel_visibility(true);
       switch_active_workspace_tab('rewards');
-      switch_reward_subtab('egc');
+      if (application_state.is_scout_on_duty) {
+        switch_reward_subtab('egc');
+      }
       break;
     case 'open_rewards_history':
       set_workspace_panel_visibility(true);
@@ -4162,8 +4386,12 @@ function handle_notification_item_action(notification_id: string): void {
       break;
     case 'open_check_tab':
     default:
-      set_workspace_panel_visibility(true);
-      switch_active_workspace_tab('requester');
+      if (application_state.is_scout_on_duty) {
+        void switch_workspace_app_mode('requester', { open_workspace_panel: true });
+      } else {
+        set_workspace_panel_visibility(true);
+        switch_active_workspace_tab('requester');
+      }
       break;
   }
 }
@@ -4215,6 +4443,26 @@ async function refresh_application_data(): Promise<void> {
     application_state.account_ledger_entries = account_response.account_ledger_entries ?? [];
     application_state.admin_queues = account_response.admin_queues ?? null;
 
+    if (!is_switching_app_mode) {
+      const server_scout_on_duty = Boolean(account_response.authenticated && account_response.user?.is_scout_on_duty);
+      const mode_changed_from_server =
+        !has_synced_initial_server_mode || application_state.is_scout_on_duty !== server_scout_on_duty;
+      application_state.is_scout_on_duty = server_scout_on_duty;
+      if (account_response.authenticated) {
+        has_synced_initial_server_mode = true;
+      }
+      if (mode_changed_from_server) {
+        if (server_scout_on_duty) {
+          start_scout_radar_loop();
+          void run_scout_radar_poll();
+        } else {
+          stop_scout_radar();
+          application_state.nearby_open_requests = [];
+          application_state.own_nearby_request_count = 0;
+        }
+      }
+    }
+
     if (last_applied_language !== application_state.language) {
       apply_language_copy();
       last_applied_language = application_state.language;
@@ -4223,6 +4471,7 @@ async function refresh_application_data(): Promise<void> {
     if (application_state.authenticated) {
       upgrade_map_tiles_to_mapbox_if_configured(mapbox_token);
       render_header_and_safety();
+      apply_strict_mode_navigation_and_panels();
       render_district_pills();
       render_active_scout_heat_zones();
       render_restricted_zone_boxes();
@@ -4237,6 +4486,9 @@ async function refresh_application_data(): Promise<void> {
       render_live_notification_center(true);
       sync_requester_auto_refresh();
     } else {
+      has_synced_initial_server_mode = false;
+      hide_mode_switch_status_banner();
+      render_scout_ready_clip_banner();
       landing_map_controller?.set_mapbox_token(mapbox_token);
       landing_map_controller?.render_guest_live_sightings(application_state.guest_live_sightings);
       render_landing_guest_sightings_banner();
@@ -4433,6 +4685,15 @@ function stop_scout_radar(): void {
     window.clearInterval(scout_radar_timer_id);
     scout_radar_timer_id = null;
   }
+}
+
+function start_scout_radar_loop(): void {
+  stop_scout_radar();
+  scout_radar_timer_id = window.setInterval(() => {
+    if (!document.hidden && application_state.authenticated && application_state.is_scout_on_duty) {
+      void run_scout_radar_poll();
+    }
+  }, 8000);
 }
 
 async function search_philippines_places(query_text: string, search_sequence: number): Promise<void> {
@@ -4651,6 +4912,10 @@ function set_ui_language(target_language: 'en' | 'taglish'): void {
 async function perform_sign_out(): Promise<void> {
   const was_on_duty = application_state.is_scout_on_duty;
   application_state.is_scout_on_duty = false;
+  has_synced_initial_server_mode = false;
+  dismiss_mode_transition_overlay();
+  hide_mode_switch_status_banner();
+  render_scout_ready_clip_banner();
   application_state.nearby_open_requests = [];
   application_state.own_nearby_request_count = 0;
   application_state.selected_poi_id = null;
@@ -4893,7 +5158,7 @@ get_element<HTMLButtonElement>('hide_right_panel_button').addEventListener('clic
 get_element<HTMLButtonElement>('account_status_cluster').addEventListener('click', () => {
   switch_active_workspace_tab('rewards');
   const pass_balance = application_state.user?.check_pass_balance ?? 0;
-  if (pass_balance <= 0) {
+  if (!application_state.is_scout_on_duty && pass_balance <= 0) {
     switch_reward_subtab('topup');
   }
 });
@@ -5277,6 +5542,13 @@ async function submit_recon_request_for_selection(
   if (trigger_button.disabled) {
     return;
   }
+  if (application_state.is_scout_on_duty) {
+    const mode_block_message =
+      'You are currently in Scout Mode. Switch back to Requester Mode before sending a new street check.';
+    show_mode_switch_status_banner(mode_block_message);
+    show_sonner_toast(mode_block_message, true);
+    return;
+  }
   const panel_note_input = get_element<HTMLInputElement>('requester_note_input');
   const requester_note = (custom_note_override ?? panel_note_input.value).trim();
   if (!application_state.custom_pinned_location && !application_state.selected_poi_id) {
@@ -5313,7 +5585,12 @@ async function submit_recon_request_for_selection(
     show_sonner_toast(`Requested clip at ${created.location_name}`);
     await refresh_application_data();
   } catch (error) {
-    show_sonner_toast(error instanceof Error ? error.message : 'Request failed.', true);
+    const error_message = error instanceof Error ? error.message : 'Request failed.';
+    if (error instanceof ApiHttpRequestError && error.status_code === 409) {
+      show_mode_switch_status_banner(error_message);
+      void refresh_application_data();
+    }
+    show_sonner_toast(error_message, true);
   } finally {
     trigger_button.textContent = original_button_label;
     trigger_button.disabled = false;
@@ -5327,55 +5604,211 @@ get_element<HTMLButtonElement>('create_recon_request_button').addEventListener('
 
 get_element<HTMLButtonElement>('refresh_all_button').addEventListener('click', () => void refresh_application_data());
 
-async function toggle_scout_duty_state(): Promise<void> {
-  const toggle_button = get_element<HTMLButtonElement>('toggle_scout_duty_button');
-  const label_span = get_element<HTMLSpanElement>('toggle_scout_duty_label');
+async function acquire_gps_fix_for_scout_mode_entry(): Promise<GpsCoordinateFix | null> {
+  if (application_state.user?.is_admin) {
+    return cached_browser_gps_fix?.fix ?? null;
+  }
 
-  if (application_state.is_scout_on_duty) {
+  const simulated_spot_id = Number(get_element<HTMLSelectElement>('localhost_gps_spot_select').value || 0);
+  if (IS_LOCAL_DEVELOPMENT_HOST && simulated_spot_id > 0) {
+    return get_fresh_gps_fix(false);
+  }
+
+  if (navigator.permissions && typeof navigator.permissions.query === 'function') {
+    try {
+      const geo_permission = await navigator.permissions.query({ name: 'geolocation' });
+      if (geo_permission.state === 'denied') {
+        throw new Error(
+          'Location access is required for Scout Mode so we can match nearby street checks. Enable location in your browser settings and try again.'
+        );
+      }
+    } catch (permission_error) {
+      if (permission_error instanceof Error && permission_error.message.includes('Location access is required')) {
+        throw permission_error;
+      }
+    }
+  }
+
+  try {
+    return await get_fresh_gps_fix(false);
+  } catch (gps_error) {
+    const gps_error_text = gps_error instanceof Error ? gps_error.message : 'Location access is required for Scout Mode.';
+    const is_permission_denied =
+      gps_error_text.toLowerCase().includes('permission') || gps_error_text.toLowerCase().includes('blocked');
+    if (is_permission_denied) {
+      throw new Error(
+        'Location access was denied. Staying in Requester Mode — allow browser location to turn Scout Mode On Duty.'
+      );
+    }
+    // Localhost convenience fallback when testing on a laptop without hardware GPS (never bypasses explicit denial).
+    if (IS_LOCAL_DEVELOPMENT_HOST && application_state.points_of_interest.length > 0) {
+      const fallback_spot = application_state.points_of_interest[0];
+      return {
+        latitude: fallback_spot.latitude + 0.0001,
+        longitude: fallback_spot.longitude + 0.0001,
+        accuracy_meters: 15,
+        is_simulated: true,
+      };
+    }
+    throw new Error(
+      'Could not verify your live location for Scout Mode. Enable device location and try again.'
+    );
+  }
+}
+
+async function switch_workspace_app_mode(
+  target_mode: AppWorkspaceMode,
+  options?: { auto_watch_clip_id?: number; open_workspace_panel?: boolean }
+): Promise<boolean> {
+  if (!application_state.authenticated || !application_state.user || is_switching_app_mode) {
+    return false;
+  }
+
+  if (get_active_app_mode() === target_mode) {
+    if (options?.auto_watch_clip_id && target_mode === 'requester') {
+      open_requester_clip_review_by_id(options.auto_watch_clip_id);
+    }
+    return true;
+  }
+
+  is_switching_app_mode = true;
+  sync_mode_switcher_controls();
+  hide_mode_switch_status_banner();
+
+  try {
+    if (target_mode === 'scout') {
+      const gps_fix = await acquire_gps_fix_for_scout_mode_entry();
+      const poll_payload: { is_scout_on_duty: boolean; scout_latitude?: number; scout_longitude?: number } = {
+        is_scout_on_duty: true,
+      };
+      if (gps_fix) {
+        poll_payload.scout_latitude = gps_fix.latitude;
+        poll_payload.scout_longitude = gps_fix.longitude;
+      }
+
+      const poll_result = await poll_nearby_open_recon_requests(poll_payload);
+      application_state.is_scout_on_duty = true;
+      application_state.user.is_scout_on_duty = true;
+      application_state.nearby_open_requests = poll_result.nearby_open_requests;
+      application_state.own_nearby_request_count = poll_result.own_nearby_request_count ?? 0;
+
+      clear_custom_pin_visuals();
+      leaflet_map?.closePopup();
+      set_settings_drawer_open(false);
+
+      if (gps_fix) {
+        update_user_location_on_map(gps_fix, false);
+        if (!gps_fix.is_simulated && navigator.geolocation && (window.isSecureContext || IS_LOCAL_DEVELOPMENT_HOST)) {
+          start_foreground_geolocation_watch(false);
+        }
+        const fix_label = gps_fix.is_simulated ? 'Simulated GPS' : 'GPS locked';
+        get_element<HTMLParagraphElement>('scout_status_caption').textContent =
+          `Scanning nearby (${fix_label} ±${gps_fix.accuracy_meters}m)`;
+      } else if (application_state.user.is_admin) {
+        get_element<HTMLParagraphElement>('scout_status_caption').textContent =
+          'National Admin Radar — showing all open Philippine requests';
+      }
+
+      start_scout_radar_loop();
+      apply_strict_mode_navigation_and_panels('scout');
+      render_map_and_spot_dropdown();
+      render_scout_view(true);
+      set_workspace_panel_visibility(true);
+      if (window.innerWidth <= 860 && mobile_sheet_controller?.get_snap_state() === 'peek') {
+        mobile_sheet_controller.set_snap_state('half');
+      }
+      play_mode_transition_overlay('scout');
+      return true;
+    }
+
+    // Switching Scout -> Requester: block while user holds an active claimed or processing_video assignment.
+    const active_claim = find_active_blocking_scout_assignment();
+    if (active_claim) {
+      const claim_block_message =
+        `Finish uploading or use Safe Withdrawal ("Guard blocked") for ${active_claim.location_name} before switching back to Requester Mode.`;
+      show_mode_switch_status_banner(claim_block_message);
+      show_sonner_toast(claim_block_message, true);
+      set_settings_drawer_open(false);
+      apply_strict_mode_navigation_and_panels('scout');
+      set_workspace_panel_visibility(true);
+      return false;
+    }
+
+    await poll_nearby_open_recon_requests({ is_scout_on_duty: false });
+
     application_state.is_scout_on_duty = false;
+    application_state.user.is_scout_on_duty = false;
     application_state.nearby_open_requests = [];
     application_state.own_nearby_request_count = 0;
     stop_scout_radar();
+    stop_automatic_foreground_location_tracking();
     clear_scout_route_on_map();
+    leaflet_map?.closePopup();
     if (scout_radar_ring && leaflet_map) {
       leaflet_map.removeLayer(scout_radar_ring);
       scout_radar_ring = null;
     }
-    toggle_button.classList.remove('is_on_duty');
-    toggle_button.setAttribute('aria-pressed', 'false');
-    label_span.textContent = get_copy().scout_off_duty;
-    await poll_nearby_open_recon_requests({ is_scout_on_duty: false }).catch(() => undefined);
     get_element<HTMLParagraphElement>('scout_status_caption').textContent =
       'Go on duty near a spot to earn 15 pts per 3s clip.';
+    set_settings_drawer_open(false);
+    apply_strict_mode_navigation_and_panels('requester');
     render_map_and_spot_dropdown();
-    render_scout_view();
-    sync_mobile_dock_and_quick_bars();
-    show_sonner_toast('Scout radar off duty');
-    return;
-  }
-
-  application_state.is_scout_on_duty = true;
-  toggle_button.classList.add('is_on_duty');
-  toggle_button.setAttribute('aria-pressed', 'true');
-  label_span.textContent = get_copy().scout_on_duty;
-  sync_mobile_dock_and_quick_bars();
-  render_map_and_spot_dropdown();
-  await run_scout_radar_poll();
-  stop_scout_radar();
-  scout_radar_timer_id = window.setInterval(() => {
-    if (!document.hidden) {
-      void run_scout_radar_poll();
+    render_requester_clips_list(true);
+    if (options?.open_workspace_panel) {
+      set_workspace_panel_visibility(true);
     }
-  }, 8000);
+
+    const clip_id_to_watch = options?.auto_watch_clip_id;
+    play_mode_transition_overlay('requester', () => {
+      if (clip_id_to_watch) {
+        if (!open_requester_clip_review_by_id(clip_id_to_watch)) {
+          set_workspace_panel_visibility(true);
+        }
+      }
+    });
+    return true;
+  } catch (error) {
+    const failure_message =
+      error instanceof Error ? error.message : 'Unable to switch mode right now.';
+    show_mode_switch_status_banner(failure_message);
+    show_sonner_toast(failure_message, true);
+    if (error instanceof ApiHttpRequestError && error.status_code === 409) {
+      set_settings_drawer_open(false);
+      void refresh_application_data();
+    }
+    return false;
+  } finally {
+    is_switching_app_mode = false;
+    sync_mode_switcher_controls();
+  }
 }
 
+document.querySelectorAll<HTMLButtonElement>('[data-switch-app-mode]').forEach((mode_button) => {
+  mode_button.addEventListener('click', () => {
+    const requested_mode: AppWorkspaceMode =
+      mode_button.dataset.switchAppMode === 'scout' ? 'scout' : 'requester';
+    void switch_workspace_app_mode(requested_mode);
+  });
+});
+
 get_element<HTMLButtonElement>('toggle_scout_duty_button').addEventListener('click', () => {
-  void toggle_scout_duty_state();
+  void switch_workspace_app_mode(application_state.is_scout_on_duty ? 'requester' : 'scout');
 });
 
 get_element<HTMLButtonElement>('mobile_quick_scout_duty_button').addEventListener('click', () => {
-  void toggle_scout_duty_state();
+  void switch_workspace_app_mode(application_state.is_scout_on_duty ? 'requester' : 'scout');
 });
+
+get_element<HTMLButtonElement>('scout_ready_clip_switch_button').addEventListener('click', () => {
+  const ready_clip = find_ready_requester_clip();
+  void switch_workspace_app_mode('requester', {
+    auto_watch_clip_id: ready_clip?.recon_request_id,
+    open_workspace_panel: true,
+  });
+});
+
+get_element<HTMLButtonElement>('dismiss_mode_switch_banner_button').addEventListener('click', hide_mode_switch_status_banner);
+get_element<HTMLDivElement>('mode_transition_overlay').addEventListener('click', dismiss_mode_transition_overlay);
 
 get_element<HTMLButtonElement>('record_live_clip_button').addEventListener('click', async () => {
   const request_id = application_state.active_camera_request_id;
@@ -5411,6 +5844,7 @@ get_element<HTMLButtonElement>('camera_guard_cancel_button').addEventListener('c
   }
   try {
     const cancelled = await report_unsafe_or_guard_cancellation(request_id);
+    hide_mode_switch_status_banner();
     show_sonner_toast(cancelled.message);
     await refresh_application_data();
   } catch (error) {
@@ -5919,6 +6353,10 @@ document.addEventListener('click', async (click_event) => {
 
   const popup_reveal_request_button = target.closest<HTMLButtonElement>('[data-popup-reveal-request]');
   if (popup_reveal_request_button) {
+    if (application_state.is_scout_on_duty) {
+      show_sonner_toast('Switch to Requester Mode to send a new street check.', true);
+      return;
+    }
     const spot_id = Number(popup_reveal_request_button.dataset.popupRevealRequest);
     const matched_spot = application_state.points_of_interest.find((spot) => spot.point_of_interest_id === spot_id);
     if (matched_spot) {
@@ -6013,7 +6451,7 @@ document.addEventListener('click', async (click_event) => {
     get_element<HTMLDivElement>('search_results_dropdown').hidden = true;
     document.body.classList.remove('is_mobile_search_open');
     get_element<HTMLButtonElement>('mobile_search_toggle_button').setAttribute('aria-expanded', 'false');
-    if (application_state.active_tab === 'scout' && application_state.is_scout_on_duty && leaflet_map) {
+    if (application_state.is_scout_on_duty && leaflet_map) {
       leaflet_map.setView([lat, lng], 15);
     } else {
       await pin_custom_public_location(lat, lng, true);
@@ -6087,6 +6525,12 @@ document.addEventListener('click', async (click_event) => {
     if (claim_button.disabled) {
       return;
     }
+    if (!application_state.is_scout_on_duty && !application_state.user?.is_admin) {
+      const off_duty_message = 'Switch to Scout Mode (On Duty) before claiming a street check.';
+      show_mode_switch_status_banner(off_duty_message);
+      show_sonner_toast(off_duty_message, true);
+      return;
+    }
     const original_label = claim_button.textContent ?? 'Claim';
     claim_button.disabled = true;
     claim_button.textContent = 'Claiming...';
@@ -6124,7 +6568,12 @@ document.addEventListener('click', async (click_event) => {
         }
       }
     } catch (error) {
-      show_sonner_toast(error instanceof Error ? error.message : 'Claim failed.', true);
+      const claim_error_message = error instanceof Error ? error.message : 'Claim failed.';
+      if (error instanceof ApiHttpRequestError && error.status_code === 409) {
+        show_mode_switch_status_banner(claim_error_message);
+        void refresh_application_data();
+      }
+      show_sonner_toast(claim_error_message, true);
     } finally {
       claim_button.disabled = false;
       claim_button.textContent = original_label;
@@ -6151,6 +6600,7 @@ document.addEventListener('click', async (click_event) => {
     guard_cancel_button.disabled = true;
     try {
       const result = await report_unsafe_or_guard_cancellation(Number(guard_cancel_button.dataset.guardCancelId));
+      hide_mode_switch_status_banner();
       show_sonner_toast(result.message);
       await refresh_application_data();
     } catch (error) {
@@ -6307,6 +6757,10 @@ document.addEventListener('keydown', (key_event) => {
   if (key_event.key !== 'Escape') {
     return;
   }
+  if (!get_element<HTMLDivElement>('mode_transition_overlay').hidden) {
+    dismiss_mode_transition_overlay();
+    return;
+  }
   if (is_picking_route_origin) {
     set_picking_route_origin_mode(false);
     return;
@@ -6391,7 +6845,7 @@ document.addEventListener('visibilitychange', () => {
   }
   if (application_state.authenticated) {
     void refresh_application_data();
-    if (load_foreground_location_disclosure_accepted()) {
+    if (application_state.is_scout_on_duty && load_foreground_location_disclosure_accepted()) {
       void start_automatic_foreground_location_tracking(false);
     }
   }

@@ -106,26 +106,26 @@ try {
     assert_national_check($scout_reg['status'] === 201, 'Temporary regular scout registered');
     $created_user_ids[] = (int)($scout_reg['json']['user_id'] ?? 0);
 
-    // 3. Create a distant Davao City approved spot + open request (nearly 1,000 km from Manila).
-    $poi_name = 'Davao Roxas National Test ' . bin2hex(random_bytes(3));
+    // 3. Create a distant Cebu City approved public spot + open request (~570 km from Manila).
+    $poi_name = 'Cebu Fuente Osmena National Test ' . bin2hex(random_bytes(3));
     $add_poi = send_test_json_request($server_base_url . '/api/admin_manage_safety_and_fulfillment.php', [
         'action' => 'add_point_of_interest',
         'location_name' => $poi_name,
-        'district_label' => 'Davao City',
-        'exterior_vantage_note' => 'Film the public sidewalk along Roxas Avenue outside.',
-        'latitude' => 7.0731,
-        'longitude' => 125.6128,
+        'district_label' => 'Cebu City',
+        'exterior_vantage_note' => 'Film the public sidewalk traffic around Fuente Osmena Circle.',
+        'latitude' => 10.3099,
+        'longitude' => 123.8931,
         'allowed_radius_meters' => 200,
     ], $admin_cookie);
-    assert_national_check($add_poi['status'] === 201, 'Created distant Davao City test spot');
+    assert_national_check($add_poi['status'] === 201, 'Created distant Cebu City test spot');
     $created_poi_id = (int)($add_poi['json']['point_of_interest_id'] ?? 0);
 
     $create_req = send_test_json_request($server_base_url . '/api/create_recon_request.php', [
         'point_of_interest_id' => $created_poi_id,
         'recon_tag' => 'road_traffic',
-        'requester_note' => 'Check Roxas Avenue traffic flow',
+        'requester_note' => 'Check Fuente Osmena traffic flow',
     ], $requester_cookie);
-    assert_national_check($create_req['status'] === 201, 'Requester created open request in Davao City');
+    assert_national_check($create_req['status'] === 201, 'Requester created open request in Cebu City');
     $created_request_id = (int)($create_req['json']['recon_request_id'] ?? 0);
 
     // 4. Regular scout in Manila MUST NOT see or claim the Davao request.
@@ -183,11 +183,22 @@ try {
         'Admin claims Davao request from Manila with coarse GPS (2500m) via National Location rule'
     );
 
-    // 7. Admin turns Off Duty cleanly.
+    // 7. Turning Off Duty while holding an active claimed check is blocked (409), then succeeds after safe withdrawal.
+    $admin_off_blocked = send_test_json_request($server_base_url . '/api/poll_nearby_open_recon_requests.php', [
+        'is_scout_on_duty' => false,
+    ], $admin_cookie);
+    assert_national_check($admin_off_blocked['status'] === 409, 'Turning Off Duty while holding active claim returns 409');
+
+    $admin_withdraw = send_test_json_request($server_base_url . '/api/report_unsafe_or_guard_block.php', [
+        'recon_request_id' => $created_request_id,
+        'reason' => 'personal_emergency',
+    ], $admin_cookie);
+    assert_national_check($admin_withdraw['status'] === 200, 'Admin safely withdraws claimed test check before going Off Duty');
+
     $admin_off = send_test_json_request($server_base_url . '/api/poll_nearby_open_recon_requests.php', [
         'is_scout_on_duty' => false,
     ], $admin_cookie);
-    assert_national_check($admin_off['status'] === 200, 'Admin turns Off Duty cleanly');
+    assert_national_check($admin_off['status'] === 200, 'Admin turns Off Duty cleanly after safe withdrawal');
 
     echo "ALL ADMIN NATIONAL LOCATION CHECKS PASSED.\n";
 } finally {

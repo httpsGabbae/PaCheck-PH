@@ -15,11 +15,14 @@ export const SCOUT_QUICK_VERDICT_OPTIONS: Record<ReconTag, string[]> = {
 
 export interface UiCopyDictionary {
   tab_check: string;
+  tab_passes: string;
   tab_earn: string;
   tab_rewards: string;
   tab_account: string;
   tab_admin: string;
   tab_menu: string;
+  mode_requester: string;
+  mode_scout: string;
   where_am_i: string;
   step_pick_spot: string;
   step_what_to_see: string;
@@ -52,11 +55,14 @@ export interface UiCopyDictionary {
 export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = {
   en: {
     tab_check: 'Check',
-    tab_earn: 'Earn',
+    tab_passes: 'Passes',
+    tab_earn: 'Radar',
     tab_rewards: 'Rewards',
     tab_account: 'Account',
     tab_admin: 'Admin',
     tab_menu: 'Menu',
+    mode_requester: 'Requester',
+    mode_scout: 'Scout',
     where_am_i: 'Where am I',
     step_pick_spot: '1. Tap any open public road or street on the map',
     step_what_to_see: '2. What do you want to see?',
@@ -94,11 +100,14 @@ export const UI_COPY_BY_LANGUAGE: Record<SupportedLanguage, UiCopyDictionary> = 
   },
   taglish: {
     tab_check: 'PaCheck',
-    tab_earn: 'Kumita',
+    tab_passes: 'Passes',
+    tab_earn: 'Radar',
     tab_rewards: 'Premyo',
     tab_account: 'Account',
     tab_admin: 'Admin',
     tab_menu: 'Menu',
+    mode_requester: 'Requester',
+    mode_scout: 'Scout',
     where_am_i: 'Nasaan ako',
     step_pick_spot: '1. I-tap ang malinaw na pampublikong kalye sa mapa',
     step_what_to_see: '2. Ano ang gusto mong ipa-check?',

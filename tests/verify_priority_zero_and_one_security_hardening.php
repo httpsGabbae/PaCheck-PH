@@ -136,7 +136,29 @@ $scout_user_id = (int)($scout_register['body']['user_id'] ?? 0);
 
 // 4. Rapid duplicate check request submission must deduplicate and deduct only 1 pass
 $poi_list = security_test_api_call('GET', "{$base_url}/api/list_active_points_of_interest.php", null, $requester_token);
-assert_security_check($poi_list['status'] === 200 && !empty($poi_list['body']['points_of_interest']), 'Authenticated POI list must load.');
+assert_security_check($poi_list['status'] === 200, 'Authenticated POI list must load.');
+if (empty($poi_list['body']['points_of_interest'])) {
+    $admin_login_seed = security_test_api_call('POST', "{$base_url}/api/register_or_login_user_account.php", [
+        'action' => 'login',
+        'mobile_number' => 'admin',
+        'password' => 'Admin123',
+        'client_type' => 'android_mobile',
+    ]);
+    assert_security_check($admin_login_seed['status'] === 200, 'Admin login to seed clean-DB POI must succeed.');
+    $admin_seed_token = (string)($admin_login_seed['body']['mobile_tokens']['access_token'] ?? '');
+    $seed_poi = security_test_api_call('POST', "{$base_url}/api/admin_manage_safety_and_fulfillment.php", [
+        'action' => 'add_point_of_interest',
+        'location_name' => 'EDSA Shaw Security Test Sidewalk ' . bin2hex(random_bytes(2)),
+        'district_label' => 'Mandaluyong',
+        'exterior_vantage_note' => 'Film the public EDSA Shaw sidewalk outside.',
+        'latitude' => 14.5815,
+        'longitude' => 121.0537,
+        'allowed_radius_meters' => 200,
+    ], $admin_seed_token);
+    assert_security_check($seed_poi['status'] === 201, 'Admin clean-DB POI seed must succeed.');
+    $poi_list = security_test_api_call('GET', "{$base_url}/api/list_active_points_of_interest.php", null, $requester_token);
+}
+assert_security_check(!empty($poi_list['body']['points_of_interest']), 'Authenticated POI list must have at least one active POI.');
 $first_poi = $poi_list['body']['points_of_interest'][0];
 $first_poi_id = (int)$first_poi['point_of_interest_id'];
 $first_poi_lat = (float)$first_poi['latitude'];
@@ -166,7 +188,14 @@ assert_security_check(
     'Exactly 1 Check Pass should be deducted (3 -> 2), got ' . var_export($requester_balance_check['body']['user']['check_pass_balance'] ?? null, true)
 );
 
-// 5. Blocked Scout MUST NOT be able to claim the blocked Requester's open request
+// 5. Switch Scout On Duty, then verify Blocked Scout MUST NOT be able to claim the blocked Requester's open request
+$scout_on_duty = security_test_api_call('POST', "{$base_url}/api/poll_nearby_open_recon_requests.php", [
+    'is_scout_on_duty' => true,
+    'scout_latitude' => $first_poi_lat,
+    'scout_longitude' => $first_poi_lng,
+], $scout_token);
+assert_security_check($scout_on_duty['status'] === 200, 'Scout must be able to switch On Duty before claiming.');
+
 $block_scout = security_test_api_call('POST', "{$base_url}/api/block_or_unblock_contributor.php", [
     'action' => 'block',
     'target_user_id' => $scout_user_id,

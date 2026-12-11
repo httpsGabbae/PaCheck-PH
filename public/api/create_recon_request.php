@@ -30,6 +30,12 @@ if (is_currently_inside_curfew($database_connection)) {
     ], 403);
 }
 
+if ((int)$current_user['is_admin'] !== 1 && (int)$current_user['is_scout_on_duty'] === 1) {
+    send_json_response([
+        'error' => 'You are currently in Scout Mode. Switch back to Requester Mode before sending a new street check.',
+    ], 409);
+}
+
 $request_data = read_json_request_body();
 $point_of_interest_id = (int)($request_data['point_of_interest_id'] ?? 0);
 $parent_request_id = isset($request_data['parent_request_id']) && (int)$request_data['parent_request_id'] > 0
