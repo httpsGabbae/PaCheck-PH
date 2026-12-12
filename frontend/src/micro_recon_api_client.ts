@@ -102,8 +102,36 @@ export function submit_authentication_request(payload: {
   mobile_number?: string;
   password?: string;
   device_fingerprint?: string;
+  terms_accepted?: boolean;
+  privacy_acknowledged?: boolean;
+  terms_version_id?: number;
+  privacy_version_id?: number;
+  optional_consents?: Record<string, boolean>;
 }): Promise<Record<string, unknown>> {
   return send_typed_json_request('/api/register_or_login_user_account.php', 'POST', payload);
+}
+
+export function submit_legal_document_acceptance(payload: {
+  terms_accepted: boolean;
+  privacy_acknowledged: boolean;
+  terms_version_id?: number;
+  privacy_version_id?: number;
+}): Promise<Record<string, unknown>> {
+  return send_typed_json_request('/api/legal_documents_and_consent.php', 'POST', {
+    action: 'accept_updated_legal',
+    ...payload,
+  });
+}
+
+export function submit_optional_consent_change(
+  consent_type: string,
+  consent_granted: boolean
+): Promise<Record<string, unknown>> {
+  return send_typed_json_request('/api/legal_documents_and_consent.php', 'POST', {
+    action: 'update_consent',
+    consent_type,
+    consent_granted,
+  });
 }
 
 export async function resolve_and_validate_custom_pin(

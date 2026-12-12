@@ -190,6 +190,8 @@ try {
         'display_name' => 'P0 Test Requester',
         'mobile_number' => $temp_req_mobile,
         'password' => 'TestPass123!',
+        'terms_accepted' => true,
+        'privacy_acknowledged' => true,
     ]);
     assert_p0($req_reg['status'] === 201, 'Registered temp requester for P0 checks');
     $created_user_ids[] = (int)($req_reg['json']['user_id'] ?? 0);
@@ -199,6 +201,8 @@ try {
         'display_name' => 'P0 Test Scout',
         'mobile_number' => $temp_scout_mobile,
         'password' => 'TestPass123!',
+        'terms_accepted' => true,
+        'privacy_acknowledged' => true,
     ]);
     assert_p0($scout_reg['status'] === 201, 'Registered temp scout for P0 checks');
     $created_user_ids[] = (int)($scout_reg['json']['user_id'] ?? 0);

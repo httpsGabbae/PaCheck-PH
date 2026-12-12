@@ -141,6 +141,9 @@ try {
         ->execute([':mobile_number' => $original_mobile_number]);
     $database_connection->prepare('DELETE FROM saved_user_locations WHERE user_id = :user_id')
         ->execute([':user_id' => $current_user_id]);
+    ensure_legal_compliance_tables_and_seed_versions($database_connection);
+    $database_connection->prepare('DELETE FROM consent_records WHERE user_id = :user_id')
+        ->execute([':user_id' => $current_user_id]);
     $database_connection->prepare("
         DELETE FROM temporary_clip_share_links
         WHERE created_by_user_id = :uid1

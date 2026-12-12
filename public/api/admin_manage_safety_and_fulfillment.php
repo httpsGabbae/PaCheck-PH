@@ -1053,6 +1053,107 @@ if ($admin_action === 'save_beta_access_and_apk_settings') {
     ]);
 }
 
+if ($admin_action === 'publish_legal_document_version') {
+    ensure_legal_compliance_tables_and_seed_versions($database_connection);
+    $document_type = trim((string)($request_data['document_type'] ?? ''));
+    $version_label = trim((string)($request_data['version'] ?? ''));
+    $title = trim((string)($request_data['title'] ?? ''));
+    $summary_of_changes = trim((string)($request_data['summary_of_changes'] ?? ''));
+    $raw_content_text = trim((string)($request_data['content_text'] ?? ''));
+    $requires_reacceptance = ($request_data['requires_reacceptance'] ?? true) === true ? 1 : 0;
+
+    if (!in_array($document_type, ['terms', 'privacy'], true)) {
+        send_json_response(['error' => 'Choose document_type "terms" or "privacy".'], 422);
+    }
+    if (!preg_match('/^[0-9]{1,3}\.[0-9]{1,3}(\.[0-9]{1,3})?$/', $version_label)) {
+        send_json_response(['error' => 'Version must use semantic format such as 1.1.0 or 2.0.0.'], 422);
+    }
+    if (mb_strlen($title) < 4 || mb_strlen($title) > 120) {
+        send_json_response(['error' => 'Provide a document title between 4 and 120 characters.'], 422);
+    }
+    if (mb_strlen($summary_of_changes) < 10 || mb_strlen($summary_of_changes) > 300) {
+        send_json_response(['error' => 'Provide a clear summary of changes (10 to 300 characters) for users.'], 422);
+    }
+    if (mb_strlen($raw_content_text) < 80 || mb_strlen($raw_content_text) > 60000) {
+        send_json_response(['error' => 'Provide full legal document text (at least 80 characters).'], 422);
+    }
+
+    // Convert plain text paragraphs / "## Heading" lines into safe escaped HTML so XSS cannot be injected into public legal pages.
+    $lines = preg_split("/\r\n|\r|\n/", $raw_content_text) ?: [];
+    $html_blocks = [];
+    foreach ($lines as $line) {
+        $trimmed_line = trim($line);
+        if ($trimmed_line === '') {
+            continue;
+        }
+        if (str_starts_with($trimmed_line, '## ')) {
+            $heading_text = htmlspecialchars(trim(substr($trimmed_line, 3)), ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $html_blocks[] = "<h2>{$heading_text}</h2>";
+        } else {
+            $paragraph_text = htmlspecialchars($trimmed_line, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+            $html_blocks[] = "<p>{$paragraph_text}</p>";
+        }
+    }
+    $safe_content_html = "<section>\n" . implode("\n", $html_blocks) . "\n</section>";
+
+    $target_table = ($document_type === 'terms') ? 'terms_versions' : 'privacy_versions';
+    $admin_user_id = (int)$current_user['user_id'];
+
+    $database_connection->exec('BEGIN IMMEDIATE');
+    try {
+        $dup_check = $database_connection->prepare("SELECT id FROM {$target_table} WHERE version = :version LIMIT 1");
+        $dup_check->execute([':version' => $version_label]);
+        if ($dup_check->fetch()) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => "Version {$version_label} already exists. Use a higher version number."], 409);
+        }
+
+        // Archive previously published row (preserving its immutable content_html and effective dates).
+        $database_connection->exec("UPDATE {$target_table} SET status = 'archived' WHERE status = 'published'");
+
+        $insert_version = $database_connection->prepare("
+            INSERT INTO {$target_table}
+                (version, title, summary_of_changes, content_html, effective_at, published_at, status, requires_reacceptance, created_by_admin_id)
+            VALUES
+                (:version, :title, :summary, :content_html, :effective_at, :published_at, 'published', :requires_reacceptance, :admin_id)
+        ");
+        $insert_version->execute([
+            ':version' => $version_label,
+            ':title' => $title,
+            ':summary' => $summary_of_changes,
+            ':content_html' => $safe_content_html,
+            ':effective_at' => $current_manila_time,
+            ':published_at' => $current_manila_time,
+            ':requires_reacceptance' => $requires_reacceptance,
+            ':admin_id' => $admin_user_id,
+        ]);
+        $new_version_id = (int)$database_connection->lastInsertId();
+        $database_connection->exec('COMMIT');
+    } catch (Throwable $publish_error) {
+        if ($database_connection->inTransaction()) {
+            $database_connection->exec('ROLLBACK');
+        }
+        send_json_response(['error' => 'Could not publish legal document version.'], 500);
+    }
+
+    record_system_error_or_event_log(
+        $database_connection,
+        'info',
+        'legal_compliance',
+        "Published {$document_type} v{$version_label} (requires_reacceptance={$requires_reacceptance})",
+        mb_substr($summary_of_changes, 0, 120),
+        $admin_user_id
+    );
+
+    send_json_response([
+        'status' => 'published',
+        'document_type' => $document_type,
+        'version_id' => $new_version_id,
+        'version' => $version_label,
+        'legal_compliance_overview' => build_admin_legal_compliance_overview($database_connection),
+    ], 201);
+}
+
 if ($admin_action === 'clear_system_logs') {
     ensure_system_error_logs_table_exists($database_connection);
     $deleted_count = (int)$database_connection->exec('DELETE FROM system_error_and_event_logs');

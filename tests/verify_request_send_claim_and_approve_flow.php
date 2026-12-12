@@ -67,6 +67,8 @@ try {
         'mobile_number' => $requester_mobile,
         'password' => 'TempPass123!',
         'device_fingerprint' => 'temp_dev_req',
+        'terms_accepted' => true,
+        'privacy_acknowledged' => true,
     ], $requester_cookie);
     assert_check($reg_req['status'] === 201, 'Registered temporary requester account');
     $created_user_ids[] = (int)($reg_req['body']['user_id'] ?? 0);
@@ -77,6 +79,8 @@ try {
         'mobile_number' => $scout_mobile,
         'password' => 'TempPass123!',
         'device_fingerprint' => 'temp_dev_scout',
+        'terms_accepted' => true,
+        'privacy_acknowledged' => true,
     ], $scout_cookie);
     assert_check($reg_scout['status'] === 201, 'Registered temporary scout account');
     $created_user_ids[] = (int)($reg_scout['body']['user_id'] ?? 0);

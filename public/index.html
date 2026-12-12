@@ -397,10 +397,11 @@
         </div>
 
         <div class="landing_footer_col">
-          <h3 class="landing_footer_heading">Rules &amp; Privacy</h3>
-          <button type="button" class="footer_action_link" data-legal-doc="how_it_works">Safety guide</button>
-          <button type="button" class="footer_action_link" data-legal-doc="privacy">Privacy notice</button>
-          <button type="button" class="footer_action_link" data-legal-doc="terms">Pilot terms</button>
+          <h3 class="landing_footer_heading">Legal &amp; Privacy</h3>
+          <a href="/terms">Terms &amp; Conditions</a>
+          <a href="/privacy">Privacy Policy</a>
+          <a href="/cookie-policy">Cookie &amp; Storage Policy</a>
+          <a href="/delete-account.html">Delete Account &amp; Data</a>
         </div>
       </div>
 
@@ -1596,12 +1597,13 @@
                 <span>24-hour hard delete</span>
               </div>
 
+              <div id="settings_legal_consent_center"></div>
+
               <div class="settings_inset_list settings_padded_form">
                 <div class="settings_row_copy">
-                  <strong class="settings_row_label">Consent &amp; data rights (RA 10173 / NPC Circular 2023-04)</strong>
+                  <strong class="settings_row_label">Your Data Privacy Rights (RA 10173 / NPC Circular 2023-04)</strong>
                   <p class="settings_row_hint">
-                    You may withdraw consent, disable GPS/camera permissions anytime in your browser settings, or request
-                    account deactivation and data erasure by contacting your PaCheck PH Ops Admin during beta.
+                    You may withdraw optional consent anytime above, revoke GPS/camera access in your browser, or permanently erase your account via <a href="/delete-account.html" target="_blank" rel="noopener" class="inline_legal_link">Account Deletion</a>.
                   </p>
                 </div>
               </div>
@@ -1671,6 +1673,14 @@
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
               </svg>
               <span>Users &amp; data</span>
+            </button>
+
+            <button type="button" class="admin_dash_nav_btn" data-admin-dash-nav="legal">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+              </svg>
+              <span>Legal &amp; consents</span>
             </button>
           </nav>
 
@@ -2007,6 +2017,76 @@
                 </div>
               </div>
             </div>
+
+            <!-- PANE 5: LEGAL VERSIONS & USER CONSENT AUDIT -->
+            <div class="admin_dash_pane" data-admin-dash-pane="legal" hidden>
+              <div class="admin_kpi_grid" id="admin_dash_legal_kpi_grid"></div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Publish new legal document version</strong>
+                <p class="settings_row_hint">
+                  Publishing archives the previous version and creates a new immutable version. Historical user acceptance records are never altered.
+                </p>
+                <form id="admin_dash_publish_legal_form" class="vertical_stack admin_beta_settings_form">
+                  <div class="admin_beta_inputs_grid">
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Document type</span>
+                      <select id="admin_legal_doc_type_select" class="clean_select_input">
+                        <option value="terms">Terms and Conditions (/terms)</option>
+                        <option value="privacy">Privacy Policy (/privacy)</option>
+                      </select>
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">New semantic version (e.g. 1.1.0)</span>
+                      <input type="text" id="admin_legal_version_input" class="clean_text_input" maxlength="20" placeholder="1.1.0" required>
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Document title</span>
+                      <input type="text" id="admin_legal_title_input" class="clean_text_input" maxlength="120" placeholder="PaCheck PH Terms and Conditions" required>
+                    </label>
+                    <label class="vertical_stack_tight">
+                      <span class="whisper_note">Summary of changes (shown in re-acceptance prompt)</span>
+                      <input type="text" id="admin_legal_summary_input" class="clean_text_input" maxlength="300" placeholder="Updated retention and safety disclosures." required>
+                    </label>
+                  </div>
+                  <label class="vertical_stack_tight">
+                    <span class="whisper_note">Document text (use <code>## Heading</code> for sections; plain text auto-escaped for security)</span>
+                    <textarea id="admin_legal_content_textarea" class="clean_text_input" rows="5" minlength="80" required placeholder="## 1. Updated Provisions&#10;Describe updated legal terms here..."></textarea>
+                  </label>
+                  <label class="consent_line">
+                    <input type="checkbox" id="admin_legal_requires_reaccept_checkbox" checked>
+                    <span>Require existing users to accept this version on next sign-in</span>
+                  </label>
+                  <div class="row_between wrap_group">
+                    <span class="whisper_note">Published versions immediately appear on /terms and /privacy.</span>
+                    <button type="submit" class="primary_accent_button compact_pill_button" id="admin_legal_publish_btn">Publish new version</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Published &amp; archived document versions</strong>
+                <div class="admin_rows_stack" id="admin_dash_legal_versions_list"></div>
+              </div>
+
+              <div class="admin_panel_box">
+                <strong class="settings_row_label">Recent immutable user agreements (read-only)</strong>
+                <div class="admin_table_scroll">
+                  <table class="admin_data_table">
+                    <thead>
+                      <tr>
+                        <th>User</th>
+                        <th>Terms</th>
+                        <th>Privacy</th>
+                        <th>Method</th>
+                        <th>Accepted (PHT)</th>
+                      </tr>
+                    </thead>
+                    <tbody id="admin_dash_legal_agreements_tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
@@ -2096,14 +2176,16 @@
 
         <div class="register_consent_stack" id="register_terms_consent_row" hidden>
           <label class="consent_line">
-            <input type="checkbox" id="register_privacy_consent_checkbox">
-            <span>I agree to outdoor-only filming, silent clips, automatic face blurring, and 24-hour deletion under the
-              <button type="button" class="inline_legal_link" data-legal-doc="privacy">Privacy notice</button>.</span>
+            <input type="checkbox" id="register_terms_checkbox">
+            <span><strong>Required:</strong> I accept the <a href="/terms" target="_blank" rel="noopener" class="inline_legal_link">Terms and Conditions</a> (ages 18+ for Scout Mode; ages 13–17 for Requester Mode with parental/guardian consent).</span>
           </label>
           <label class="consent_line">
-            <input type="checkbox" id="register_terms_checkbox">
-            <span>I accept the pilot rules for non-cash Check Passes and Scout Points under the
-              <button type="button" class="inline_legal_link" data-legal-doc="terms">Pilot terms</button>.</span>
+            <input type="checkbox" id="register_privacy_consent_checkbox">
+            <span><strong>Required:</strong> I acknowledge that I have read the <a href="/privacy" target="_blank" rel="noopener" class="inline_legal_link">Privacy Policy</a> and <a href="/cookie-policy" target="_blank" rel="noopener" class="inline_legal_link">Cookie Policy</a> explaining data collection and my RA 10173 rights (acknowledgment is not blanket consent).</span>
+          </label>
+          <label class="consent_line">
+            <input type="checkbox" id="register_optional_heat_consent_checkbox">
+            <span><strong>Optional consent:</strong> Share my approximate (~650m) On-Duty Scout area activity on the public coverage map (you can withdraw anytime in Settings).</span>
           </label>
         </div>
 
@@ -2344,6 +2426,29 @@
       </div>
       <p class="secondary_text" id="legal_doc_summary"></p>
       <ul class="clean_bullet_list" id="legal_doc_bullets"></ul>
+    </div>
+  </div>
+
+  <!-- LEGAL RE-ACCEPTANCE MODAL (Triggered when newer Terms / Privacy version is published) -->
+  <div class="dialog_backdrop" id="legal_reacceptance_overlay" hidden>
+    <div class="dialog_card" role="dialog" aria-modal="true" aria-labelledby="legal_reacceptance_heading">
+      <h2 class="dialog_title" id="legal_reacceptance_heading">Updated Terms &amp; Privacy Policy</h2>
+      <p class="secondary_text" id="legal_reacceptance_summary"></p>
+      <form id="legal_reacceptance_form" class="vertical_stack">
+        <label class="consent_line">
+          <input type="checkbox" id="reaccept_terms_checkbox">
+          <span>I accept the updated <a href="/terms" target="_blank" rel="noopener" class="inline_legal_link">Terms and Conditions</a>.</span>
+        </label>
+        <label class="consent_line">
+          <input type="checkbox" id="reaccept_privacy_checkbox">
+          <span>I acknowledge the updated <a href="/privacy" target="_blank" rel="noopener" class="inline_legal_link">Privacy Policy</a> (my historical agreement records remain preserved).</span>
+        </label>
+        <p class="auth_inline_error_banner" id="legal_reacceptance_error" role="alert" hidden></p>
+        <div class="inline_group wrap_group">
+          <button type="submit" class="primary_accent_button" id="legal_reacceptance_submit_btn">Accept &amp; continue</button>
+          <button type="button" class="secondary_outline_button" id="legal_reacceptance_logout_btn">Sign out</button>
+        </div>
+      </form>
     </div>
   </div>
 

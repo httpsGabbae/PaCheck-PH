@@ -155,6 +155,8 @@ $otp_verify = mobile_api_call('POST', "{$base_url}/api/verify_sms_otp.php", [
     'otp_code' => $preview_otp,
     'display_name' => 'Mobile OTP Tester',
     'device_label' => 'PixelEmulator',
+    'terms_accepted' => true,
+    'privacy_acknowledged' => true,
 ]);
 assert_true($otp_verify['status'] === 201, 'Valid OTP verification for new user should return 201 (got ' . $otp_verify['status'] . ')');
 $otp_access_token = (string)($otp_verify['body']['mobile_tokens']['access_token'] ?? '');

@@ -44,12 +44,27 @@ if ($resolved_user_id === null) {
             'error' => 'Access token expired or invalid. Refresh your session to continue.',
         ], 401);
     }
+    $active_legal = get_active_published_legal_versions($database_connection);
     send_json_response([
         'authenticated' => false,
         'csrf_token' => $csrf_token,
         'safety_status' => $safety_status,
         'beta_access_config' => $public_beta_access_config,
         'available_egc_catalog' => $available_egc_catalog,
+        'legal_versions' => [
+            'terms' => $active_legal['terms'] ? [
+                'id' => (int)$active_legal['terms']['id'],
+                'version' => (string)$active_legal['terms']['version'],
+                'effective_at' => (string)$active_legal['terms']['effective_at'],
+                'url' => '/terms',
+            ] : null,
+            'privacy' => $active_legal['privacy'] ? [
+                'id' => (int)$active_legal['privacy']['id'],
+                'version' => (string)$active_legal['privacy']['version'],
+                'effective_at' => (string)$active_legal['privacy']['effective_at'],
+                'url' => '/privacy',
+            ] : null,
+        ],
     ]);
 }
 
@@ -238,6 +253,11 @@ $saved_locations_query->execute([':user_id' => $current_user_id]);
 $saved_locations = $saved_locations_query->fetchAll();
 
 $scout_reputation = build_scout_reputation_and_badges($database_connection, $current_user);
+$legal_compliance = build_user_legal_compliance_snapshot(
+    $database_connection,
+    $current_user_id,
+    (int)$current_user['is_admin'] === 1
+);
 
 send_json_response([
     'authenticated' => true,
@@ -251,13 +271,14 @@ send_json_response([
         'scout_approved_streak_count' => (int)$current_user['scout_approved_streak_count'],
         'total_approved_clips' => (int)$current_user['total_approved_clips'],
         'is_scout_on_duty' => (int)$current_user['is_scout_on_duty'] === 1,
-        'share_coarse_heat_presence' => (int)($current_user['share_coarse_heat_presence'] ?? 1) === 1,
+        'share_coarse_heat_presence' => (int)($current_user['share_coarse_heat_presence'] ?? 0) === 1,
         'preferred_scout_radius_meters' => (int)($current_user['preferred_scout_radius_meters'] ?? 500),
         'mobile_verified_at' => $current_user['mobile_verified_at'] ?? null,
         'is_admin' => (int)$current_user['is_admin'] === 1,
         'created_at' => $current_user['created_at'],
     ],
     'scout_reputation' => $scout_reputation,
+    'legal_compliance' => $legal_compliance,
     'safety_status' => $safety_status,
     'beta_access_config' => $public_beta_access_config,
     'prepaid_load_catalog' => get_authoritative_prepaid_load_catalog(),

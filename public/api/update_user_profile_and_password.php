@@ -75,13 +75,16 @@ if ($update_action === 'change_password') {
 if ($update_action === 'update_heat_presence_preference') {
     ensure_heat_presence_column_exists($database_connection);
     $share_presence_flag = !empty($request_data['share_coarse_heat_presence']) ? 1 : 0;
-    $update_presence_query = $database_connection->prepare(
-        'UPDATE user_accounts SET share_coarse_heat_presence = :share_flag WHERE user_id = :user_id'
+    $active_legal = get_active_published_legal_versions($database_connection);
+    $privacy_version_label = (string)($active_legal['privacy']['version'] ?? '1.0.0');
+    record_user_optional_consent_change(
+        $database_connection,
+        $current_user_id,
+        'coarse_heat_presence',
+        $share_presence_flag === 1 ? 'granted' : 'withdrawn',
+        $privacy_version_label,
+        date('Y-m-d H:i:s')
     );
-    $update_presence_query->execute([
-        ':share_flag' => $share_presence_flag,
-        ':user_id' => $current_user_id,
-    ]);
 
     send_json_response([
         'status' => 'updated',

@@ -88,6 +88,8 @@ $req_auth = p25_api_call('POST', "{$base_url}/api/register_or_login_user_account
     'password' => 'PassWord2026!',
     'display_name' => 'Phase25 Requester',
     'client_type' => 'android_mobile',
+    'terms_accepted' => true,
+    'privacy_acknowledged' => true,
 ]);
 assert_p25($req_auth['status'] === 201, 'Requester registration should succeed.');
 $req_token = (string)$req_auth['body']['mobile_tokens']['access_token'];
@@ -98,6 +100,8 @@ $scout_auth = p25_api_call('POST', "{$base_url}/api/register_or_login_user_accou
     'password' => 'ScoutPass2026!',
     'display_name' => 'Phase25 Scout',
     'client_type' => 'android_mobile',
+    'terms_accepted' => true,
+    'privacy_acknowledged' => true,
 ]);
 assert_p25($scout_auth['status'] === 201, 'Scout registration should succeed.');
 $scout_token = (string)$scout_auth['body']['mobile_tokens']['access_token'];

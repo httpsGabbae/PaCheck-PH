@@ -93,6 +93,8 @@ $requester_register = security_test_api_call('POST', "{$base_url}/api/register_o
     'display_name' => 'Security Requester',
     'client_type' => 'android_mobile',
     'device_label' => 'ReqDeviceA',
+    'terms_accepted' => true,
+    'privacy_acknowledged' => true,
 ]);
 assert_security_check($requester_register['status'] === 201, 'Requester registration must succeed (got ' . $requester_register['status'] . ')');
 $requester_token = (string)($requester_register['body']['mobile_tokens']['access_token'] ?? '');
@@ -129,6 +131,8 @@ $scout_register = security_test_api_call('POST', "{$base_url}/api/register_or_lo
     'display_name' => 'Security Scout',
     'client_type' => 'android_mobile',
     'device_label' => 'ScoutDevice',
+    'terms_accepted' => true,
+    'privacy_acknowledged' => true,
 ]);
 assert_security_check($scout_register['status'] === 201, 'Scout registration must succeed.');
 $scout_token = (string)($scout_register['body']['mobile_tokens']['access_token'] ?? '');

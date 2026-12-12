@@ -3,43 +3,360 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Privacy Policy — PaCheck PH</title>
+  <title>PaCheck PH Privacy Policy — PaCheck PH</title>
+  <link rel="icon" type="image/png" href="/web_assets/pacheck_ph_favicon_icon.png" />
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.65; color: #16221c; background: #f4f7f5; margin: 0; padding: 32px 16px; }
-    main { max-width: 760px; margin: 0 auto; background: #fff; padding: 32px; border-radius: 16px; box-shadow: 0 4px 24px rgba(16,32,24,0.06); }
-    h1, h2 { color: #0b5d3b; }
-    a { color: #068457; }
-    .meta { color: #4f645a; font-size: 0.92rem; }
+    :root {
+      --bg: #f4f7f5;
+      --surface: #ffffff;
+      --surface-soft: #eef5f1;
+      --ink: #111513;
+      --ink-muted: #4b5e54;
+      --accent: #068457;
+      --accent-dark: #056844;
+      --border: #d9e4de;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.68;
+      -webkit-font-smoothing: antialiased;
+    }
+    .legal_topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .legal_topbar_inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .legal_brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 1rem;
+    }
+    .legal_brand img { height: 30px; width: auto; }
+    .legal_nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .legal_nav_link {
+      text-decoration: none;
+      color: var(--ink-muted);
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .legal_nav_link:hover { background: var(--surface-soft); color: var(--accent-dark); }
+    .legal_nav_link.is_active { background: var(--accent); color: #fff; }
+    .legal_shell {
+      max-width: 960px;
+      margin: 24px auto 48px;
+      padding: 0 18px;
+    }
+    .legal_article {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px;
+      box-shadow: 0 8px 30px rgba(17, 21, 19, 0.05);
+    }
+    .legal_meta_row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .legal_badge {
+      display: inline-block;
+      background: var(--surface-soft);
+      color: var(--accent-dark);
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid #c2dfd0;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.55rem, 3vw, 2.1rem);
+      color: var(--accent-dark);
+      line-height: 1.25;
+    }
+    h2 {
+      margin: 28px 0 10px;
+      font-size: 1.2rem;
+      color: var(--accent-dark);
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    a { color: var(--accent); }
+    code {
+      background: var(--surface-soft);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.88em;
+    }
+    .legal_summary_banner {
+      background: var(--surface-soft);
+      border-left: 4px solid var(--accent);
+      padding: 12px 14px;
+      border-radius: 10px;
+      margin: 14px 0 18px;
+      font-size: 0.93rem;
+    }
+    .legal_toc_card {
+      background: #f9fbfa;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+      margin: 16px 0 22px;
+      font-size: 0.9rem;
+    }
+    .legal_toc_card ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      columns: 2;
+      column-gap: 24px;
+    }
+    .legal_toc_card li { margin-bottom: 4px; break-inside: avoid; }
+    .legal_table_wrap {
+      overflow-x: auto;
+      margin: 14px 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .legal_data_table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      min-width: 620px;
+    }
+    .legal_data_table th, .legal_data_table td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .legal_data_table th {
+      background: var(--surface-soft);
+      color: var(--accent-dark);
+      font-weight: 700;
+    }
+    .legal_footer {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.88rem;
+      color: var(--ink-muted);
+    }
+    @media (max-width: 680px) {
+      .legal_article { padding: 20px 16px; border-radius: 14px; }
+      .legal_toc_card ul { columns: 1; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>PaCheck PH Privacy Policy</h1>
-    <p class="meta">Effective Date: 2026 • Jurisdiction: Republic of the Philippines (RA 10173 Data Privacy Act baseline)</p>
-    <p>PaCheck PH connects Requesters who need recent outdoor public street views with nearby Scouts. Privacy and bystander protection are built into every recording and API workflow.</p>
+  <header class="legal_topbar">
+    <div class="legal_topbar_inner">
+      <a href="/" class="legal_brand">
+        <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH" />
+      </a>
+      <nav class="legal_nav" aria-label="Legal pages">
+        <a href="/terms" class="legal_nav_link">Terms &amp; Conditions</a><a href="/privacy" class="legal_nav_link is_active" aria-current="page">Privacy Policy</a><a href="/cookie-policy" class="legal_nav_link">Cookie &amp; Storage Policy</a><a href="/delete-account.html" class="legal_nav_link">Delete Account</a>
+      </nav>
+    </div>
+  </header>
 
-    <h2>1. Information We Collect</h2>
-    <ul>
-      <li><strong>Account Information:</strong> Philippine mobile number, display name, hashed credentials, and mobile verification status.</li>
-      <li><strong>Closed-Beta Access Requests:</strong> When you request beta account approval or the private Android APK, we collect your name, Philippine mobile number, email address, and optional note solely to review your request and share installation instructions.</li>
-      <li><strong>Foreground Location (Scouts):</strong> Approximate GPS coordinates collected strictly while Scout Duty Mode is active and the app is open, or when claiming/uploading an active public check. We never track background GPS.</li>
-      <li><strong>Silent 3-Second Street Clips:</strong> Video-only recordings of public exterior streets, queues, roads, and storefronts. Audio is never recorded or retained.</li>
-      <li><strong>Safety & Transaction Records:</strong> Check Pass balances, Scout reward ledgers, reports, contributor blocks, and security audit logs.</li>
-    </ul>
+  <main class="legal_shell">
+    <article class="legal_article">
+      <div class="legal_meta_row">
+        <span class="legal_badge">Version 1.0.0</span>
+        <span class="legal_badge">Effective: 2026-01-01 00:00:00 (PHT)</span>
+        <span class="legal_badge">Republic of the Philippines</span>
+      </div>
+      <h1>PaCheck PH Privacy Policy</h1>
+      <div class="legal_summary_banner"><strong>Version 1.0.0 summary:</strong> Initial RA 10173 / NPC Circular 2023-04 Privacy Policy detailing exact data collected, lawful bases per activity, 24-hour clip deletion, 72-hour breach process, and 8 user privacy rights.</div>
+      <nav class="legal_toc_card" aria-label="Document sections"><strong>On this page</strong><ul><li><a href="#overview">1. Overview &amp; Data Controller</a></li><li><a href="#data-inventory">2. Data Collected, Purpose &amp; Lawful Basis</a></li><li><a href="#automated-processing">3. Automated Processing &amp; Face Blurring</a></li><li><a href="#storage-security">4. Storage &amp; Security Safeguards</a></li><li><a href="#third-parties">5. Third Parties &amp; Transfers</a></li><li><a href="#cookies">6. Cookies &amp; Local Storage</a></li><li><a href="#rights">7. Your Rights Under RA 10173</a></li><li><a href="#breach">8. 72-Hour Data Breach Notification</a></li><li><a href="#minors">9. Minors Privacy</a></li><li><a href="#updates-contact">10. Updates &amp; Privacy Contact / DPO</a></li></ul></nav>
+      <section id="overview">
+  <h2>1. Overview &amp; Personal Information Controller (PIC)</h2>
+  <p>This Privacy Policy explains how <strong>PaCheck PH (Pilot Operator)</strong> (<em>[PLACEHOLDER: Legal Entity Name]</em>, <em>[PLACEHOLDER: Registered Philippine Business Address]</em>) collects, uses, stores, shares, and protects personal data when you use the PaCheck PH website and Android mobile app. This Policy is designed in accordance with the <strong>Data Privacy Act of 2012 (Republic Act No. 10173)</strong>, its Implementing Rules and Regulations (IRR), and applicable National Privacy Commission (NPC) circulars — guided by the principles of <strong>transparency, legitimate purpose, and proportionality</strong>.</p>
+  <p><strong>Important Distinction (NPC Circular No. 2023-04):</strong> Reading or acknowledging this Privacy Policy is a transparency notice — <strong>it is NOT blanket consent</strong> for all processing. Different features rely on different lawful bases under Sections 12 and 13 of RA 10173, as itemized below. Where processing relies on consent, we ask for it separately and let you withdraw it at any time.</p>
+</section>
 
-    <h2>2. Privacy-by-Design Video Protections</h2>
-    <ul>
-      <li><strong>No Audio:</strong> The Android app never requests microphone permission, and the backend strips all audio tracks (<code>-an</code>).</li>
-      <li><strong>Dual Face Blurring:</strong> Bystander faces are masked on-device before upload and verified/blurred again on the server. Clips fail closed if privacy scanning cannot run.</li>
-      <li><strong>24-Hour Auto-Deletion:</strong> Blurred clips are restricted to authorized viewers and automatically deleted from storage 24 hours after submission.</li>
-      <li><strong>Restricted & Private Areas:</strong> Private homes, schools, hospitals, and sensitive compounds cannot be pinned.</li>
-    </ul>
+<section id="data-inventory">
+  <h2>2. What Personal Data We Collect, Why, and Our Lawful Basis</h2>
+  <p>We collect only the minimum personal information actually required by the features you use:</p>
+  <div class="legal_table_wrap">
+    <table class="legal_data_table">
+      <thead>
+        <tr>
+          <th>Category &amp; Exact Data Collected</th>
+          <th>How Collected</th>
+          <th>Purpose</th>
+          <th>Lawful Basis (RA 10173)</th>
+          <th>Retention Period</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Account &amp; Identity:</strong> Philippine mobile number (<code>09XXXXXXXXX</code>), display name, salted password hash, mobile verification timestamp.</td>
+          <td>Provided directly at registration, SMS OTP verification, or profile update.</td>
+          <td>Create and authenticate your account, link requests/rewards, prevent duplicate accounts.</td>
+          <td>Contractual necessity (Sec. 12(b)).</td>
+          <td>Until you delete your account via in-app settings or <a href="/delete-account.html">Account Deletion</a>.</td>
+        </tr>
+        <tr>
+          <td><strong>Closed-Beta Access Requests:</strong> Name, PH mobile number, email address, optional note, request status, client IP.</td>
+          <td>Submitted voluntarily via the closed-beta access request form.</td>
+          <td>Review closed-beta allowlist eligibility and deliver private Android APK instructions.</td>
+          <td>Consent (Sec. 12(a)) &amp; pre-contractual request (Sec. 12(b)).</td>
+          <td>Rejected/revoked requests auto-deleted after <strong>30 days</strong>; unreviewed pending requests after <strong>90 days</strong>.</td>
+        </tr>
+        <tr>
+          <td><strong>Foreground GPS Location (Scouts &amp; Route Preview):</strong> Live latitude, longitude, GPS accuracy meters, configured radar radius (200m / 500m / 1000m).</td>
+          <td>Device GPS/browser Geolocation API strictly while the app is open in the foreground (never background tracking).</td>
+          <td>Match nearby open street checks, enforce geofence distance checks at claim/upload, preview turn-by-turn routes.</td>
+          <td>Contractual necessity for Scout Mode / route features (Sec. 12(b)) &amp; explicit OS permission.</td>
+          <td>Live Scout coordinates are overwritten on each poll and cleared from matching when Off Duty; recording distance metadata expires with request history or account deletion.</td>
+        </tr>
+        <tr>
+          <td><strong>Coarse Area-Activity Presence (Optional):</strong> Aggregated ~650m grid-cell activity count (no exact GPS or username shown).</td>
+          <td>Derived from foreground Scout radar only if you explicitly enable this optional consent.</td>
+          <td>Show Requesters approximate areas where Scouts are active without exposing exact Scout locations.</td>
+          <td><strong>Optional Consent</strong> (Sec. 12(a); NPC Circular 2023-04). Toggleable anytime in Settings.</td>
+          <td>Real-time ephemeral presence (only while On Duty); consent grant/withdrawal log kept for compliance audit.</td>
+        </tr>
+        <tr>
+          <td><strong>Silent 3-Second Street Video Clips &amp; Notes:</strong> Video-only MP4 (audio stripped <code>-an</code>), on-device &amp; server face-blurred frames, quick verdicts, requester notes, community observations, spot suggestions, restricted-area appeals, saved pins.</td>
+          <td>Live camera capture inside the app (no gallery upload) and user form submissions.</td>
+          <td>Deliver recent public street visibility, protect bystanders via mandatory face blurring and NSFW/scene validation, maintain map accuracy.</td>
+          <td>Contractual necessity (Sec. 12(b)) &amp; legitimate safety/privacy protection interests (Sec. 12(f)).</td>
+          <td>Raw unblurred temp uploads deleted <strong>immediately</strong> after processing; blurred clips hard-deleted after <strong>24 hours</strong>; temporary share links expire in 15–180 min; community notes auto-expire after <strong>12 hours</strong>.</td>
+        </tr>
+        <tr>
+          <td><strong>Transactions &amp; Redemptions:</strong> Check Pass &amp; Scout Point ledger entries, manual GCash reference numbers (if used), prepaid load/eGC recipient mobile numbers.</td>
+          <td>Generated automatically on check requests/rewards or entered on top-up/redemption forms.</td>
+          <td>Maintain accurate Check Pass balances, fulfill Scout rewards, reconcile transactions, prevent fraud.</td>
+          <td>Contractual necessity (Sec. 12(b)) &amp; legal/accounting obligations (Sec. 12(c)).</td>
+          <td>Recipient mobile numbers redacted upon account deletion; anonymized financial/audit ledger records retained only as required for reconciliation or law.</td>
+        </tr>
+        <tr>
+          <td><strong>Security, Anti-Abuse &amp; Legal Records:</strong> Client IP address (rate limits &amp; anti-collusion), SHA-256 hashed device fingerprint, session/refresh token hashes, FCM push tokens (Android), reports/disputes, contributor block lists, immutable Terms/Privacy version agreements &amp; consent records.</td>
+          <td>Collected automatically during API requests, login, consent actions, or safety reports.</td>
+          <td>Prevent brute-force attacks, self-claiming/collusion, spam, and harassment; prove lawful electronic agreement versions under RA 8792 &amp; NPC Circular 2023-04.</td>
+          <td>Legitimate security interests (Sec. 12(f)) &amp; legal compliance (Sec. 12(c)).</td>
+          <td>OTP codes &amp; expired tokens purged after <strong>24h–14 days</strong>; rate-limit windows auto-expire; agreement/consent audit records preserved for legal accountability until account deletion/statutory expiry.</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
 
-    <h2>3. Data Retention & Your Rights (RA 10173)</h2>
-    <p>You may update your profile, pause coarse area-activity sharing, block contributors, report clips, or permanently delete your account and personal data at any time from the Android app (<em>Account &amp; Settings &rarr; Delete Account &amp; Data</em>) or via <a href="/delete-account.html">Account Deletion</a>. Rejected or revoked closed-beta access requests are automatically deleted after 30 days (and unreviewed pending requests after 90 days). Anonymized financial/moderation audit records may be retained where required by law.</p>
+<section id="automated-processing">
+  <h2>3. Automated Processing &amp; Bystander Privacy-by-Design</h2>
+  <ul>
+    <li><strong>Zero Audio Capture:</strong> Audio is never requested on Android and is stripped (<code>-an</code>) on the backend.</li>
+    <li><strong>Dual Face Blurring &amp; Fail-Closed Safety:</strong> Clips undergo on-device ML Kit face masking (Android) plus server-side YuNet face blurring, NudeNet NSFW screening, and ONNX CLIP outdoor scene verification. If privacy scanning fails, clips are rejected rather than published unblurred.</li>
+    <li><strong>Automated Area Classification:</strong> Map coordinates may be checked against public map tags and optional AI classification (Google Gemini) to prevent pinning private residences, schools, hospitals, or military camps. Automated verdicts are safety estimates — users may submit a <strong>Restricted-Area Appeal</strong> for human administrator review.</li>
+    <li><em>Regulatory Note (NPC Circular No. 2022-04):</em> Because automated video screening and area classification affect content acceptance, formal Data Processing System (DPS) and DPO registration on the NPC Registration System (NPCRS) is flagged for review with a qualified DPO/lawyer prior to full public launch.</li>
+  </ul>
+</section>
 
-    <h2>4. Contact</h2>
-    <p>Privacy questions or takedown requests: <a href="mailto:support@pacheck.ph">support@pacheck.ph</a> &bull; <a href="/terms.html">Terms of Service</a> &bull; <a href="/">Back to PaCheck PH</a></p>
+<section id="storage-security">
+  <h2>4. How We Store &amp; Protect Personal Data</h2>
+  <ul>
+    <li><strong>Storage Location:</strong> Account records, ledgers, consent logs, and temporary 24-hour blurred clips are stored in private server storage (<code>private_storage/</code>) inside our cloud hosting container volume (Railway), segregated from public web files.</li>
+    <li><strong>Technical Safeguards:</strong> HTTPS/TLS encryption in transit, strong password hashing (<code>password_hash</code>), SHA-256 hashed mobile Bearer/refresh tokens with reuse detection, Android Keystore/Tink encrypted token storage on mobile, CSRF + Same-Origin checks on web mutations, strict role-based access control, login/OTP rate limiting, and immutable database triggers protecting historical agreement records from retroactive tampering.</li>
+    <li><strong>Access Control:</strong> Only authenticated account owners can access their personal clips and settings. Authorized PaCheck PH administrators can inspect safety reports, disputes, appeals, and system logs strictly for moderation and platform integrity, with administrative actions recorded in audit logs.</li>
+    <li><em>Note:</em> No security certification (e.g., ISO 27001 or SOC 2) is claimed for this pilot platform.</li>
+  </ul>
+</section>
+
+<section id="third-parties">
+  <h2>5. Third-Party Service Providers &amp; International Data Transfers</h2>
+  <p>We <strong>do not sell</strong> your personal data and <strong>do not run third-party advertising trackers</strong>. To operate the Platform, limited technical data is transmitted to the following providers (some of which operate servers outside the Philippines, such as the United States or Singapore):</p>
+  <ul>
+    <li><strong>Railway (Cloud Infrastructure Host):</strong> Hosts the application container, SQLite database volume, and 24-hour blurred clips.</li>
+    <li><strong>OpenStreetMap / Nominatim &amp; OpenFreeMap (and Mapbox, if enabled):</strong> Receives standard map tile requests and street coordinates for geocoding and routing; no account profile or mobile number is sent.</li>
+    <li><strong>Open-Meteo:</strong> Receives rounded street coordinates only to fetch public regional weather estimates.</li>
+    <li><strong>Google Gemini API (when configured):</strong> Receives map coordinates and public place labels only to assist restricted-area safety classification; no user identity is transmitted.</li>
+    <li><strong>Semaphore SMS PH (when configured):</strong> Receives your Philippine mobile number strictly to deliver 6-digit login/registration OTP codes.</li>
+    <li><strong>Google Firebase Cloud Messaging &amp; Play Integrity (Android, when configured):</strong> Delivers push alerts and anti-abuse device attestation tokens.</li>
+    <li><strong>unpkg CDN (Web):</strong> Serves open-source Leaflet map JavaScript libraries to web browsers (receives standard browser IP/request headers).</li>
+  </ul>
+  <p>Where cross-border transfers occur, PaCheck PH applies data minimization (sending coordinates/tokens rather than full user profiles wherever possible) and standard TLS transport encryption.</p>
+</section>
+
+<section id="cookies">
+  <h2>6. Cookies &amp; Browser Local Storage</h2>
+  <p>We use only a strictly necessary session cookie (<code>PHPSESSID</code>) for signed-in web sessions and functional browser <code>localStorage</code> preferences (theme, language, map style, notification mute, starred spots, and anti-collusion device token). We do not use advertising or cross-site tracking cookies. See our full <a href="/cookie-policy">Cookie &amp; Local Storage Policy</a> for the exact list of keys.</p>
+</section>
+
+<section id="rights">
+  <h2>7. Your Data Privacy Rights Under Philippine Law (RA 10173, Sec. 16)</h2>
+  <p>As a data subject in the Philippines, you have the right to:</p>
+  <ol>
+    <li><strong>Be Informed</strong> about how and why your personal data is collected and processed;</li>
+    <li><strong>Object</strong> to processing based on consent or legitimate interest (including withdrawing optional consent at any time in Settings);</li>
+    <li><strong>Access</strong> your personal data, active consents, and agreement history;</li>
+    <li><strong>Rectify (Correct)</strong> inaccurate or incomplete personal data (e.g., updating your display name in Settings or contacting us);</li>
+    <li><strong>Erasure or Blocking</strong> of personal data — exercise directly anytime via <a href="/delete-account.html">Account Deletion</a> or in-app <em>Account &rarr; Delete Account &amp; Data</em>;</li>
+    <li><strong>Data Portability</strong> — request a copy of your structured account data by emailing <a href="mailto:support@pacheck.ph">support@pacheck.ph</a>;</li>
+    <li><strong>Damages</strong> for inaccurate, incomplete, outdated, false, unlawfully obtained, or unauthorized use of personal data as provided by law; and</li>
+    <li><strong>File a Complaint</strong> with our Privacy Contact/DPO or directly with the <strong>National Privacy Commission (NPC)</strong> at <a href="https://privacy.gov.ph" target="_blank" rel="noopener noreferrer">privacy.gov.ph</a>.</li>
+  </ol>
+</section>
+
+<section id="breach">
+  <h2>8. Personal Data Breach Notification (NPC Circular No. 16-03)</h2>
+  <p>If a personal data breach occurs involving sensitive personal information or data enabling identity fraud that is likely to pose a real risk of serious harm to affected users, PaCheck PH will contain and investigate the incident immediately and notify both the <strong>National Privacy Commission (NPC)</strong> and affected data subjects within <strong>seventy-two (72) hours</strong> of knowledge or reasonable belief, in accordance with NPC Circular No. 16-03.</p>
+</section>
+
+<section id="minors">
+  <h2>9. Minors&rsquo; Privacy</h2>
+  <p>Users aged 13 to 17 may use Requester Mode only with parental or legal guardian consent. Scout Mode is strictly restricted to individuals aged 18 and older. We do not knowingly collect personal data from children under 13. If you believe a child under 13 has registered, contact <a href="mailto:support@pacheck.ph">support@pacheck.ph</a> for immediate deletion.</p>
+</section>
+
+<section id="updates-contact">
+  <h2>10. Policy Updates &amp; Privacy Contact / DPO</h2>
+  <p>Each update to this Privacy Policy is published as a new version with an effective date and summary of changes, while historical versions remain archived. When changes materially affect how we process your personal data, we will notify you in-app and request renewed acknowledgment or consent where required.</p>
+  <ul>
+    <li><strong>Privacy Contact / Designated DPO:</strong> <em>[PLACEHOLDER: Designated Data Protection Officer Name]</em></li>
+    <li><strong>Privacy &amp; Data Rights Email:</strong> <a href="mailto:support@pacheck.ph">support@pacheck.ph</a> <em>[PLACEHOLDER: Dedicated dpo@pacheck.ph if different]</em></li>
+    <li><strong>Business Address:</strong> <em>[PLACEHOLDER: Registered Philippine Office Address]</em></li>
+    <li><strong>Review Notice:</strong> <em>This Policy reflects the actual technical data flows of PaCheck PH during pilot operations and should be reviewed by a Philippine privacy lawyer or certified DPO before full commercial launch.</em></li>
+  </ul>
+</section>
+      <footer class="legal_footer">
+        <span>PaCheck PH &middot; Republic of the Philippines</span>
+        <span><a href="/">Back to PaCheck PH</a> &middot; <a href="/terms">Terms</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/cookie-policy">Cookies</a></span>
+      </footer>
+    </article>
   </main>
 </body>
 </html>

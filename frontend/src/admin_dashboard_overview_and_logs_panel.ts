@@ -15,7 +15,7 @@ export interface AdminDashboardCallbacks {
 }
 
 export interface AdminDashboardController {
-  open_dashboard: (initial_section?: 'overview' | 'reports' | 'logs' | 'users') => Promise<void>;
+  open_dashboard: (initial_section?: 'overview' | 'reports' | 'logs' | 'users' | 'legal') => Promise<void>;
   close_dashboard: () => void;
   is_dashboard_open: () => boolean;
   set_admin_access_visible: (is_admin: boolean) => void;
@@ -38,6 +38,10 @@ const DASHBOARD_SECTION_META: Record<string, { title: string; subtitle: string }
   users: {
     title: 'Users, spots & AI zones',
     subtitle: 'Inspect member accounts, outdoor spot health, and Gemini + Mapbox restricted zones.',
+  },
+  legal: {
+    title: 'Legal versions & user consents',
+    subtitle: 'Publish versioned Terms/Privacy updates, inspect acceptance counts, and audit immutable records.',
   },
 };
 
@@ -559,6 +563,78 @@ export function initialize_admin_dashboard_controller(
             .join('');
   }
 
+  function render_legal_pane(data: AdminDashboardResponse): void {
+    const legal = data.legal_compliance_overview;
+    const kpi_grid = document.getElementById('admin_dash_legal_kpi_grid');
+    const versions_list = document.getElementById('admin_dash_legal_versions_list');
+    const agreements_tbody = document.getElementById('admin_dash_legal_agreements_tbody');
+    if (!legal || !kpi_grid || !versions_list || !agreements_tbody) {
+      return;
+    }
+
+    kpi_grid.innerHTML = `
+      <div class="admin_kpi_card">
+        <span class="quiet_label">Active Versions</span>
+        <strong class="admin_kpi_value">T v${escape_admin_html(legal.published_terms_version)}</strong>
+        <span class="admin_kpi_sub">Privacy v${escape_admin_html(legal.published_privacy_version)}</span>
+      </div>
+      <div class="admin_kpi_card is_highlight">
+        <span class="quiet_label">Accepted Latest</span>
+        <strong class="admin_kpi_value">${legal.users_accepted_latest_count}</strong>
+        <span class="admin_kpi_sub">of ${legal.total_active_regular_users} active users</span>
+      </div>
+      <div class="admin_kpi_card">
+        <span class="quiet_label">Pending Re-Accept</span>
+        <strong class="admin_kpi_value">${legal.users_pending_reacceptance_count}</strong>
+        <span class="admin_kpi_sub">prompted on next visit</span>
+      </div>
+      <div class="admin_kpi_card">
+        <span class="quiet_label">Heat Consent Granted</span>
+        <strong class="admin_kpi_value">${legal.users_granted_heat_consent_count}</strong>
+        <span class="admin_kpi_sub">optional area presence</span>
+      </div>
+    `;
+
+    const all_versions = [
+      ...legal.terms_versions.map((v) => ({ ...v, doc_label: 'Terms & Conditions', route: '/terms' })),
+      ...legal.privacy_versions.map((v) => ({ ...v, doc_label: 'Privacy Policy', route: '/privacy' })),
+    ];
+    versions_list.innerHTML = all_versions
+      .map((item) => {
+        const badge_class = item.status === 'published' ? 'is_accent' : '';
+        return `
+          <div class="admin_queue_row">
+            <div class="admin_queue_row_copy">
+              <div class="inline_group wrap_group">
+                <strong class="row_title">${escape_admin_html(item.doc_label)} v${escape_admin_html(item.version)}</strong>
+                <span class="status_badge ${badge_class}">${escape_admin_html(item.status ?? 'published')}</span>
+              </div>
+              <p class="whisper_note">${escape_admin_html(item.summary_of_changes ?? '')}</p>
+              <span class="whisper_note">Effective ${escape_admin_html(item.effective_at)} PHT</span>
+            </div>
+            <a href="${escape_admin_html(item.route)}" target="_blank" rel="noopener" class="secondary_outline_button admin_compact_btn">View</a>
+          </div>
+        `;
+      })
+      .join('');
+
+    agreements_tbody.innerHTML = legal.recent_agreements.length
+      ? legal.recent_agreements
+          .map(
+            (row) => `
+              <tr>
+                <td><strong>${escape_admin_html(row.display_name)}</strong> <span class="whisper_note">#${row.user_id}</span></td>
+                <td>v${escape_admin_html(row.terms_version)}</td>
+                <td>v${escape_admin_html(row.privacy_version)}</td>
+                <td>${escape_admin_html(row.acceptance_method)} (${escape_admin_html(row.client_platform)})</td>
+                <td>${escape_admin_html(row.accepted_at)}</td>
+              </tr>
+            `
+          )
+          .join('')
+      : '<tr><td colspan="5" class="whisper_note">No user agreement records yet.</td></tr>';
+  }
+
   async function load_and_render_dashboard_data(): Promise<void> {
     if (is_loading_dashboard) {
       return;
@@ -572,6 +648,7 @@ export function initialize_admin_dashboard_controller(
       render_reports_pane(response);
       render_logs_pane();
       render_users_and_data_pane();
+      render_legal_pane(response);
     } catch (error) {
       callbacks.show_toast(
         error instanceof Error ? error.message : 'Could not load admin dashboard telemetry.',
@@ -583,7 +660,7 @@ export function initialize_admin_dashboard_controller(
     }
   }
 
-  async function open_dashboard(initial_section: 'overview' | 'reports' | 'logs' | 'users' = 'overview'): Promise<void> {
+  async function open_dashboard(initial_section: 'overview' | 'reports' | 'logs' | 'users' | 'legal' = 'overview'): Promise<void> {
     switch_dashboard_section(initial_section);
     backdrop.hidden = false;
     document.body.classList.add('has_open_modal');
@@ -616,6 +693,43 @@ export function initialize_admin_dashboard_controller(
       switch_dashboard_section(nav_button.dataset.adminDashNav ?? 'overview');
     });
   });
+
+  const publish_legal_form = document.getElementById('admin_dash_publish_legal_form') as HTMLFormElement | null;
+  if (publish_legal_form) {
+    publish_legal_form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const publish_btn = document.getElementById('admin_legal_publish_btn') as HTMLButtonElement | null;
+      const doc_type = (document.getElementById('admin_legal_doc_type_select') as HTMLSelectElement).value;
+      const version = (document.getElementById('admin_legal_version_input') as HTMLInputElement).value.trim();
+      const title = (document.getElementById('admin_legal_title_input') as HTMLInputElement).value.trim();
+      const summary = (document.getElementById('admin_legal_summary_input') as HTMLInputElement).value.trim();
+      const content_text = (document.getElementById('admin_legal_content_textarea') as HTMLTextAreaElement).value.trim();
+      const requires_reacceptance = (document.getElementById('admin_legal_requires_reaccept_checkbox') as HTMLInputElement).checked;
+
+      if (publish_btn) publish_btn.disabled = true;
+      try {
+        await run_admin_operation({
+          action: 'publish_legal_document_version',
+          document_type: doc_type,
+          version,
+          title,
+          summary_of_changes: summary,
+          content_text,
+          requires_reacceptance,
+        });
+        publish_legal_form.reset();
+        callbacks.show_toast(`Published ${doc_type} v${version}`);
+        await Promise.all([load_and_render_dashboard_data(), callbacks.refresh_main_app_state()]);
+      } catch (error) {
+        callbacks.show_toast(
+          error instanceof Error ? error.message : 'Could not publish legal version.',
+          true
+        );
+      } finally {
+        if (publish_btn) publish_btn.disabled = false;
+      }
+    });
+  }
 
   // Log severity filter & search
   document.querySelectorAll<HTMLButtonElement>('[data-dash-log-filter]').forEach((filter_button) => {

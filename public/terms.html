@@ -3,42 +3,321 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Terms of Service &amp; Community Safety Rules — PaCheck PH</title>
+  <title>PaCheck PH Terms and Conditions — PaCheck PH</title>
+  <link rel="icon" type="image/png" href="/web_assets/pacheck_ph_favicon_icon.png" />
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; line-height: 1.65; color: #16221c; background: #f4f7f5; margin: 0; padding: 32px 16px; }
-    main { max-width: 760px; margin: 0 auto; background: #fff; padding: 32px; border-radius: 16px; box-shadow: 0 4px 24px rgba(16,32,24,0.06); }
-    h1, h2 { color: #0b5d3b; }
-    a { color: #068457; }
+    :root {
+      --bg: #f4f7f5;
+      --surface: #ffffff;
+      --surface-soft: #eef5f1;
+      --ink: #111513;
+      --ink-muted: #4b5e54;
+      --accent: #068457;
+      --accent-dark: #056844;
+      --border: #d9e4de;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+      color: var(--ink);
+      background: var(--bg);
+      line-height: 1.68;
+      -webkit-font-smoothing: antialiased;
+    }
+    .legal_topbar {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 20;
+    }
+    .legal_topbar_inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 12px 18px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .legal_brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 1rem;
+    }
+    .legal_brand img { height: 30px; width: auto; }
+    .legal_nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .legal_nav_link {
+      text-decoration: none;
+      color: var(--ink-muted);
+      font-size: 0.88rem;
+      font-weight: 600;
+      padding: 6px 12px;
+      border-radius: 999px;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+    .legal_nav_link:hover { background: var(--surface-soft); color: var(--accent-dark); }
+    .legal_nav_link.is_active { background: var(--accent); color: #fff; }
+    .legal_shell {
+      max-width: 960px;
+      margin: 24px auto 48px;
+      padding: 0 18px;
+    }
+    .legal_article {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 32px;
+      box-shadow: 0 8px 30px rgba(17, 21, 19, 0.05);
+    }
+    .legal_meta_row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+    .legal_badge {
+      display: inline-block;
+      background: var(--surface-soft);
+      color: var(--accent-dark);
+      font-size: 0.8rem;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      border: 1px solid #c2dfd0;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(1.55rem, 3vw, 2.1rem);
+      color: var(--accent-dark);
+      line-height: 1.25;
+    }
+    h2 {
+      margin: 28px 0 10px;
+      font-size: 1.2rem;
+      color: var(--accent-dark);
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+    }
+    a { color: var(--accent); }
+    code {
+      background: var(--surface-soft);
+      padding: 2px 6px;
+      border-radius: 6px;
+      font-size: 0.88em;
+    }
+    .legal_summary_banner {
+      background: var(--surface-soft);
+      border-left: 4px solid var(--accent);
+      padding: 12px 14px;
+      border-radius: 10px;
+      margin: 14px 0 18px;
+      font-size: 0.93rem;
+    }
+    .legal_toc_card {
+      background: #f9fbfa;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+      margin: 16px 0 22px;
+      font-size: 0.9rem;
+    }
+    .legal_toc_card ul {
+      margin: 8px 0 0;
+      padding-left: 18px;
+      columns: 2;
+      column-gap: 24px;
+    }
+    .legal_toc_card li { margin-bottom: 4px; break-inside: avoid; }
+    .legal_table_wrap {
+      overflow-x: auto;
+      margin: 14px 0;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .legal_data_table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+      min-width: 620px;
+    }
+    .legal_data_table th, .legal_data_table td {
+      text-align: left;
+      vertical-align: top;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+    .legal_data_table th {
+      background: var(--surface-soft);
+      color: var(--accent-dark);
+      font-weight: 700;
+    }
+    .legal_footer {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.88rem;
+      color: var(--ink-muted);
+    }
+    @media (max-width: 680px) {
+      .legal_article { padding: 20px 16px; border-radius: 14px; }
+      .legal_toc_card ul { columns: 1; }
+    }
   </style>
 </head>
 <body>
-  <main>
-    <h1>PaCheck PH Terms of Service &amp; Community Guidelines</h1>
-    <p>By creating an account or submitting street checks on PaCheck PH, you agree to the safety and conduct rules below.</p>
+  <header class="legal_topbar">
+    <div class="legal_topbar_inner">
+      <a href="/" class="legal_brand">
+        <img src="/web_assets/pacheck_ph_logo_light_surface.png" alt="PaCheck PH" />
+      </a>
+      <nav class="legal_nav" aria-label="Legal pages">
+        <a href="/terms" class="legal_nav_link is_active" aria-current="page">Terms &amp; Conditions</a><a href="/privacy" class="legal_nav_link">Privacy Policy</a><a href="/cookie-policy" class="legal_nav_link">Cookie &amp; Storage Policy</a><a href="/delete-account.html" class="legal_nav_link">Delete Account</a>
+      </nav>
+    </div>
+  </header>
 
-    <h2>1. Public Exterior Streets Only</h2>
-    <ul>
-      <li>Film only public roads, sidewalks, queues, bridges, plazas, and open storefronts.</li>
-      <li>Never trespass on private property, film private interiors, target individuals, or capture license plates, phone numbers, or house/unit numbers.</li>
-      <li>Restricted zones (schools, hospitals, military/police camps, embassies, private gated subdivisions) are prohibited.</li>
-    </ul>
+  <main class="legal_shell">
+    <article class="legal_article">
+      <div class="legal_meta_row">
+        <span class="legal_badge">Version 1.0.0</span>
+        <span class="legal_badge">Effective: 2026-01-01 00:00:00 (PHT)</span>
+        <span class="legal_badge">Republic of the Philippines</span>
+      </div>
+      <h1>PaCheck PH Terms and Conditions</h1>
+      <div class="legal_summary_banner"><strong>Version 1.0.0 summary:</strong> Initial Philippine-aligned Terms and Conditions covering eligibility (13–17 Requester with parental consent; 18+ Scout), public-street filming rules, Two-Bucket firewall, and 7-day internal redress.</div>
+      <nav class="legal_toc_card" aria-label="Document sections"><strong>On this page</strong><ul><li><a href="#introduction">1. Introduction &amp; Acceptance</a></li><li><a href="#eligibility">2. Eligibility &amp; Age Rules</a></li><li><a href="#registration">3. Account Responsibilities</a></li><li><a href="#security">4. Account Security</a></li><li><a href="#acceptable-use">5. Public-Street Filming Rules</a></li><li><a href="#prohibited">6. Prohibited Activities</a></li><li><a href="#ugc-ip">7. Content &amp; Intellectual Property</a></li><li><a href="#passes-rewards">8. Check Passes &amp; Scout Points</a></li><li><a href="#availability">9. Service Availability &amp; AI Estimates</a></li><li><a href="#suspension">10. Moderation &amp; Termination</a></li><li><a href="#third-party">11. Third-Party Services</a></li><li><a href="#liability">12. Disclaimers &amp; Liability</a></li><li><a href="#disputes">13. Redress &amp; Philippine Law</a></li><li><a href="#amendments">14. Amendments &amp; Updates</a></li><li><a href="#contact">15. Contact Information</a></li></ul></nav>
+      <section id="introduction">
+  <h2>1. Introduction &amp; Acceptance of Terms</h2>
+  <p>Welcome to <strong>PaCheck PH</strong> (operated by <strong>PaCheck PH (Pilot Operator)</strong> — <em>[PLACEHOLDER: Legal Entity Name / DTI or SEC Registration Number]</em>, <em>[PLACEHOLDER: Registered Philippine Business Address]</em>). These Terms and Conditions (&ldquo;Terms&rdquo;) govern your access to and use of the PaCheck PH web application, mobile application, and related services (the &ldquo;Platform&rdquo;).</p>
+  <p>PaCheck PH connects <strong>Requesters</strong> who need recent visual information about public outdoor street conditions in the Philippines with nearby contributors (&ldquo;<strong>Scouts</strong>&rdquo;) who capture and upload silent 3-second exterior street clips.</p>
+  <p>By affirmatively checking the Terms acceptance box and creating an account, or by accepting updated Terms when prompted, you enter into a binding electronic agreement under the <strong>Electronic Commerce Act of 2000 (Republic Act No. 8792)</strong>. If you do not agree to these Terms, do not register for or use the Platform. Accepting these Terms is distinct from optional data-processing consents, which are managed separately under our <a href="/privacy">Privacy Policy</a>.</p>
+</section>
 
-    <h2>2. Scout Safety First</h2>
-    <ul>
-      <li>If a security guard, property owner, weather hazard, or unsafe condition makes filming unsafe, stop immediately and use <strong>Safe Withdrawal</strong> with zero penalty.</li>
-      <li>PaCheck PH pauses live checks during active typhoon pauses and configured night curfew hours.</li>
-    </ul>
+<section id="eligibility">
+  <h2>2. Eligibility &amp; Age Requirements</h2>
+  <ul>
+    <li><strong>Requesters (13–17 years old with Parental/Guardian Consent, or 18+):</strong> Users aged <strong>18 years and older</strong> may register and use Requester Mode independently. Minors aged <strong>13 to 17 years</strong> may use <strong>Requester Mode only</strong> with the verifiable consent and supervision of a parent or legal guardian, who accepts full responsibility for the minor&rsquo;s compliance with these Terms. Children under 13 may not use PaCheck PH.</li>
+    <li><strong>Scouts (Strictly 18 Years or Older):</strong> Because Scout Mode involves physically traveling to public streets, operating a mobile camera outdoors, navigating real-world safety hazards, and earning redeemable rewards, <strong>you must be at least 18 years old</strong> and legally capable of entering into contracts under the Civil Code of the Philippines to activate Scout Mode or submit video clips.</li>
+    <li><strong>Geographic Scope:</strong> Street check pins and Scout recordings are restricted strictly to public locations within the Republic of the Philippines.</li>
+  </ul>
+</section>
 
-    <h2>3. Check Passes &amp; Scout Points</h2>
-    <ul>
-      <li>Check Passes are non-withdrawable, non-cash platform credits used to request street checks.</li>
-      <li>Scout Points earned from approved clips may be converted to Check Passes or redeemed for eligible prepaid load or merchant eGC vouchers subject to anti-abuse verification.</li>
-    </ul>
+<section id="registration">
+  <h2>3. User Registration &amp; Account Responsibilities</h2>
+  <ul>
+    <li>You must register using an active 11-digit Philippine mobile number (<code>09XXXXXXXXX</code>) and provide an accurate display name. During closed-beta periods, registration may require prior allowlist approval.</li>
+    <li>Each individual should maintain only one active account. Creating duplicate accounts to claim your own requests, farm Check Passes, or manipulate Scout rewards is prohibited and monitored via server-side anti-collusion safeguards.</li>
+    <li><strong>Strict Mode Separation:</strong> Users operate in either <em>Requester Mode</em> or <em>Scout Mode</em> at any given time. You cannot submit new requests while On Duty in Scout Mode, cannot claim checks while Off Duty, and cannot exit Scout Mode while holding an active claimed assignment until you upload or safely withdraw it.</li>
+  </ul>
+</section>
 
-    <h2>4. Moderation, Reporting &amp; Blocking</h2>
-    <p>Users can report any clip or block any contributor directly inside the app. Explicit content, harassment, stalking, or fraudulent uploads lead to immediate suspension and review.</p>
+<section id="security">
+  <h2>4. Account Security &amp; Unauthorized Access</h2>
+  <p>You are responsible for safeguarding your password, SMS verification codes (OTPs), and mobile device sessions. PaCheck PH hashes passwords and mobile session tokens on the server, rotates refresh tokens, and rate-limits failed logins and OTP attempts. Notify us immediately at <a href="mailto:support@pacheck.ph">support@pacheck.ph</a> if you suspect unauthorized access. You are responsible for actions taken through your account prior to notifying us of compromise.</p>
+</section>
 
-    <p><a href="/privacy.html">Privacy Policy</a> &bull; <a href="/delete-account.html">Delete Account</a> &bull; <a href="/">Back to PaCheck PH</a></p>
+<section id="acceptable-use">
+  <h2>5. Acceptable Use &amp; Public-Street Filming Rules</h2>
+  <ul>
+    <li><strong>Public Exteriors Only:</strong> Scouts may film only open, publicly accessible outdoor locations (public roads, sidewalks, bridges, commuter queues, open plazas, public storefront exteriors, flood/weather views).</li>
+    <li><strong>Silent 3-Second Clips Only:</strong> Audio recording is strictly disabled and stripped on the server in respect of the <strong>Anti-Wiretapping Act (Republic Act No. 4200)</strong> and bystander privacy. Never attempt to upload pre-recorded gallery files or clips with hidden audio.</li>
+    <li><strong>Scout Physical Safety First:</strong> Scouts must obey traffic laws, local ordinances, and private security directives. If a guard, property owner, bystander, weather event, or unsafe condition makes filming unsafe, stop immediately and use <strong>Safe Withdrawal</strong> with zero account penalty.</li>
+    <li><strong>Weather &amp; Curfew Pauses:</strong> Live requests and Scout claims are automatically paused during administrator-activated typhoon warnings and configured nighttime safety curfew hours (Philippine Standard Time).</li>
+  </ul>
+</section>
+
+<section id="prohibited">
+  <h2>6. Prohibited Activities &amp; Misuse</h2>
+  <p>You agree <strong>never</strong> to use PaCheck PH to:</p>
+  <ul>
+    <li>Enter private property without permission, trespass, or film inside private homes, bedrooms, bathrooms, offices, or gated private compounds;</li>
+    <li>Pin or film restricted or sensitive areas including schools, hospitals, military/police camps, embassies, government security facilities, or restricted compounds;</li>
+    <li>Stalk, track, harass, intimidate, or single out specific individuals, or submit notes requesting close-up footage of faces, vehicle license plates, phone numbers, or house/unit numbers;</li>
+    <li>Upload sexually explicit, violent, misleading, fake/screen-recorded, tampered, or outdated footage;</li>
+    <li>Bypass geofencing, spoof GPS coordinates, self-claim requests, collude across devices/networks, scrape platform data, or abuse rate limits and APIs.</li>
+  </ul>
+</section>
+
+<section id="ugc-ip">
+  <h2>7. User-Generated Content &amp; Intellectual Property</h2>
+  <ul>
+    <li><strong>Your Content:</strong> You retain ownership of street clips, quick verdicts, community street notes, spot suggestions, and restricted-area appeals you submit (&ldquo;User Content&rdquo;). By uploading User Content, you grant PaCheck PH a limited, non-exclusive, royalty-free, worldwide license to process (including automated face-blurring, audio removal, NSFW screening, and scene verification), store for up to 24 hours (for clips) or 12 hours (for community notes), display to authorized viewers/moderators, and delete according to our retention schedule.</li>
+    <li><strong>Platform Ownership:</strong> All PaCheck PH software, code, visual design, logos, trademarks, and compiled map overlays remain the exclusive intellectual property of PaCheck PH (Pilot Operator) and its licensors, protected under the <strong>Intellectual Property Code of the Philippines (Republic Act No. 8293)</strong>.</li>
+  </ul>
+</section>
+
+<section id="passes-rewards">
+  <h2>8. Check Passes, Scout Points &amp; Two-Bucket Rules</h2>
+  <ul>
+    <li><strong>Check Passes (Requester Bucket):</strong> Check Passes are closed-loop, non-withdrawable, non-cash platform credits used solely to request street checks or unlock recent clips. Check Passes cannot be redeemed for cash, prepaid load, or vouchers. Unclaimed requests automatically expire after 15 minutes and refund the Check Pass.</li>
+    <li><strong>Scout Reward Points (Scout Bucket):</strong> Eligible adult Scouts (18+) earn points for verified, approved street clips (+15 pts per approved clip, plus automated streak bonuses where active). Points may be converted into Check Passes or redeemed for listed prepaid mobile load or merchant eGC vouchers subject to stock availability, fraud checks, and dispute resolution. Points may be clawed back if an approved clip is validly disputed within the 24-hour review window.</li>
+    <li><strong>Pilot vs. Commercial Payments:</strong> During closed-beta / pilot testing, free starter passes and manual GCash bundle verifications (if enabled) are subject to published bundle caps and anti-abuse review. <em>[PLACEHOLDER: Commercial pricing, VAT/BIR receipting, and formal DTI e-commerce disclosures to be finalized with Philippine counsel prior to public paid launch under RA 11967 and RA 7394.]</em></li>
+  </ul>
+</section>
+
+<section id="availability">
+  <h2>9. Service Availability, AI Estimates &amp; Maintenance</h2>
+  <p>PaCheck PH is provided on an &ldquo;as is&rdquo; and &ldquo;as available&rdquo; basis. We may pause or maintain the service at any time without liability. Automated restricted-area classifications, AI scene-match summaries, community street notes, and external weather context (Open-Meteo) are <strong>informational estimates only</strong> — they are not legal property determinations, official safety certifications, or guaranteed real-time conditions.</p>
+</section>
+
+<section id="suspension">
+  <h2>10. Moderation, Reporting, Suspension &amp; Termination</h2>
+  <p>Users may report any clip or community note and block any contributor directly inside the app. We may warn, suspend, or permanently terminate accounts that violate these Terms, submit prohibited content, abuse reporting/redemption systems, or endanger Scouts or bystanders. You may permanently delete your account and associated personal data at any time via <a href="/delete-account.html">Account Deletion</a> or in-app settings.</p>
+</section>
+
+<section id="third-party">
+  <h2>11. Third-Party Services &amp; External Links</h2>
+  <p>The Platform integrates or links to third-party services including OpenStreetMap/Nominatim, Mapbox (where enabled), Open-Meteo, Google Gemini (for automated area-classification assistance), Semaphore SMS (for OTP delivery where enabled), Firebase Cloud Messaging, Google Maps, Waze, and Railway cloud hosting. Your use of external links (such as launching Google Maps or Waze navigation) is governed by those third parties&rsquo; own terms and privacy policies.</p>
+</section>
+
+<section id="liability">
+  <h2>12. Disclaimers &amp; Limitation of Liability</h2>
+  <p>To the fullest extent permitted under Philippine law (including the Consumer Act of the Philippines, Republic Act No. 7394, where applicable, which preserves non-waivable statutory consumer rights), PaCheck PH does not warrant uninterrupted availability, Scout presence at every location, or complete accuracy of user-submitted street observations. You assume personal responsibility for your physical safety when traveling outdoors as a Scout or relying on street observations for commute decisions.</p>
+</section>
+
+<section id="disputes">
+  <h2>13. Internal Redress, Dispute Resolution &amp; Governing Law</h2>
+  <ul>
+    <li><strong>Internal Redress Mechanism:</strong> For clip disputes, Check Pass/reward issues, restricted-area appeals, or account complaints, submit a report inside the app or email <a href="mailto:support@pacheck.ph">support@pacheck.ph</a>. In alignment with the <strong>Internet Transactions Act of 2023 (Republic Act No. 11967)</strong> internal redress principles, we aim to acknowledge and resolve user disputes within <strong>seven (7) calendar days</strong>.</li>
+    <li><strong>Governing Law &amp; Venue:</strong> These Terms are governed by the laws of the <strong>Republic of the Philippines</strong>. Unresolved disputes shall be brought before the appropriate courts or regulatory agencies (such as DTI or NPC, where applicable) in <em>[PLACEHOLDER: City/Municipality, Metro Manila, Philippines]</em>.</li>
+  </ul>
+</section>
+
+<section id="amendments">
+  <h2>14. Amendments &amp; Updates to These Terms</h2>
+  <p>We may update these Terms from time to time to reflect operational, legal, or safety changes. Each update is published as a new version with an effective date and summary of changes, while previous versions and your historical acceptance records are preserved. For material changes, we will notify you in-app and require renewed affirmative acceptance before you continue using protected features.</p>
+</section>
+
+<section id="contact">
+  <h2>15. Contact Information &amp; Support</h2>
+  <ul>
+    <li><strong>Operator:</strong> PaCheck PH (Pilot Operator) — <em>[PLACEHOLDER: Registered Business / Legal Entity Name]</em></li>
+    <li><strong>Support &amp; Redress Email:</strong> <a href="mailto:support@pacheck.ph">support@pacheck.ph</a></li>
+    <li><strong>Business Address:</strong> <em>[PLACEHOLDER: Registered Philippine Office Address]</em></li>
+    <li><strong>Legal Review Notice:</strong> <em>These Terms are structured for Philippine operations and pilot testing; commercial launch provisions (paid bundles, DTI/BIR merchant details, limitation clauses) should be reviewed by a licensed Philippine lawyer.</em></li>
+  </ul>
+</section>
+      <footer class="legal_footer">
+        <span>PaCheck PH &middot; Republic of the Philippines</span>
+        <span><a href="/">Back to PaCheck PH</a> &middot; <a href="/terms">Terms</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/cookie-policy">Cookies</a></span>
+      </footer>
+    </article>
   </main>
 </body>
 </html>

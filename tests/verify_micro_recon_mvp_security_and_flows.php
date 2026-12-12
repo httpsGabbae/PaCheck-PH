@@ -317,6 +317,8 @@ $stranger_reg = send_http_request($server_base_url . '/api/register_or_login_use
     'mobile_number' => '09178887766',
     'password' => 'beta1234',
     'device_fingerprint' => 'stranger_test_dev',
+    'terms_accepted' => true,
+    'privacy_acknowledged' => true,
 ]);
 assert_true($stranger_reg['status'] === 201, 'New beta user registers and gets 3 free passes');
 

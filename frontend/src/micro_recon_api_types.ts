@@ -374,10 +374,82 @@ export interface AdminBetaApkConfig extends BetaAccessConfig {
   local_apk_size_mb: number;
 }
 
+export interface LegalDocumentVersionSummary {
+  id: number;
+  version: string;
+  title?: string;
+  summary_of_changes?: string;
+  effective_at: string;
+  published_at?: string;
+  status?: 'draft' | 'published' | 'archived';
+  requires_reacceptance?: number | boolean;
+  url?: string;
+}
+
+export interface UserLegalAgreementRecord {
+  agreement_id: number;
+  terms_version_id: number;
+  terms_version: string;
+  privacy_version_id: number;
+  privacy_version: string;
+  accepted_at: string;
+  acceptance_method: string;
+  client_platform: string;
+}
+
+export interface UserOptionalConsentState {
+  consent_type: string;
+  label: string;
+  purpose: string;
+  lawful_basis: string;
+  consent_status: 'granted' | 'withdrawn' | 'declined';
+  is_granted: boolean;
+  policy_version: string;
+  recorded_at: string | null;
+  withdrawn_at: string | null;
+}
+
+export interface UserLegalComplianceSnapshot {
+  published_terms: LegalDocumentVersionSummary | null;
+  published_privacy: LegalDocumentVersionSummary | null;
+  requires_reacceptance: boolean;
+  latest_agreement: UserLegalAgreementRecord | null;
+  agreement_history: UserLegalAgreementRecord[];
+  active_consents: UserOptionalConsentState[];
+}
+
+export interface AdminLegalComplianceOverview {
+  published_terms_id: number;
+  published_terms_version: string;
+  published_privacy_id: number;
+  published_privacy_version: string;
+  total_active_regular_users: number;
+  users_accepted_latest_count: number;
+  users_pending_reacceptance_count: number;
+  users_granted_heat_consent_count: number;
+  terms_versions: LegalDocumentVersionSummary[];
+  privacy_versions: LegalDocumentVersionSummary[];
+  recent_agreements: Array<{
+    id: number;
+    user_id: number;
+    display_name: string;
+    terms_version: string;
+    privacy_version: string;
+    accepted_at: string;
+    acceptance_method: string;
+    client_platform: string;
+  }>;
+}
+
 export interface AccountActivityResponse {
   authenticated: boolean;
   csrf_token?: string;
   user?: UserAccountSnapshot;
+  legal_versions?: {
+    terms: LegalDocumentVersionSummary | null;
+    privacy: LegalDocumentVersionSummary | null;
+  };
+  legal_compliance?: UserLegalComplianceSnapshot | null;
   safety_status: SafetyStatus;
   beta_access_config?: BetaAccessConfig;
   available_egc_catalog: AvailableEgcVoucherOption[];
@@ -563,4 +635,5 @@ export interface AdminDashboardResponse {
   points_of_interest_directory: AdminPointOfInterestRow[];
   ai_restricted_zones: AdminAiRestrictedZoneRow[];
   safety_status: SafetyStatus;
+  legal_compliance_overview?: AdminLegalComplianceOverview;
 }

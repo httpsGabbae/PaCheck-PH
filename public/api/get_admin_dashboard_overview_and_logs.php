@@ -438,6 +438,7 @@ send_json_response([
         'active_requests' => $active_ops_requests,
         'coarse_active_scout_zones' => $coarse_ops_scout_zones,
     ],
+    'legal_compliance_overview' => build_admin_legal_compliance_overview($database_connection),
     'recent_system_logs' => $recent_system_logs,
     'users_directory' => $users_directory,
     'points_of_interest_directory' => $points_of_interest_directory,

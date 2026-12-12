@@ -174,6 +174,8 @@ try {
         'display_name' => 'Close Friend Tester',
         'mobile_number' => $test_mobile,
         'password' => 'TesterPass123!',
+        'terms_accepted' => true,
+        'privacy_acknowledged' => true,
     ]);
     assert_beta_check($approved_reg['status'] === 201, 'Approved mobile number can now create account (201)');
 

@@ -12,6 +12,7 @@ $sqlite_database_path = $private_storage_directory . '/micro_recon_database.sqli
 require_once __DIR__ . '/classify_restricted_area_with_mapbox_and_gemini.php';
 require_once __DIR__ . '/inspect_openfreemap_tile_restricted_zones.php';
 require_once __DIR__ . '/pacheck_ph_extended_platform_helpers.php';
+require_once __DIR__ . '/pacheck_ph_legal_compliance_helpers.php';
 
 function is_local_development_environment(): bool
 {
@@ -122,7 +123,7 @@ function ensure_heat_presence_column_exists(PDO $database_connection): void
     }
     $user_columns = array_column($database_connection->query('PRAGMA table_info(user_accounts)')->fetchAll(), 'name');
     if (!in_array('share_coarse_heat_presence', $user_columns, true)) {
-        $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN share_coarse_heat_presence INTEGER NOT NULL DEFAULT 1');
+        $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN share_coarse_heat_presence INTEGER NOT NULL DEFAULT 0');
     }
     if (!in_array('mobile_verified_at', $user_columns, true)) {
         $database_connection->exec('ALTER TABLE user_accounts ADD COLUMN mobile_verified_at TEXT NULL');

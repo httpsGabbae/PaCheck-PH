@@ -110,21 +110,43 @@ try {
             send_json_response(['error' => 'Enter a display name (2 to 60 characters) to finish creating your account.'], 422);
         }
 
+        $terms_accepted = ($request_data['terms_accepted'] ?? false) === true;
+        $privacy_acknowledged = ($request_data['privacy_acknowledged'] ?? false) === true;
+        if (!$terms_accepted || !$privacy_acknowledged) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response([
+                'error' => 'You must explicitly accept the Terms and Conditions and acknowledge the Privacy Policy to create an account.',
+                'missing_legal_acceptance' => true,
+            ], 422);
+        }
+        $active_legal = get_active_published_legal_versions($database_connection);
+        $published_terms = $active_legal['terms'];
+        $published_privacy = $active_legal['privacy'];
+        if (!$published_terms || !$published_privacy) {
+            $database_connection->exec('ROLLBACK');
+            send_json_response(['error' => 'Published legal documents are temporarily unavailable.'], 503);
+        }
+        $optional_consents_input = is_array($request_data['optional_consents'] ?? null)
+            ? $request_data['optional_consents']
+            : [];
+        $coarse_heat_opted_in = ($optional_consents_input['coarse_heat_presence'] ?? false) === true;
+
         $starting_beta_passes = 3;
         $random_unusable_password = bin2hex(random_bytes(24));
         $insert_user_query = $database_connection->prepare("
             INSERT INTO user_accounts
                 (mobile_number, password_hash, display_name, check_pass_balance, earned_reward_points,
-                 mobile_verified_at, last_ip_address, device_fingerprint_hash, created_at)
+                 share_coarse_heat_presence, mobile_verified_at, last_ip_address, device_fingerprint_hash, created_at)
             VALUES
                 (:mobile_number, :password_hash, :display_name, :starting_passes, 0,
-                 :verified_at, :ip_address, :device_hash, :created_at)
+                 :share_heat, :verified_at, :ip_address, :device_hash, :created_at)
         ");
         $insert_user_query->execute([
             ':mobile_number' => $normalized_local_mobile,
             ':password_hash' => password_hash($random_unusable_password, PASSWORD_DEFAULT),
             ':display_name' => $display_name,
             ':starting_passes' => $starting_beta_passes,
+            ':share_heat' => $coarse_heat_opted_in ? 1 : 0,
             ':verified_at' => $current_manila_time,
             ':ip_address' => $client_ip_address,
             ':device_hash' => $device_fingerprint !== '' ? hash('sha256', $device_fingerprint) : null,
@@ -141,6 +163,24 @@ try {
             ':amount_delta' => $starting_beta_passes,
             ':created_at' => $current_manila_time,
         ]);
+
+        record_user_legal_agreement(
+            $database_connection,
+            $authenticated_user_id,
+            (int)$published_terms['id'],
+            (int)$published_privacy['id'],
+            'sms_otp_registration_checkbox',
+            'android_mobile',
+            $current_manila_time
+        );
+        record_user_optional_consent_change(
+            $database_connection,
+            $authenticated_user_id,
+            'coarse_heat_presence',
+            $coarse_heat_opted_in ? 'granted' : 'declined',
+            (string)$published_privacy['version'],
+            $current_manila_time
+        );
 
         $response_status_label = 'registered';
         $response_http_code = 201;

@@ -92,6 +92,8 @@ try {
         'mobile_number' => $temp_requester_mobile,
         'password' => 'TestPass123!',
         'device_fingerprint' => 'nat_req_dev',
+        'terms_accepted' => true,
+        'privacy_acknowledged' => true,
     ], $requester_cookie);
     assert_national_check($req_reg['status'] === 201, 'Temporary requester registered');
     $created_user_ids[] = (int)($req_reg['json']['user_id'] ?? 0);
@@ -102,6 +104,8 @@ try {
         'mobile_number' => $temp_scout_mobile,
         'password' => 'TestPass123!',
         'device_fingerprint' => 'nat_scout_dev',
+        'terms_accepted' => true,
+        'privacy_acknowledged' => true,
     ], $scout_cookie);
     assert_national_check($scout_reg['status'] === 201, 'Temporary regular scout registered');
     $created_user_ids[] = (int)($scout_reg['json']['user_id'] ?? 0);

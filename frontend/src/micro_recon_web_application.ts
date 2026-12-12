@@ -58,6 +58,8 @@ import type {
   DisputeReason,
   GpsCoordinateFix,
   GuestLiveSightingPreview,
+  LegalDocumentVersionSummary,
+  UserLegalComplianceSnapshot,
   NearbyOpenReconRequest,
   PassBundleTopupRecord,
   ReconRequestRecord,
@@ -162,6 +164,8 @@ interface ApplicationState {
   starred_spot_ids: number[];
   authenticated: boolean;
   user: UserAccountSnapshot | null;
+  legal_versions: { terms: LegalDocumentVersionSummary | null; privacy: LegalDocumentVersionSummary | null } | null;
+  legal_compliance: UserLegalComplianceSnapshot | null;
   safety_status: SafetyStatus | null;
   beta_access_config: BetaAccessConfig | null;
   points_of_interest: ApprovedPointOfInterest[];
@@ -206,6 +210,8 @@ const application_state: ApplicationState = {
   starred_spot_ids: load_starred_spot_ids(),
   authenticated: false,
   user: null,
+  legal_versions: null,
+  legal_compliance: null,
   safety_status: null,
   beta_access_config: null,
   points_of_interest: [],
@@ -4431,6 +4437,17 @@ async function refresh_application_data(): Promise<void> {
     application_state.mapbox_access_token = mapbox_token.trim();
     application_state.authenticated = account_response.authenticated;
     application_state.user = account_response.user ?? null;
+    application_state.legal_versions = account_response.legal_versions ?? application_state.legal_versions;
+    application_state.legal_compliance = account_response.legal_compliance ?? null;
+    if (account_response.authenticated && account_response.legal_compliance) {
+      void import('./legal_reacceptance_and_consent_controller.js').then((mod) => {
+        mod.render_and_sync_legal_compliance_ui(application_state.legal_compliance, {
+          show_toast: show_sonner_toast,
+          refresh_app_state: refresh_application_data,
+          sign_out_user: perform_sign_out,
+        });
+      });
+    }
     application_state.safety_status = account_response.safety_status;
     application_state.beta_access_config = account_response.beta_access_config ?? null;
     sync_beta_access_and_apk_ui();
@@ -5111,12 +5128,23 @@ get_element<HTMLFormElement>('authentication_form').addEventListener('submit', a
   }
   auth_submit_button.disabled = true;
   try {
+    const is_reg = application_state.auth_mode === 'register';
+    const opt_heat_cb = document.getElementById('register_optional_heat_consent_checkbox') as HTMLInputElement | null;
     await submit_authentication_request({
       action: application_state.auth_mode,
       display_name: get_element<HTMLInputElement>('auth_display_name_input').value.trim(),
       mobile_number: get_element<HTMLInputElement>('auth_mobile_input').value.trim(),
       password: password_value,
       device_fingerprint: get_or_create_browser_fingerprint(),
+      ...(is_reg
+        ? {
+            terms_accepted: get_element<HTMLInputElement>('register_terms_checkbox').checked,
+            privacy_acknowledged: get_element<HTMLInputElement>('register_privacy_consent_checkbox').checked,
+            terms_version_id: application_state.legal_versions?.terms?.id,
+            privacy_version_id: application_state.legal_versions?.privacy?.id,
+            optional_consents: { coarse_heat_presence: Boolean(opt_heat_cb?.checked) },
+          }
+        : {}),
     });
     set_auth_modal_error('');
     save_session_active_hint(true);

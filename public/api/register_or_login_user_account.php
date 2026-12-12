@@ -103,21 +103,28 @@ if ($auth_action === 'register') {
         ], 403);
     }
 
+    $resolved_legal_acceptance = validate_and_resolve_legal_acceptance_payload($database_connection, $request_data);
+    $optional_consents_input = is_array($request_data['optional_consents'] ?? null)
+        ? $request_data['optional_consents']
+        : [];
+    $coarse_heat_opted_in = ($optional_consents_input['coarse_heat_presence'] ?? false) === true;
+
     // Phase-1 Zero-Money Beta grants 3 free non-withdrawable Check Passes on signup.
     $starting_beta_passes = 3;
     $database_connection->exec('BEGIN IMMEDIATE');
     try {
         $insert_user_query = $database_connection->prepare("
             INSERT INTO user_accounts
-                (mobile_number, password_hash, display_name, check_pass_balance, earned_reward_points, last_ip_address, device_fingerprint_hash, created_at)
+                (mobile_number, password_hash, display_name, check_pass_balance, earned_reward_points, share_coarse_heat_presence, last_ip_address, device_fingerprint_hash, created_at)
             VALUES
-                (:mobile_number, :password_hash, :display_name, :starting_passes, 0, :ip_address, :device_hash, :created_at)
+                (:mobile_number, :password_hash, :display_name, :starting_passes, 0, :share_heat, :ip_address, :device_hash, :created_at)
         ");
         $insert_user_query->execute([
             ':mobile_number' => $mobile_number,
             ':password_hash' => password_hash($raw_password, PASSWORD_DEFAULT),
             ':display_name' => $display_name,
             ':starting_passes' => $starting_beta_passes,
+            ':share_heat' => $coarse_heat_opted_in ? 1 : 0,
             ':ip_address' => $client_ip_address,
             ':device_hash' => $device_fingerprint !== '' ? hash('sha256', $device_fingerprint) : null,
             ':created_at' => $current_manila_time,
@@ -133,6 +140,24 @@ if ($auth_action === 'register') {
             ':amount_delta' => $starting_beta_passes,
             ':created_at' => $current_manila_time,
         ]);
+
+        record_user_legal_agreement(
+            $database_connection,
+            $new_user_id,
+            $resolved_legal_acceptance['terms_version_id'],
+            $resolved_legal_acceptance['privacy_version_id'],
+            'registration_checkbox',
+            $should_issue_mobile_tokens ? 'android_mobile' : 'web',
+            $current_manila_time
+        );
+        record_user_optional_consent_change(
+            $database_connection,
+            $new_user_id,
+            'coarse_heat_presence',
+            $coarse_heat_opted_in ? 'granted' : 'declined',
+            $resolved_legal_acceptance['privacy_version'],
+            $current_manila_time
+        );
         $database_connection->exec('COMMIT');
     } catch (Throwable $registration_error) {
         $database_connection->exec('ROLLBACK');

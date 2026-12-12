@@ -98,8 +98,8 @@ record_system_error_or_event_log(
     $database_connection,
     'info',
     'beta_access',
-    "New beta access & APK request #{$new_request_id} from {$requester_name}",
-    $email_address
+    "New beta access & APK request #{$new_request_id} queued for review",
+    'pii_redacted_see_beta_access_requests'
 );
 
 send_json_response([
